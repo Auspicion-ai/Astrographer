@@ -166,6 +166,10 @@ const entry = `function (ctx) {
   var pendingLabel = '';
   var IMPACT_CAP = 120;
   var CASCADE_ITEM_CAP = 50;
+  // THE EVENT VIEW'S OWN BOUND (C5): the \`cascade\` member's item window is the bundle bound itself (a bundle is refused
+  // past CASCADE_ITEM_CAP), so the member is never cut in practice — \`truncated\` exists so that a hand-written or future
+  // wider record is REPORTED rather than silently short.
+  var CASCADE_VIEW_ITEMS = CASCADE_ITEM_CAP;
   var CASCADE_BYTE_CAP = 65536;
   // ==== C3 — THE CHUNK BASIS AND ITS REQUEST/REPLY CHANNEL (SPEC-impact-cascade §4) =================================
   // The \`chunks\` basis asks the ENGINE (through \`astrographer-gnosis\`, the only module that can read it) for the chunk
@@ -1225,6 +1229,39 @@ const entry = `function (ctx) {
     }
     return counts;
   }
+  // **THE EVENT'S VIEW OF AN IMPACT (C5)**: the \`impact\` member is the PANE's input and the GRAPH VIEW's marker input, not
+  // a durable record — so it rides the SAME projection principle as \`bundleView\` (a bundle's items carry fact KEYS, never
+  // fact rows): documentId/title/reason/basis/distance/directions, the pane's \`bases\`, \`unstable\`, and the fact KEYS an
+  // item was derived from. **IT CARRIES THE WHOLE BOUNDED SET (≤ IMPACT_CAP), not the pane's first 12**: the pane paints 12
+  // rows of its own accord, while the graph view marks every implicated document it can paint, and a member that silently
+  // stopped at 12 would make "every implicated document is marked" false with nothing on the wire saying so. \`counts\` and
+  // \`truncated\` say what the answer said.
+  function impactViewItems(items) {
+    var rows = [];
+    for (var i = 0; i < items.length; i++) {
+      var held = items[i];
+      if (held === null || typeof held !== 'object' || typeof held.documentId !== 'string') continue;
+      var row = {
+        documentId: held.documentId,
+        title: String(held.title || held.documentId),
+        reason: String(held.reason || ''),
+        basis: held.basis === 'chunk' || held.basis === 'fact' ? held.basis : 'link',
+        distance: typeof held.distance === 'number' ? held.distance : 1,
+        directions: Object.prototype.toString.call(held.directions) === '[object Array]' ? held.directions.slice() : [],
+      };
+      if (Object.prototype.toString.call(held.bases) === '[object Array]' && held.bases.length > 0) row.bases = held.bases.slice();
+      if (held.unstable === true) row.unstable = true;
+      if (Object.prototype.toString.call(held.facts) === '[object Array]' && held.facts.length > 0) {
+        row.facts = [];
+        for (var f = 0; f < held.facts.length; f++) {
+          var key = held.facts[f] && typeof held.facts[f].factKey === 'string' ? held.facts[f].factKey : '';
+          if (key !== '') row.facts.push(key);
+        }
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
   ctx.tool('rag_impact', function (args) {
     // The impact's own refusal list names corpus-loading (the spec's §1.1), so this READ is gated against the seed too.
     if (corpusState === 'loading') return { status: 'refused', reason: 'corpus-loading' };
@@ -1271,8 +1308,19 @@ const entry = `function (ctx) {
         answer.watermark = read.watermark;
       }
       // The answer RIDES the existing corpus-changed as an extra member (no new event name); the pane paints ≤12 rows and
-      // names a degraded engine beside the title (never silently partial).
-      emitChanged({ impact: { documentId: parsed.documentId, title: parsed.doc.title, intent: parsed.intent, depth: parsed.depth, revision: revision, engineState: engineAsked ? read.engineState : '', items: bounded.slice(0, 12) } });
+      // names a degraded engine beside the title (never silently partial). **C5 widens the member to the WHOLE bounded set**
+      // (\`impactViewItems\`: the graph view marks every implicated document, and \`counts\`/\`truncated\` say what was left out).
+      emitChanged({ impact: {
+        documentId: parsed.documentId,
+        title: parsed.doc.title,
+        intent: parsed.intent,
+        depth: parsed.depth,
+        revision: revision,
+        engineState: engineAsked ? read.engineState : '',
+        items: impactViewItems(bounded),
+        counts: counts,
+        truncated: truncated,
+      } });
       return answer;
     }
     if (!engineAsked) return answered({ engineState: 'ok', engineReason: '', cache: 'miss', watermark: chunkWatermark, neighbours: [], facts: [] });
@@ -1413,10 +1461,41 @@ const entry = `function (ctx) {
     }
     return JSON.stringify(pre).length;
   }
+  // **THE EVENT'S ITEM PROJECTION (C5)**: the bundle RECORD keeps its eight members (it is the durable review artifact,
+  // read by \`cascade_get\` days later); the EVENT carries only what a painting reader needs — the document, its title, the
+  // word, the basis and the item's state (+ the fact KEYS). Dropping \`distance\`/\`directions\`/\`path\` is not a loss of
+  // evidence (that lives in the record) and it is not decoration either: **the broker journal PROJECTS each record's \`data\`
+  // at 2048 bytes and answers \`"[over-cap]"\` past it**, so a member that carried the whole eight-member items would make the
+  // commit's delta unreadable on that surface. MEASURED: the commit row this projection restores was \`"[over-cap]"\` with the
+  // wider items and reads its \`changed\` pair again (verify: "a two-write commit emits exactly ONE corpus-changed delta").
+  function bundleViewItems(items) {
+    var rows = [];
+    for (var i = 0; i < items.length; i++) {
+      var held = items[i];
+      if (held === null || typeof held !== 'object' || typeof held.documentId !== 'string') continue;
+      var row = {
+        documentId: held.documentId,
+        title: String(held.title || held.documentId),
+        reason: String(held.reason || ''),
+        basis: held.basis === 'chunk' || held.basis === 'fact' ? held.basis : 'link',
+        state: String(held.state || 'pending'),
+      };
+      if (Object.prototype.toString.call(held.facts) === '[object Array]' && held.facts.length > 0) row.facts = held.facts.slice();
+      rows.push(row);
+    }
+    return rows;
+  }
   // THE EVENT'S VIEW OF A BUNDLE: bounded (the pane paints ≤12 rows), never the pre-images (they are a durable record).
+  // **C5 ADDS THE THREE MEMBERS THE MARKER READS**: \`counts.items\` (the bundle's full size), \`truncated\` (whether THIS view
+  // was cut — a bundle is bounded at CASCADE_ITEM_CAP by construction, so a record read back from disk is the only way the
+  // view can be short, and the reader must be told rather than guess), and \`engineState\`/\`engineReason\` when the create
+  // recorded them (M4: a bundle computed against a dead engine is legible days later). The item set is the WHOLE bundle
+  // (≤50 items), because the graph view marks each implicated document and the pre-images are the only thing withheld.
   function bundleView(bundle) {
     if (bundle === null) return null;
     var items = Object.prototype.toString.call(bundle.items) === '[object Array]' ? bundle.items : [];
+    var projected = bundleViewItems(items);
+    var shown = projected.length > CASCADE_VIEW_ITEMS ? projected.slice(0, CASCADE_VIEW_ITEMS) : projected;
     var view = {
       id: bundle.id,
       rootDocumentId: bundle.rootDocumentId,
@@ -1425,12 +1504,18 @@ const entry = `function (ctx) {
       epoch: bundle.epoch,
       commitRevision: bundle.commitRevision,
       itemCount: items.length,
+      counts: { items: items.length },
+      truncated: shown.length < projected.length,
       externalPending: bundle.externalPending,
       // **A BUNDLE FROM ANOTHER ACTIVATION IS VISIBLE, NOT ABSENT (D-79 clause 3)**: the EPOCH rule still refuses its
       // rollback, but \`cascade_list\` names it and says WHY it cannot be rolled back (\`stale:true\`) instead of hiding it.
       stale: bundle.epoch !== EPOCH,
-      items: items.slice(0, 12),
+      // **THE MARKER'S WINDOW IS THE WHOLE BUNDLE, the pane slices for itself** (it loops its own 12-row bound): the graph
+      // marks every implicated document, so a member cut at 12 would leave marks silently missing.
+      items: shown,
     };
+    if (bundle.engineState === 'ok' || bundle.engineState === 'unavailable') view.engineState = bundle.engineState;
+    if (typeof bundle.engineReason === 'string' && bundle.engineReason !== '') view.engineReason = bundle.engineReason;
     return view;
   }
   function cloneRecord(record) {
@@ -2899,7 +2984,12 @@ const manifest: AppModuleManifest = {
   // `fact-home`/`fact-citation` to the ruled precedence, unions `'fact'` into the item's `bases`, attaches the matched fact
   // rows to the item (and their KEYS to a bundle item), and counts them (`counts.factHome`/`factCitation`). No new tool,
   // no new pane, no new event.
-  version: '1.6.0',
+  // 1.7.0 — C5 (`2026-12-17`): the two feed members the graph view marks from get their FULL, STATED shape. The `impact`
+  // member carries the whole bounded row set (≤120, projected: no fact ROWS, the fact KEYS a bundle item already carries)
+  // with `counts` and `truncated`; the `cascade` member (bundleView) gains `counts.items`, `truncated` and the recorded
+  // `engineState`/`engineReason`, and its `items` window becomes the whole bundle (≤50) instead of the pane's first 12.
+  // No new tool, no new pane, no new event and no new field on any tool ANSWER.
+  version: '1.7.0',
   // THE DEPENDENCY EDGE THE MENU CONTRIBUTION NEEDS (C-6/CH-185): a module may inject items into the 'menus' pane's slots
   // only when it requires 'menus', and the item's role must be one of its OWN declared tools.
   requires: { modules: [{ name: 'menus', versionRange: '>=1' }] },

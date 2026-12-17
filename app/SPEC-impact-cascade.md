@@ -1,6 +1,7 @@
 # SPEC — impact detection and atomic update cascades (v2, post-review, 2026-12-16)
 
-**Status:** CONTRACT for **Slice 0** (corpus-only). Later units (C1/C2-lite/C3/C5) are specified but gated on Slice 0 landing.
+**Status:** CONTRACT for **Slice 0** (corpus-only). Later units (C1/C2-lite/C3/C5) were gated on Slice 0 landing; **all five have now
+landed** (Slice 0 `2026-12-16`, C1a/C1b `2026-12-16`, C2-lite `2026-12-16`, C3 `2026-12-16`, C5 `2026-12-17` — see §5 and §8).
 **Provenance:** the goal is the project owner's (2026-12-15): *"use the graph/vector relationship mapping to flag for the agent/user what
 related documents/paragraphs/facts etc. may need to be updated when a change is made, and to bundle those update cascades as related
 work that should be committed or rolled back atomically."* It is not quoted from a repo document — none states it.
@@ -207,6 +208,37 @@ Affected **documents** (C3's items aggregate to their document — the graph pai
 `{open, committed, items, truncated}` from a member on the existing feed. Markers are near-free (a class on an already-minted element);
 there is **no** per-item block — that measured ~5× the budget and was refused by the page-ownership rule anyway.
 
+**C5 LANDED `2026-12-17`** (`provident-graph-view` 1.3.0, `astrographer-corpus` 1.7.0). What the contract above left open, RULED here:
+
+1. **The wire is the existing event, and the two missing members are named and added.** The view subscribes
+   `module:astrographer-corpus.corpus-changed` already; the newest of its `impact`/`cascade` members IS the marked set. Two members were
+   missing and were added to the corpus's emit (no event added): `impact.counts` + `impact.truncated` (with `impact.items` widened from
+   the pane's first **12** to the WHOLE bounded set ≤120, each row projected — no fact ROWS, fact KEYS only), and
+   `cascade.counts.items` + `cascade.truncated` + `cascade.engineState`/`engineReason` (with `cascade.items` the whole bundle ≤50,
+   each row projected to `{documentId,title,reason,basis,state,facts?[factKey]}`). **Why projected:** the broker journal projects a
+   record's `data` at **2048 B** and answers `"[over-cap]"` past it (`provident-electron` `dist/main/main.mjs:50038-50047`), which the
+   wider items broke (the pinned commit-delta row went unreadable); the projection restores that row AND shrinks the member, and the
+   durable record keeps its eight-member evidence for `cascade_get`/`cascade_list`.
+2. **The precedence is NOT re-applied here.** An item's `basis` is already the winner of §1.1's ruled precedence (computed in the
+   corpus, `fact-home`/`fact-citation` included); the view reports the word it was handed and never re-ranks, and it keeps ONE row per
+   document (an unknown basis word degrades to `link`). An implicated document's edges take the same pair, `data-impact` = the SOURCE's
+   basis when the source is implicated, else the target's — `data-label` is never written by the marker.
+3. **`graph_read.cascades` = `{open, committed, items, truncated, engineState?}`**, from the same member, mirrored in the main half off
+   the same event (the read and the paint are two readings of one wire fact). `open`/`committed` are a BUNDLE's id (null on an impact
+   member, or when the bundle is in the other state); `items` are `{documentId, basis, reason, facts?}`.
+4. **A stale marker CLEARS**: the member REPLACES the previous one, so a document that left the set loses the class and the attribute on
+   the next paint, and an impact with no items clears the page. Markers are recomputed per paint from the member, never accumulated.
+5. **Caps, budget, hidden page: unchanged.** A marker adds NO element (the painted census is identical before/after), so 120 nodes/240
+   edges cannot move; MEASURED cost **105.3 B/marker** (renderedHtml 78,210 → 79,052 B for 8 markers) and the battery logs it every run;
+   a hidden page is still not repainted (D-54).
+6. **A test-side ruling worth keeping:** the "no marker stands" assertion must be **NODE-SCOPED**. A bare `/graph-node-affected/` test
+   matches the composed SHEET text, so it reads a cleared page as still marked (the first version of the live row failed exactly that
+   way).
+7. **Rows:** `verify` **854** (845 + 9), `verify:gnosis` **118** (112 + 6), `rm -rf profile && npm run check` exit 0 (**987** PASS rows);
+   red first: 9 rows, **7 FAIL / 2 PASS-by-design** (see FOUNDATION-UPDATE HUNDRED-AND-FORTY-FIRST, including why the red set was measured
+   through a focused extraction of the same rows: the box was at load-average ~15 and the full suite kept hitting the MCP SDK's 60 s
+   request timeout before the graph block).
+
 ---
 
 ## 6. Risks
@@ -285,7 +317,10 @@ citation check). The splitter is shared as `modules/shared/chunks.ts` — the co
 headings, so both halves must derive the same boundaries.
 
 **Then — C3 (§4)** the chunk basis, cached per `(revision, watermark)`, one ask per call, `engineState:'ok'|'unavailable'` only;
-**C5 (§5)** the `graph-node-affected` markers on already-minted document nodes (never overload `data-label`).
+**C5 (§5)** the `graph-node-affected` markers on already-minted document nodes (never overload `data-label`). **Both have LANDED**
+(C3 `2026-12-16`, C5 `2026-12-17`) — **the impact/cascade slice is CLOSED**: §5's markers, `graph_read.cascades` and the two feed
+members' extension are the last of it, and nothing in §1–§5 remains unbuilt except the items ruled upstream (ER-01's settable fact home,
+ER-01W's fact update/delete, D-74's host half).
 
 **Blocked upstream — ER-01** (`engine-requests/ER-01-fact-read-surface.md`): the engine stores facts with citations and protects them, but
 exposes **no read route** (`/graph/facts/merge` is a write and requires existing keys), so the facts basis stays cut and no fact tool ships

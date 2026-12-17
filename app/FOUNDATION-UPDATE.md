@@ -1,5 +1,93 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-FORTY-FIRST UPDATE — C5: the CASCADE MARKERS, and `graph_read.cascades` — the impact slice CLOSES (2026-12-17)
+
+**The unit.** `SPEC-impact-cascade` §5, the last piece of the impact feature and deliberately cheap. The graph view marks the
+**documents a cascade implicates**, and `graph_read` answers the cascade state. **No new authored element, no new tool, no new pane,
+no new event**: a class and an attribute on nodes the view already mints, plus one tool answer's member. `provident-graph-view`
+**1.2.0 → 1.3.0** (114,188 B), `astrographer-corpus` **1.6.0 → 1.7.0** (191,934 B).
+
+**1 — THE DATA PATH IS THE EXISTING EVENT (nothing added).** The graph view cannot read a foreign family or call a foreign tool
+(`ctx.call` never leaves a module), and it already subscribes `module:astrographer-corpus.corpus-changed`. That event ALREADY carried
+the last `impact` member (Slice 0/C3/E1b) and the last `cascade` member (Slice 0's bundles). **The view adopts the newest of the two as
+the truth about what the last cascade implicates.** No event was added; the members were SHARPENED, and the missing members are named:
+
+```
+corpus-changed.impact  { documentId, title, intent, depth, revision, engineState,
+                         items: [{documentId, title, reason, basis, distance, directions, bases?, unstable?, facts?[factKey]}],
+                         counts,            // NEW — the answer's own counts (documents/out/in/per-reason/fact counts)
+                         truncated }        // NEW — the answer's own cut (items > 120)
+corpus-changed.cascade { id, rootDocumentId, state, revision, epoch, commitRevision, itemCount, stale, externalPending,
+                         counts: {items},   // NEW — the bundle's full size
+                         truncated,         // NEW — whether THIS view was cut
+                         engineState?,      // NEW — the create's recorded receipt (M4), when it recorded one
+                         engineReason?,
+                         items: [{documentId, title, reason, basis, state, facts?[factKey]}] }   // the WHOLE bundle (≤50)
+```
+
+**Two shape moves, both for honesty, both priced.** (a) `impact.items` carried the pane's first **12** rows and stopped — the graph
+marks EVERY implicated document (up to the 120-node paint cap), so the member now carries the whole bounded set with `counts`/`truncated`
+saying what is left out; each row is the PANE's + MARKER's projection (`bundleView`'s fact-KEYS principle: no fact ROWS, no `path`). (b)
+`cascade.items` carried the first 12 of the bundle's EIGHT-member items; it now carries the whole bundle (≤50) but each row PROJECTED to
+`{documentId, title, reason, basis, state, facts?}` — because **the broker journal projects each record's `data` at 2048 bytes and
+answers `"[over-cap]"` past it** (`provident-electron` `dist/main/main.mjs:50038-50047`, `CAP = 2048`). MEASURED: the wider items made
+the pinned commit row unreadable (`Slice 0: a two-write commit emits exactly ONE corpus-changed delta` — `data === "[over-cap]"`); the
+projection restores it and SHRINKS the member below its pre-C5 size (8 members × 12 rows → 5 members × all rows). The evidence is not
+lost: `cascade_get`/`cascade_list` read the durable record, which still carries eight members.
+
+**2 — THE MARKERS (the DOM, verbatim).** On each paint the member's rows are normalized once (`documentId → basis`, one row per
+document, an unknown basis degrading to `link`) and the ALREADY-MINTED element is authored with:
+
+```html
+<div data-wire="node-15678" id="graph-node-c5-marker-doc" data-node="c5-marker-doc" data-impact="chunk"
+     class="graph-node graph-node-affected" data-node-id="node-15678"
+     style="left: 360px; top: 0px; width: 150px; height: 56px;">C5 Marker Doc</div>
+```
+
+`<basis>` is the corpus's own WINNING word (`link`/`chunk`/`fact`, the ruled precedence applied THERE in §1.1 — this view reports the
+word it was handed and never re-ranks). An implicated document's EDGES take `graph-edge-affected` + `data-impact` (its SOURCE's basis
+when the source is implicated, else its target's) and **`data-label` is never touched** — every edge already uses it for its own label,
+and the battery asserts every edge's `data-label` is byte-identical across a marked paint (measured: 7 marked edges, `data-label=""` on
+the corpus links, unchanged). Presentation lives in the module SHEET (`.graph-node-affected{…}` / `.graph-edge-affected{…}`, last in the
+sheet so a single-class rule wins over `.graph-node`, `.graph-node-engine`): **ONE class name + ONE attribute per marker**, no
+per-element body.
+
+**3 — WHAT ONE MARKER COSTS (measured, not asserted).** `verify` logs the rendered payload either side of a marked paint:
+**renderedHtml 78,210 → 79,052 B for 8 markers = 105.3 B/marker** (3 nodes + 5 edges; a node pays ~21 B of class + ~17 B of attribute,
+an edge the same pair). The caps cannot move because the marker adds NO element: the painted node/edge census is IDENTICAL before and
+after (`{"nodes":[5,5],"edges":[9,9]}`) and `graph_read` stays inside 120/240 with `counts` naming the full size.
+
+**4 — A STALE MARKER CLEARS (asserted twice, node side and live).** The member REPLACES the previous one, so a document no longer
+implicated loses BOTH the class and the attribute on the next paint, and an impact with no items clears the page: in `verify` the
+previous marks vanish (`{"lone":"c5-lone-marker","items":0,"marked":[]}`), and live a FACT-basis impact moves the root's mark to
+`data-impact="fact"` and clears the document the chunk basis had implicated (`{"cleared":["home"],"root":"fact"}`). A test-side finding
+worth recording: the "no marker stands" predicate must be **NODE-SCOPED** — a bare `/graph-node-affected/` test matches the composed
+SHEET text and reads a cleared page as marked (measured: the first version of the live row failed exactly that way, and the fix is in
+the row).
+
+**5 — `graph_read.cascades` (no new tool, no new pane).** `{open, committed, items, truncated, engineState?}` from the same member:
+`open`/`committed` name a BUNDLE's id (null when the member is an impact, or when the bundle is in the other state), `items` are the
+marked rows (`{documentId, basis, reason, facts?}`), `truncated` is the member's own cut, and `engineState` rides when the member states
+one. Real answers from the batteries: an impact member → `{"open":null,"committed":null,"items":[{workflow,link,links-to},
+{storage,link,linked-from}],"truncated":false,"engineState":"unavailable"}`; an open bundle → `{"open":"cs-1","committed":null,
+"items":[{"documentId":"home","basis":"link","reason":"links-to"}],"truncated":false,"engineState":"ok"}`.
+
+**6 — GATE (sequential, one instance at a time; from `app/`).** **Red first** (`node scripts/verify-c5-focus.mjs`, a temporary
+extraction of the same rows over the deployed module — the full suite was unusable on a box at load-average ~15, dying on the MCP SDK's
+60 s request timeout before the graph block every time): **9 rows, 7 FAIL / 2 PASS-by-design** — the sheet rules, the member's
+`counts`/`truncated`, `graph_read.cascades` (all absent), the marks, the marked-edge label, the empty-set read and the per-marker cost
+failed; the census row and the stale-clear row passed VACUOUSLY (no marker existed yet — they become the real assertions once marks
+exist). **Green after:** `typecheck` clean, `verify:paths` **19/19**, `verify:corpus-unit` **99/99**, `verify` **854/854** (845 + 9),
+`verify:cascade-persist` **10/10**, `verify:event` **15/15**, `verify:panes` **4/4**, `verify:display` **7/7**, `verify:rich`
+**195/195**, `verify:gnosis` **118/118** (112 + 6), `verify:template` **14/14**, `rm -rf profile && npm run check` **exit 0 — 987
+PASS rows** (978 + 9), preflight GREEN. **FOUR load flakes** were hit and are recorded, not papered over: `verify`'s
+`every rag_query field is surfaced or ruled non-UI` (a `blockedBy`-shaped row that depends on a delta landing before the query),
+`verify:display`'s caret restore, `verify:rich`'s S2 stage row, and `rm run check`'s `cascades family read-only` + pane-placement rows —
+every one of them `realm-timeout`/timeout shaped on a box running three other agents' Rust builds, and every one of them green on the
+re-run with no code change. **Layers (RCA-12):** the member/marker/cost/caps rows are the ASSEMBLED app through MCP (the wire
+measured on the broker journal, the marks in the rendered DOM); the chunk- and fact-basis markers, the stale clear and the open-bundle
+name are the assembled app with the REAL engine (`verify:gnosis`); the `cascades` answer's shape is both.
+
 ## HUNDRED-AND-FORTIETH UPDATE — E1b: the `facts` basis — the goal's last clause is built (2026-12-17)
 
 **The unit.** *"flag what related documents/paragraphs/**facts** may need updating"* had one unbuilt word in it. E1a made facts READABLE and

@@ -1099,6 +1099,138 @@ try {
     if (e1bEngineId !== '') await engineCall('gnosis_document_delete', { documentId: e1bEngineId })
     if (e1bCorpusId !== '') await corpusCall('delete_document', { documentId: e1bCorpusId })
 
+    // ---- C5 (`SPEC-impact-cascade` §5): THE CASCADE MARKERS IN THE ASSEMBLED APP --------------------------------------
+    // The unit the node suites can only prove as DATA: the graph view marks the documents a cascade implicates, and here
+    // the marks are read out of the ASSEMBLED renderer's DOM (RCA-12: a node-harness green is envelope-green, never
+    // app-green). What each row measures, in order:
+    //   · a REAL impact over the CHUNK basis (the engine answers the one-hop neighbourhood) marks the implicated documents'
+    //     already-minted `graph-node-<id>` with `graph-node-affected` + `data-impact="chunk"`, and the node keeps its
+    //     declared non-zero box in the layout (150×56 px, a finite left/top, painted inside `graph-canvas`);
+    //   · a FACT-basis impact moves the root's mark to `data-impact="fact"` and CLEARS the document that is no longer
+    //     implicated — the same paint proves the mark is recomputed, not accumulated;
+    //   · a bundle created and NOT committed is named by `graph_read.cascades` (`open` = its id) with its own item set, and
+    //     the cascade member marks exactly those documents;
+    //   · an impact whose item set is empty clears every mark on the page.
+    const c5Call = async (tool, args) => call('module:provident-graph-view.' + tool, args)
+    const c5View = () => view()
+    const c5TagOf = (html, id) => (new RegExp('<[^>]*id="' + id + '"[^>]*>').exec(html) ?? [''])[0]
+    const c5NodeTag = (html, id) => c5TagOf(html, 'graph-node-' + id)
+    const c5MarkOf = (html, id) => {
+      const held = c5NodeTag(html, id)
+      const basis = /data-impact="([^"]*)"/.exec(held)
+      return { affected: /class="[^"]*graph-node-affected/.test(held), basis: basis === null ? '' : basis[1], tag: held }
+    }
+    const c5BoxOf = (html, id) => {
+      const held = c5NodeTag(html, id)
+      const left = /left:\s*(-?\d+(?:\.\d+)?)px/.exec(held)
+      const top = /top:\s*(-?\d+(?:\.\d+)?)px/.exec(held)
+      const width = /width:\s*(\d+(?:\.\d+)?)px/.exec(held)
+      const height = /height:\s*(\d+(?:\.\d+)?)px/.exec(held)
+      return {
+        left: left === null ? null : Number(left[1]), top: top === null ? null : Number(top[1]),
+        width: width === null ? null : Number(width[1]), height: height === null ? null : Number(height[1]),
+        inCanvas: html.indexOf('id="graph-canvas"') >= 0 && html.indexOf('id="graph-canvas"') < html.indexOf('id="graph-node-' + id + '"'),
+      }
+    }
+    const c5Wait = async (label, predicate, timeoutMs = 20_000) => {
+      const deadline = Date.now() + timeoutMs
+      let last = ''
+      while (Date.now() < deadline) {
+        last = await c5View()
+        if (predicate(last)) return last
+        await sleep(300)
+      }
+      return last
+    }
+    // THE PAGE MUST BE VISIBLE TO REPAINT (D-54: a hidden page is not repainted), and showing it is the agent's own door.
+    await c5Call('graph_show', {})
+    const c5Shown = await c5Wait('c5-page', (html) => /id="graph-canvas"/.test(html) && !/id="stage-graph"[^>]*display:\s*none/.test(html))
+    check('C5 live: the graph page is shown and painted in the assembled app (the marker rows below read ITS DOM)',
+      /id="graph-canvas"/.test(c5Shown) && /id="graph-node-home"/.test(c5Shown),
+      c5TagOf(c5Shown, 'stage-graph').slice(0, 200))
+    // THE FIXTURE: two headings (so it has real chunks) and one resolvable link, mirrored into the engine.
+    const c5Made = await corpusCall('create_document', { title: 'C5 Marker Doc', folder: 'Guides' })
+    const c5Id = c5Made?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: c5Id, body: '# Omega\nomega body\n\n## Omega Child\nchild body' })
+    await corpusCall('set_doc_links', { documentId: c5Id, links: ['home'] })
+    await sleep(1_200)
+    let c5EngineId = ''
+    for (let attempt = 0; attempt < 12 && c5EngineId === ''; attempt += 1) {
+      await syncNow()
+      c5EngineId = await engineDocByTitle('C5 Marker Doc')
+      if (c5EngineId === '') await sleep(400)
+    }
+    const c5ChunkA = c5Id + '/c1'
+    const c5ChunkImpact = await corpusCall('rag_impact', { documentId: c5Id, basis: ['chunks'] })
+    const c5ChunkRows = (Array.isArray(c5ChunkImpact?.items) ? c5ChunkImpact.items : [])
+      .filter((item) => item?.basis === 'chunk').map((item) => item?.documentId)
+    const c5ChunkPage = await c5Wait('c5-chunk-marks', (html) => c5ChunkRows.length > 0
+      && c5ChunkRows.every((id) => c5MarkOf(html, id).affected === true && c5MarkOf(html, id).basis === 'chunk'))
+    const c5Box = c5BoxOf(c5ChunkPage, c5Id)
+    check('C5 live: a CHUNK-basis impact marks exactly the implicated documents in the assembled DOM (graph-node-affected + data-impact="chunk") with their declared non-zero geometry',
+      c5Id !== '' && c5EngineId !== '' && c5ChunkImpact?.engineState === 'ok' && c5ChunkRows.length >= 1
+        && c5ChunkRows.every((id) => c5MarkOf(c5ChunkPage, id).affected === true && c5MarkOf(c5ChunkPage, id).basis === 'chunk')
+        && c5MarkOf(c5ChunkPage, c5Id).basis === 'chunk'
+        && c5Box.width === 150 && c5Box.height === 56 && c5Box.left !== null && c5Box.top !== null && c5Box.left >= 0 && c5Box.top >= 0 && c5Box.inCanvas,
+      JSON.stringify({ rows: c5ChunkRows, marks: c5MarkOf(c5ChunkPage, c5Id), box: c5Box, tag: c5MarkOf(c5ChunkPage, c5Id).tag.slice(0, 220) }).slice(0, 460))
+    // THE FACT BASIS: a fact citing the fixture's FIRST chunk makes the document its own impact item (`fact-citation`), and
+    // the same paint CLEARS every document the chunk basis had implicated (the marker is the LAST member, not a union).
+    const c5Fact = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: c5EngineId, factKey: 'c5-fact-c1', value: 'grounded in the C5 first chunk',
+      citations: [{ documentId: c5EngineId, nodeId: c5ChunkA }],
+    })
+    const c5FactImpact = await corpusCall('rag_impact', { documentId: c5Id, nodeId: c5ChunkA, basis: ['facts'] })
+    const c5FactRows = (Array.isArray(c5FactImpact?.items) ? c5FactImpact.items : []).map((item) => item?.documentId)
+    const c5Stale = c5ChunkRows.filter((id) => c5FactRows.indexOf(id) < 0 && id !== c5Id)
+    const c5FactPage = await c5Wait('c5-fact-mark', (html) => c5MarkOf(html, c5Id).basis === 'fact')
+    check('C5 live: a FACT-basis impact moves the mark to data-impact="fact" and CLEARS the documents no longer implicated (the mark is recomputed, never accumulated)',
+      c5Fact?.status === 'created' && c5FactImpact?.engineState === 'ok' && c5FactRows.length >= 1 && c5FactRows.indexOf(c5Id) >= 0
+        && c5MarkOf(c5FactPage, c5Id).affected === true && c5MarkOf(c5FactPage, c5Id).basis === 'fact'
+        && c5Stale.length >= 1 && c5Stale.every((id) => c5MarkOf(c5FactPage, id).affected === false && c5MarkOf(c5FactPage, id).basis === ''),
+      JSON.stringify({ rows: c5FactRows, cleared: c5Stale, root: c5MarkOf(c5FactPage, c5Id).basis, stale: c5Stale.map((id) => c5MarkOf(c5FactPage, id).basis) }).slice(0, 420))
+    // THE OPEN BUNDLE, READ BACK THROUGH THE GRAPH VIEW (no new tool, no new pane): `graph_read.cascades`.
+    const c5BundleAnswer = await corpusCall('cascade_create', { documentId: c5Id })
+    const c5Bundle = c5BundleAnswer?.cascade ?? c5BundleAnswer?.bundle ?? {}
+    const c5BundleRows = (Array.isArray(c5Bundle?.items) ? c5Bundle.items : []).map((item) => item?.documentId)
+    const c5Read = await c5Call('graph_read', {})
+    check('C5 live: graph_read.cascades names the OPEN bundle (created, not committed) with its own item set and committed:null',
+      typeof c5Bundle?.id === 'string' && c5Bundle?.state === 'open' && c5BundleRows.length >= 1
+        && c5Read?.cascades?.open === c5Bundle.id && c5Read?.cascades?.committed === null
+        && Array.isArray(c5Read?.cascades?.items)
+        && c5Read.cascades.items.map((row) => row.documentId).join(',') === c5BundleRows.join(',')
+        && c5Read?.cascades?.truncated === false,
+      JSON.stringify({ bundle: { id: c5Bundle?.id, state: c5Bundle?.state, items: c5BundleRows }, cascades: c5Read?.cascades ?? null }).slice(0, 460))
+    const c5BundlePage = await c5Wait('c5-bundle-marks', (html) => c5BundleRows.length > 0 && c5BundleRows.every((id) => c5MarkOf(html, id).affected === true))
+    check('C5 live: the cascade member marks exactly the bundle’s documents (the marker set follows the LAST impact/cascade on the wire)',
+      c5BundleRows.length >= 1 && c5BundleRows.every((id) => c5MarkOf(c5BundlePage, id).affected === true)
+        && c5MarkOf(c5BundlePage, c5Id).affected === false,
+      JSON.stringify({ bundle: c5BundleRows, marked: c5BundleRows.map((id) => c5MarkOf(c5BundlePage, id).basis), root: c5MarkOf(c5BundlePage, c5Id).basis }).slice(0, 320))
+    // THE EMPTY IMPACT: a document with no links in or out answers no items, and NO node keeps a mark.
+    // **THE PAGE IS RE-SHOWN FIRST** (D-54's rule, applied to the test): a hidden page is NOT repainted, so a repaint proof
+    // has to start from a page someone is looking at — this row's precondition, made explicit rather than assumed.
+    await c5Call('graph_show', {})
+    await c5Wait('c5-shown-again', (html) => /id="graph-canvas"/.test(html) && !/id="stage-graph"[^>]*display:\s*none/.test(html))
+    const c5LoneMade = await corpusCall('create_document', { title: 'C5 Lone Marker', folder: 'Guides' })
+    const c5LoneId = c5LoneMade?.document?.id ?? ''
+    const c5Empty = await corpusCall('rag_impact', { documentId: c5LoneId, basis: ['links'] })
+    // **THE "NO MARKER STANDS" PREDICATE IS NODE-SCOPED, NOT A SUBSTRING**: the module SHEET carries the literal
+    // `.graph-node-affected{…}` once it is composed into the document, so a bare /graph-node-affected/ test would match the
+    // CSS and read a cleared page as still marked (measured: the first version of this row failed exactly that way).
+    const c5NoMarks = (html) => [...new Set([...html.matchAll(/id="graph-node-([^"]+)"/g)].map((match) => match[1]))]
+      .every((id) => c5MarkOf(html, id).affected === false && c5MarkOf(html, id).basis === '')
+    const c5EmptyPage = await c5Wait('c5-cleared', (html) => c5NoMarks(html) && !/data-impact="/.test(html), 40_000)
+    check('C5 live: an impact with no items CLEARS every marker on the page (class and attribute both gone)',
+      c5LoneId !== '' && c5Empty?.status === 'answered' && (c5Empty?.items ?? []).length === 0
+        && c5NoMarks(c5EmptyPage) && !/data-impact="/.test(c5EmptyPage),
+      JSON.stringify({
+        lone: c5LoneId, status: c5Empty?.status ?? null, reason: c5Empty?.reason ?? null, items: (c5Empty?.items ?? []).length,
+        marked: [...c5EmptyPage.matchAll(/id="(graph-node-[^"]+)"[^>]*class="[^"]*graph-node-affected/g)].map((match) => match[1]).slice(0, 6),
+        page: c5TagOf(c5EmptyPage, 'stage-graph').slice(0, 160),
+      }).slice(0, 420))
+    // CLEANUP: the corpus records go; the engine document follows (its fact cites it, and the store is fresh per run).
+    if (c5EngineId !== '') await engineCall('gnosis_document_delete', { documentId: c5EngineId })
+    for (const gone of [c5LoneId, c5Id]) if (gone !== '') await corpusCall('delete_document', { documentId: gone })
+
     // NO FACT DELETE ROUTE EXISTS, so the created facts stand: the store is fresh per bridge run (the bridge mints one), which
     // is why leaving them is correct rather than convenient.
     console.log(`[verify-gnosis] fact write: created '${e1cKeyOne}' + '${e1cKeyTwo}' citing ${e1cChunkA} and ${e1cChunkB} (no fact delete route exists — the store is fresh per run)`)

@@ -4752,6 +4752,120 @@ async function main() {
       (gvRestored.status === 'shown' || gvRestored.status === 'requested') && gvRestoredRead.truncated !== true && gvRestoredRead.nodes?.length === gvDocs.length && gvRestoredRead.counts?.edges === gvEdgeCount,
       JSON.stringify({ show: gvRestored, read: { nodes: gvRestoredRead.nodes?.length, counts: gvRestoredRead.counts, truncated: gvRestoredRead.truncated } }).slice(0, 280))
 
+    // ---- C5 (`SPEC-impact-cascade` §5): THE CASCADE MARKERS, AND THE READ THAT ANSWERS THEM -----------------------
+    // The last piece of the impact feature, and deliberately cheap: **NO new authored element**. The graph view already
+    // mints one `graph-node-<documentId>` per corpus document, so a marker is a CLASS (`graph-node-affected`, authored in
+    // the module SHEET) plus an ATTRIBUTE (`data-impact="link"|"chunk"|"fact"` — the corpus's own winning basis per item)
+    // on an element that already stands. That is why the 120/240 caps cannot move, and why `data-label` is never overloaded:
+    // every edge already carries its own label, so a marked edge keeps it verbatim and says its basis in `data-impact`.
+    //
+    // **THE DATA PATH IS THE EXISTING EVENT** (no new event added): the view cannot read a foreign family or call a foreign
+    // tool, and it already subscribes `module:astrographer-corpus.corpus-changed`. The corpus's `impact` member and its
+    // `cascade` member ARE the wire — the rows below pin the two members' shape (the whole bounded row set with `counts`
+    // and `truncated`; the bundle view's counts/truncated/engineState) and then the DOM and the read that follow from them.
+    //
+    // **A STALE MARKER MUST CLEAR** — a document no longer implicated loses BOTH the class and the attribute on the next
+    // paint (a marker that only ever accumulates is a lie), and an impact with no items at all clears the page.
+    //
+    // LAYER (RCA-12): ASSEMBLED APP — the members measured on the broker journal, the marks measured in the rendered DOM,
+    // the answer measured on the MCP surface. The engine-backed bases (`chunk`/`fact`) keep their live proof in
+    // `verify:gnosis`; here the basis is whatever the corpus computed (`link`, with no engine), which is the wire's word.
+    const c5RuleOf = (selector) => (new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}').exec(gvSheet) ?? [])[1] ?? ''
+    check('C5: the markers are AUTHORED IN THE MODULE SHEET (graph-node-affected / graph-edge-affected), never a per-element style',
+      /background:/.test(c5RuleOf('.graph-node-affected')) && /border-color:/.test(c5RuleOf('.graph-node-affected'))
+        && /background:/.test(c5RuleOf('.graph-edge-affected')),
+      JSON.stringify({ node: c5RuleOf('.graph-node-affected').slice(0, 120), edge: c5RuleOf('.graph-edge-affected').slice(0, 80) }))
+    const c5MarkOf = (html, id) => {
+      const held = tag(html, `graph-node-${id}`)
+      const basis = /data-impact="([^"]*)"/.exec(held)
+      return { affected: /class="[^"]*graph-node-affected/.test(held), basis: basis === null ? '' : basis[1], tag: held }
+    }
+    const c5PaintedIds = (html) => [...new Set([...html.matchAll(/id="graph-node-([^"]+)"/g)].map((match) => match[1]))].sort()
+    const c5EdgeIndexes = (html) => [...new Set([...html.matchAll(/id="graph-edge-(\d+)"/g)].map((match) => Number(match[1])))].sort((a, b) => a - b)
+    const c5LabelOf = (held) => { const match = /data-label="([^"]*)"/.exec(held); return match === null ? null : match[1] }
+    const c5BeforeHtml = (await view()).renderedHtml
+    // **THE IMPACT IS A REAL `rag_impact` CALL**: the member is that answer's rows, so the expectation is the tool's own word.
+    const c5Impact = await s0Call('rag_impact', { documentId: 'search' })
+    const c5Expected = (Array.isArray(c5Impact?.items) ? c5Impact.items : []).map((item) => ({ id: item.documentId, basis: item.basis }))
+    const c5ExpectedIds = c5Expected.map((row) => row.id).sort()
+    const c5Members = await s0ChangedRows((data) => data.impact !== undefined && data.impact !== null && data.impact.documentId === 'search')
+    const c5Member = c5Members.length === 0 ? null : c5Members[c5Members.length - 1].data.impact
+    check('C5: the corpus impact MEMBER carries the whole bounded row set with counts and truncated (the view can mark every implicated document, not the pane’s first 12)',
+      c5Member !== null && Array.isArray(c5Member.items) && c5Member.items.length === c5Expected.length && c5Expected.length > 0
+        && c5Member.counts?.documents === c5Expected.length && c5Member.truncated === false
+        && c5Member.items.every((row) => typeof row.documentId === 'string' && (row.basis === 'link' || row.basis === 'chunk' || row.basis === 'fact')),
+      JSON.stringify(c5Member === null ? { member: null } : { items: c5Member.items.length, counts: c5Member.counts, truncated: c5Member.truncated }).slice(0, 300))
+    const c5ReadImpact = await gvCall('graph_read', {})
+    check('C5: graph_read.cascades answers the contract shape from the last feed member (open/committed null on an IMPACT member, the tool answer’s rows, truncated:false)',
+      c5Impact?.status === 'answered' && c5Expected.length > 0
+        && c5ReadImpact.cascades !== undefined && c5ReadImpact.cascades !== null
+        && c5ReadImpact.cascades.open === null && c5ReadImpact.cascades.committed === null
+        && Array.isArray(c5ReadImpact.cascades.items)
+        && c5ReadImpact.cascades.items.map((row) => String(row.documentId) + '=' + String(row.basis)).join(',') === c5Expected.map((row) => row.id + '=' + row.basis).join(',')
+        && c5ReadImpact.cascades.truncated === false,
+      JSON.stringify({ expected: c5Expected, cascades: c5ReadImpact.cascades }).slice(0, 340))
+    const c5MarkedHtml = await waitFor('c5-marks', (html) => c5Expected.length > 0 && c5Expected.every((row) => c5MarkOf(html, row.id).affected === true), 10_000)
+    const c5MarkedIds = c5PaintedIds(c5MarkedHtml).filter((id) => c5MarkOf(c5MarkedHtml, id).affected)
+    const c5BareOk = c5PaintedIds(c5MarkedHtml).filter((id) => c5ExpectedIds.indexOf(id) < 0)
+      .every((id) => c5MarkOf(c5MarkedHtml, id).affected === false && c5MarkOf(c5MarkedHtml, id).basis === '' && !/data-impact="/.test(c5MarkOf(c5MarkedHtml, id).tag))
+    check('C5: exactly the implicated documents carry graph-node-affected + data-impact="<basis>" on their already-minted nodes, and every other node stays bare',
+      c5MarkedIds.join(',') === c5ExpectedIds.join(',')
+        && c5Expected.every((row) => c5MarkOf(c5MarkedHtml, row.id).basis === row.basis)
+        && c5BareOk,
+      JSON.stringify({ marked: c5MarkedIds, expected: c5ExpectedIds, bases: c5Expected.map((row) => row.id + '=' + c5MarkOf(c5MarkedHtml, row.id).basis), bare: c5BareOk }).slice(0, 340))
+    const c5EdgeRows = (html) => c5EdgeIndexes(html).map((index) => ({ index, tag: tag(html, `graph-edge-${index}`) }))
+    const c5MarkedEdges = c5EdgeRows(c5MarkedHtml).filter((row) => /data-impact="/.test(row.tag))
+    const c5LabelsHeld = c5EdgeRows(c5BeforeHtml).length > 0 && c5EdgeRows(c5BeforeHtml)
+      .every((row) => c5LabelOf(row.tag) !== null && c5LabelOf(tag(c5MarkedHtml, `graph-edge-${row.index}`)) === c5LabelOf(row.tag))
+    check('C5: a marked EDGE keeps its own data-label verbatim (the basis rides data-impact — data-label is never overloaded)',
+      c5MarkedEdges.length > 0 && c5MarkedEdges.every((row) => c5LabelOf(row.tag) !== null)
+        && c5LabelsHeld,
+      JSON.stringify({ marked: c5MarkedEdges.length, sample: c5MarkedEdges[0]?.tag.slice(0, 240) ?? null, labelsHeld: c5LabelsHeld }).slice(0, 340))
+    const c5ReadCaps = await gvCall('graph_read', {})
+    check('C5: the merged caps hold with markers present — a marker adds NO element (the painted census is identical) and the read stays inside 120/240',
+      c5PaintedIds(c5MarkedHtml).join(',') === c5PaintedIds(c5BeforeHtml).join(',')
+        && c5EdgeIndexes(c5MarkedHtml).length === c5EdgeIndexes(c5BeforeHtml).length
+        && c5PaintedIds(c5MarkedHtml).length <= GVCAP && c5EdgeIndexes(c5MarkedHtml).length <= 240
+        && (c5ReadCaps.nodes ?? []).length <= GVCAP && (c5ReadCaps.edges ?? []).length <= 240
+        && c5ReadCaps.counts?.nodes === c5PaintedIds(c5BeforeHtml).length,
+      JSON.stringify({ nodes: [c5PaintedIds(c5BeforeHtml).length, c5PaintedIds(c5MarkedHtml).length], edges: [c5EdgeIndexes(c5BeforeHtml).length, c5EdgeIndexes(c5MarkedHtml).length], counts: c5ReadCaps.counts }).slice(0, 280))
+    // **A STALE MARKER CLEARS**: a document with no links in or out answers an EMPTY item set, and the next paint leaves no
+    // class and no attribute anywhere — the marker is not an accumulator.
+    const c5Lone = textOf(await client.callTool({ name: 'module:astrographer-corpus.create_document', arguments: { title: 'C5 Lone Marker', folder: 'Drafts' } }))
+    const c5LoneId = c5Lone?.document?.id ?? ''
+    const c5EmptyImpact = await s0Call('rag_impact', { documentId: c5LoneId, basis: ['links'] })
+    // **A SUBSTRING TEST WOULD MATCH THE MODULE SHEET** (`.graph-node-affected{…}` is composed into the document), so the
+    // "no marker stands" predicate is NODE-SCOPED: every painted `graph-node-*` tag is read for the class and the attribute.
+    const c5NoMarks = (html) => c5PaintedIds(html).every((id) => c5MarkOf(html, id).affected === false && c5MarkOf(html, id).basis === '')
+    const c5ClearedHtml = await waitFor('c5-cleared', (html) => c5NoMarks(html) && !/data-impact="/.test(html), 10_000)
+    check('C5: a stale marker CLEARS on the next paint — a document no longer implicated loses the class AND the attribute, so no node or edge keeps a mark',
+      c5LoneId !== '' && c5EmptyImpact?.status === 'answered' && (c5EmptyImpact.items ?? []).length === 0
+        && c5PaintedIds(c5ClearedHtml).every((id) => c5MarkOf(c5ClearedHtml, id).affected === false && c5MarkOf(c5ClearedHtml, id).basis === '')
+        && c5EdgeRows(c5ClearedHtml).every((row) => !/data-impact="/.test(row.tag)),
+      JSON.stringify({ lone: c5LoneId, items: (c5EmptyImpact?.items ?? []).length, marked: c5PaintedIds(c5ClearedHtml).filter((id) => c5MarkOf(c5ClearedHtml, id).affected) }).slice(0, 260))
+    const c5ReadEmpty = await gvCall('graph_read', {})
+    check('C5: graph_read.cascades follows the LAST member — an empty item set answers an empty list and names no bundle',
+      Array.isArray(c5ReadEmpty.cascades?.items) && c5ReadEmpty.cascades.items.length === 0
+        && c5ReadEmpty.cascades.open === null && c5ReadEmpty.cascades.committed === null && c5ReadEmpty.cascades.truncated === false,
+      JSON.stringify(c5ReadEmpty.cascades ?? null).slice(0, 240))
+    // **WHAT ONE MARKER COSTS**, measured rather than asserted "near-free": the same impact re-applied to a page with no
+    // marks at all, so the delta is the class + the attribute and nothing else.
+    // THE BASELINE IS SETTLED FIRST: the lone document's own node lands on a paint of its own, so the measurement waits for
+    // the page to stop moving and reads the unmarked page (otherwise the delta would carry an unrelated element).
+    await sleep(1_200)
+    const c5ClearBytes = String((await view()).renderedHtml).length
+    const c5Again = await s0Call('rag_impact', { documentId: 'search' })
+    const c5CostHtml = await waitFor('c5-cost', (html) => c5Expected.every((row) => c5MarkOf(html, row.id).affected === true), 10_000)
+    const c5CostBytes = String(c5CostHtml).length
+    const c5CostMarkers = c5PaintedIds(c5CostHtml).filter((id) => c5MarkOf(c5CostHtml, id).affected).length
+      + c5EdgeRows(c5CostHtml).filter((row) => /data-impact="/.test(row.tag)).length
+    const c5PerMarker = c5CostMarkers === 0 ? -1 : (c5CostBytes - c5ClearBytes) / c5CostMarkers
+    console.log(`[verify] C5 markers: renderedHtml ${c5ClearBytes} → ${c5CostBytes} bytes (+${c5CostBytes - c5ClearBytes}) for ${c5CostMarkers} marker(s) = ${c5PerMarker.toFixed(1)} bytes/marker (a class + a data-impact attribute on an already-minted element)`)
+    check('C5: one marker costs a class and an attribute, not a block (the measured delta is tens of bytes per marker)',
+      c5Again?.status === 'answered' && c5CostMarkers > 0 && c5CostBytes > c5ClearBytes && c5PerMarker < 200,
+      `delta=${c5CostBytes - c5ClearBytes} markers=${c5CostMarkers} perMarker=${c5PerMarker.toFixed(1)}`)
+    await client.callTool({ name: 'module:astrographer-corpus.delete_document', arguments: { documentId: c5LoneId } })
+
     // NOTHING ELSE TOGGLES THE PAGE: focusing ANOTHER row hides it (the host owns the page display; the module only focuses
     // its own declared row).
     await stageCall('stage_show', { page: 'workspace' })

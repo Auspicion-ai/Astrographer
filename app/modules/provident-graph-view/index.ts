@@ -1,4 +1,4 @@
-// modules/provident-graph-view/index.ts — THE GENERIC GRAPH VIEW (1.2.0). A reusable module that owns a STAGE PAGE and
+// modules/provident-graph-view/index.ts — THE GENERIC GRAPH VIEW (1.3.0). A reusable module that owns a STAGE PAGE and
 // is fed by EVENTS: it draws any node/relationship graph, and the document corpus is merely its DEFAULT feed.
 //
 // WHAT IT IS, AND WHY IT IS SHAPED LIKE THIS (the split's established pattern, `SPEC-modular-split.md` §1/§3 +
@@ -98,6 +98,21 @@
 // `counts` naming the FULL size (the status line says so too). The cap is not decoration: the agent read shares the
 // foundation's 1 MB guard, and every painted element also mints an SSR style rule that is never purged (D-54), so an
 // unbounded graph would spend the suite's whole budget on a surface nobody can read.
+//
+// **THE CASCADE MARKERS (C5, `SPEC-impact-cascade` §5)** — the last piece of the impact feature, and deliberately cheap.
+// The corpus's `corpus-changed` event already carries the last `impact` member and the last `cascade` member (Slice 0/C3/E1b;
+// no event is added here). The view ADOPTS the newest of the two as the truth about what the last cascade implicates, and
+// marks those documents on the nodes it ALREADY mints: the class `graph-node-affected` plus `data-impact="<basis>"`, where
+// the basis is the corpus's own winning word (`link`/`chunk`/`fact` — the ruled precedence is applied THERE, §1.1; this view
+// reports the word it was handed and never re-ranks). An implicated document's edges take the same pair (`graph-edge-affected`
+// + `data-impact`, its SOURCE's basis when the source is implicated, else its target's) and **`data-label` is never touched**
+// — every edge already uses it for its own label. Presentation lives in the module SHEET, so a marker costs a class name and
+// a basis word on an element that already stands: there is NO new authored element, the 120/240 caps cannot move, and the
+// battery logs the measured payload delta. **Because the member REPLACES the previous one, a document no longer implicated
+// loses the class and the attribute on the next paint** (a marker that only ever accumulates would be a lie), and an impact
+// with no items clears the page. `graph_read.cascades` answers `{open, committed, items, truncated, engineState?}` from the
+// same member — no new tool, no new pane: the graph IS the cascade surface, and the read names the open bundle when there is
+// one (`open` = its id) so an agent can act on what the picture shows.
 import type { AppModuleManifest } from '../module-types.js'
 import { DOCS } from '../shared/corpus.js'
 
@@ -155,6 +170,17 @@ const NAMES = `
   var CLASS_NODE = 'graph-node';
   var CLASS_ENGINE = 'graph-node-engine';
   var CLASS_WIKI = 'graph-node-wiki';
+  // **THE CASCADE MARKERS (C5, \`SPEC-impact-cascade\` §5)**: the documents the last impact/cascade implicates take ONE class
+  // plus ONE attribute on the node the view ALREADY mints — no new authored element, so the 120/240 caps cannot move and one
+  // marker costs a class name and a basis word. The edge class/attribute is the same claim on an edge (an edge whose SOURCE
+  // is implicated takes the source's basis, else an implicated target's) — and 'data-label' is NEVER touched: every edge
+  // already uses it for its own label, so the basis rides its OWN attribute.
+  var CLASS_AFFECTED = 'graph-node-affected';
+  var CLASS_EDGE_AFFECTED = 'graph-edge-affected';
+  var ATTR_IMPACT = 'data-impact';
+  // THE THREE BASIS WORDS the marker may state (the contract's vocabulary). An item's \`basis\` is the WINNING basis of the
+  // corpus's own ruled precedence (§1.1) — this module does not re-rank anything, it reports the word the wire carries.
+  var BASES = ['link', 'chunk', 'fact'];
 `
 
 /** The graph algebra, the layout and the ONE zoom/pan function: pure, no DOM, one copy for both halves. */
@@ -486,6 +512,67 @@ const GRAPH_HELPERS = `
     line = line + ' · zoom ' + String(Math.round(zoom * 100)) + '% · pan ' + String(panX) + ',' + String(panY);
     return line;
   }
+  // **THE CASCADE MEMBER, NORMALIZED (C5)**: the corpus's \`impact\`/\`cascade\` member rides the EXISTING \`corpus-changed\`
+  // event (the view cannot read a foreign family or call a foreign tool, so the bus is the only route). Both members carry
+  // \`items\`, and an item already names its WINNING basis — the corpus applies the ruled precedence (§1.1) and this view
+  // reports the word it was handed, never a re-ranking of its own. ONE ROW PER DOCUMENT (the first stands, so a malformed
+  // or duplicated row cannot move a mark), an unknown basis word degrades to 'link' (the weakest, and what a manual
+  // \`cascade_add\` item carries), and the row set is what the paint marks.
+  function basisOf(value) {
+    for (var b = 0; b < BASES.length; b++) if (BASES[b] === value) return value;
+    return 'link';
+  }
+  function memberRowsOf(member) {
+    var held = member !== null && typeof member === 'object' ? member : null;
+    if (held === null) return [];
+    var rows = Array.isArray(held.items) ? held.items : [];
+    var kept = [];
+    var seen = {};
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!row || typeof row !== 'object') continue;
+      var id = typeof row.documentId === 'string' ? row.documentId.trim() : '';
+      if (id === '' || seen[id] === true) continue;
+      seen[id] = true;
+      var entry = { documentId: id, basis: basisOf(row.basis), reason: typeof row.reason === 'string' ? row.reason : '' };
+      if (Array.isArray(row.facts) && row.facts.length > 0) {
+        entry.facts = [];
+        for (var f = 0; f < row.facts.length; f++) {
+          var key = row.facts[f] && typeof row.facts[f].factKey === 'string' ? row.facts[f].factKey : (typeof row.facts[f] === 'string' ? row.facts[f] : '');
+          if (key !== '') entry.facts.push(key);
+        }
+      }
+      kept.push(entry);
+      // THE PAINT CANNOT MARK MORE THAN IT PAINTS (the node cap): a member wider than the cap is bounded here, so the marks
+      // and the DOM are one computation (and \`truncated\` already says the corpus cut the answer).
+      if (kept.length >= CAP_NODES) break;
+    }
+    return kept;
+  }
+  // The marks the paint applies: documentId → basis. Built from the rows ONCE per paint, so an implicated document's node
+  // and its edges read the same word.
+  function marksOf(rows) {
+    var marks = {};
+    for (var i = 0; i < rows.length; i++) marks[rows[i].documentId] = rows[i].basis;
+    return marks;
+  }
+  // **\`graph_read.cascades\`'s ANSWER**: the contract's four members plus the engine's state when the member states one.
+  // \`open\`/\`committed\` name a BUNDLE (only a cascade member has one), so an impact member answers null for both — the
+  // "nothing open" answer is not an absence, it is the honest word.
+  function cascadesOf(kind, member) {
+    var held = member !== null && typeof member === 'object' ? member : null;
+    var rows = memberRowsOf(held);
+    var state = held !== null && typeof held.state === 'string' ? held.state : '';
+    var id = held !== null && typeof held.id === 'string' ? held.id : '';
+    var answer = {
+      open: kind === 'cascade' && state === 'open' && id !== '' ? id : null,
+      committed: kind === 'cascade' && state === 'committed' && id !== '' ? id : null,
+      items: rows,
+      truncated: held !== null && held.truncated === true,
+    };
+    if (held !== null && (held.engineState === 'ok' || held.engineState === 'unavailable')) answer.engineState = held.engineState;
+    return answer;
+  }
 `
 
 /** The main half: the agent's door (five tools), the corpus mirror, and the state the client reports back. */
@@ -525,6 +612,23 @@ const entry = `function (ctx) {
   function announce(name, data) {
     try { ctx.events.emit(name, data, { quiet: true }); return true; } catch (error) { return false; }
   }
+  // **THE CASCADE MEMBER THE READ ANSWERS (C5)**: the LAST \`impact\`/\`cascade\` member the corpus put on the existing
+  // \`corpus-changed\` event, mirrored here because \`graph_read\` is answered by THIS half and a module cannot read a foreign
+  // family or call a foreign tool. The client half adopts the same member for the PAINT, so the marks and the answer are two
+  // readings of one wire fact.
+  var cascadeMember = null;
+  function adoptCascadeMember(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (data.impact !== undefined && data.impact !== null && typeof data.impact === 'object') {
+      cascadeMember = { kind: 'impact', member: data.impact };
+      return true;
+    }
+    if (data.cascade !== undefined && data.cascade !== null && typeof data.cascade === 'object') {
+      cascadeMember = { kind: 'cascade', member: data.cascade };
+      return true;
+    }
+    return false;
+  }
   function docById(id) {
     for (var d = 0; d < docs.length; d++) if (docs[d].id === id) return docs[d];
     return null;
@@ -532,6 +636,9 @@ const entry = `function (ctx) {
   // THE CORPUS EVENT: a full set replaces the mirror, a delta merges it (the shape the corpus module emits).
   ctx.events.on('module:astrographer-corpus.corpus-changed', function (event) {
     var data = event && event.data ? event.data : {};
+    // THE CASCADE MEMBER IS MIRRORED FIRST (C5): the SAME event carries it, and a member that arrives with no document
+    // delta (an impact answer, a bundle create) still has to reach \`graph_read\`.
+    adoptCascadeMember(data);
     if (Array.isArray(data.documents)) {
       docs = [];
       for (var i = 0; i < data.documents.length; i++) {
@@ -729,6 +836,9 @@ const entry = `function (ctx) {
       // **THE TWO CLUSTERS, SAID SEPARATELY**: the base cluster's own size, the engine cluster's counts and its STATE
       // ('ok' | 'unavailable' | 'pending') — a truncated or absent engine answer is never silent.
       clusters: clusterSummary(),
+      // **THE CASCADE STATE (C5)**: \`{open, committed, items, truncated}\` (+\`engineState\`) from the last \`impact\`/\`cascade\`
+      // member on the feed — the same member the paint marks from. No new tool and no new pane: the graph IS the surface.
+      cascades: cascadesOf(cascadeMember === null ? '' : cascadeMember.kind, cascadeMember === null ? null : cascadeMember.member),
       surfaces: mirrored.surfaces,
       paints: mirrored.paints,
       caps: { nodes: CAP_NODES, edges: CAP_EDGES },
@@ -912,6 +1022,17 @@ const client = `function (ctx) {
   function forestOf(shown, layout) {
     var children = [];
     var i;
+    // THE MARKS ARE ONE COMPUTATION PER PAINT: the member's rows normalized once (documentId → basis), so an implicated
+    // document's node and its edges read the SAME word and a document that left the member loses its mark on this paint.
+    cascadeMarks = marksOf(memberRowsOf(cascadeMember === null ? null : cascadeMember.member));
+    function basisOfEdge(edge) {
+      // THE EDGE'S BASIS: its SOURCE's when the source is implicated, else its target's — stated, so a bidirectionally
+      // implicated pair is not ambiguous. An edge of an implicated document to a document outside the set is still marked
+      // (the edge is part of what the cascade touches); \`data-label\` is never touched by any of this.
+      if (cascadeMarks[edge.source] !== undefined) return cascadeMarks[edge.source];
+      if (cascadeMarks[edge.target] !== undefined) return cascadeMarks[edge.target];
+      return '';
+    }
     // THE EDGES FIRST, so a node always paints over the segments that end at it.
     for (i = 0; i < shown.edges.length && i < CAP_EDGES; i++) {
       var edge = shown.edges[i];
@@ -919,11 +1040,14 @@ const client = `function (ctx) {
       var to = layout.positions[edge.target];
       if (from === undefined || to === undefined) continue;
       var geometry = edgeGeometry(from, to);
+      var edgeClasses = edge.origin === 'engine' ? ['graph-edge', 'graph-edge-contains'] : ['graph-edge'];
+      var edgeBasis = basisOfEdge(edge);
+      if (edgeBasis !== '') edgeClasses.push(CLASS_EDGE_AFFECTED);
       children.push({
         type: 'div',
         css: {
           id: EDGE_PREFIX + i,
-          classes: edge.origin === 'engine' ? ['graph-edge', 'graph-edge-contains'] : ['graph-edge'],
+          classes: edgeClasses,
           style: {
             left: geometry.x + 'px',
             top: geometry.y + 'px',
@@ -932,8 +1056,9 @@ const client = `function (ctx) {
           },
         },
         // EVERY EDGE NAMES ITS LABEL (a corpus link carries '', a containment carries 'contains'): the authored element is
-        // the only place a reader — an agent or an operator — can learn WHAT the edge means.
-        props: { id: EDGE_PREFIX + i, 'data-source': edge.source, 'data-target': edge.target, 'data-label': edge.label },
+        // the only place a reader — an agent or an operator — can learn WHAT the edge means. **THE CASCADE MARKER RIDES ITS
+        // OWN ATTRIBUTE** (\`data-impact\`), never \`data-label\`: overloading the label would erase the one thing it says.
+        props: { id: EDGE_PREFIX + i, 'data-source': edge.source, 'data-target': edge.target, 'data-label': edge.label, ...(edgeBasis === '' ? {} : { [ATTR_IMPACT]: edgeBasis }) },
         content: '',
       });
     }
@@ -946,6 +1071,10 @@ const client = `function (ctx) {
       if (at === undefined) continue;
       var classes = [CLASS_NODE];
       if (node.origin === 'engine') classes.push(node.kind === 'wiki' ? CLASS_WIKI : CLASS_ENGINE);
+      // **THE MARKER (C5)**: a class and an attribute on an element that ALREADY STANDS — no new authored element, so the
+      // 120/240 caps cannot move and the measured cost is a class name plus a basis word (see the battery's payload line).
+      var nodeBasis = cascadeMarks[node.id] === undefined ? '' : cascadeMarks[node.id];
+      if (nodeBasis !== '') classes.push(CLASS_AFFECTED);
       children.push({
         type: 'div',
         css: {
@@ -958,7 +1087,7 @@ const client = `function (ctx) {
             height: NODE_H + 'px',
           },
         },
-        props: { id: NODE_PREFIX + node.id, 'data-node': node.id, ...(node.kind === '' ? {} : { 'data-kind': node.kind }) },
+        props: { id: NODE_PREFIX + node.id, 'data-node': node.id, ...(node.kind === '' ? {} : { 'data-kind': node.kind }), ...(nodeBasis === '' ? {} : { [ATTR_IMPACT]: nodeBasis }) },
         content: node.label,
       });
     }
@@ -1243,6 +1372,11 @@ const client = `function (ctx) {
   // dirty, so a tab the operator focuses directly (with no graph call) still gets the current graph.
   var dirty = false;
   var watch = null;
+  // **THE CASCADE MEMBER, AND WHAT THE PAINT MARKS (C5)**: the last \`impact\`/\`cascade\` member the corpus put on the existing
+  // event. It lives HERE (not in the report) because the CLIENT is the half that paints; \`graph_read\` mirrors the same member
+  // in the main half from the same event, so the answer and the DOM cannot describe different sets.
+  var cascadeMember = null;
+  var cascadeMarks = {};
   function pageVisible() {
     if (typeof document === 'undefined') return false;
     var element = document.getElementById(PAGE);
@@ -1409,6 +1543,17 @@ const client = `function (ctx) {
   // ---- the event IN: the corpus feed, and the agent's four intents -----------------------------------------------
   function adoptCorpus(data) {
     var payload = data && typeof data === 'object' ? data : {};
+    // **THE CASCADE MEMBER IS THE PAINT'S INPUT (C5)**: an \`impact\` answer or a bundle change carries NO document rows, so
+    // the member must mark the page dirty on its own — otherwise the marker would only ever appear on some later, unrelated
+    // repaint (and a stale marker would never clear).
+    var touched = false;
+    if (payload.impact !== undefined && payload.impact !== null && typeof payload.impact === 'object') {
+      cascadeMember = { kind: 'impact', member: payload.impact };
+      touched = true;
+    } else if (payload.cascade !== undefined && payload.cascade !== null && typeof payload.cascade === 'object') {
+      cascadeMember = { kind: 'cascade', member: payload.cascade };
+      touched = true;
+    }
     if (Array.isArray(payload.documents)) {
       docs = [];
       for (var i = 0; i < payload.documents.length; i++) {
@@ -1418,7 +1563,6 @@ const client = `function (ctx) {
       }
       return true;
     }
-    var touched = false;
     if (Array.isArray(payload.changed)) {
       for (var c = 0; c < payload.changed.length; c++) {
         var row = payload.changed[c];
@@ -1506,7 +1650,13 @@ const client = `function (ctx) {
 
 const manifest: AppModuleManifest = {
   name: 'provident-graph-view',
-  version: '1.2.0',
+  // 1.3.0 — C5 (`2026-12-17`, `SPEC-impact-cascade` §5): the CASCADE MARKERS. The corpus's last `impact`/`cascade` member
+  // (on the event this module already subscribes) marks the documents it implicates — `graph-node-affected` +
+  // `data-impact="link"|"chunk"|"fact"` on the node the view ALREADY mints, and the same pair on an implicated document's
+  // edges (`data-label` untouched), with the presentation in this module's SHEET. `graph_read` gains `cascades:
+  // {open, committed, items, truncated, engineState?}` from the same member. No new authored element, no new tool, no new
+  // pane, no new event, no storage: a marker is a class plus an attribute, and the 120/240 caps are unchanged.
+  version: '1.3.0',
   capabilities: {
     // A panes-less module has NO render space (the review's §1(b)): what this one owns is its OWN stage page, declared by
     // template and authored through the page-scoped pipeline call. 'panes: []' says "no chrome" out loud.
@@ -1528,6 +1678,11 @@ const manifest: AppModuleManifest = {
         + '.graph-node-engine{background:#f2f7f2;border-color:#9dbf9d}'
         + '.graph-edge{position:absolute;height:2px;background:#9aa7b4;transform-origin:0 0}'
         + '.graph-edge-contains{background:#7fa6d0;height:1px}'
+        // **THE CASCADE MARKERS (C5)**: presented in the SHEET, never as a per-element body — an implicated document's node
+        // takes one composed rule (warm fill, a ring) and its edges take one colour. The affected rules come LAST on purpose:
+        // they share a single-class specificity with the two above, so source order is what makes the marker win.
+        + '.graph-node-affected{background:#fff3df;border-color:#c9861f;box-shadow:0 0 0 2px rgba(201,134,31,0.28)}'
+        + '.graph-edge-affected{background:#c9861f}'
         // **THE INPUT SURFACE'S LOOK** (the sheet, never a per-element body): the viewport is ALSO the HUD's positioning box
         // (`position: relative` here, not inline — the HUD below is absolutely positioned against it), and its focus ring is
         // how an operator can SEE that the graph has the keyboard (the tabindex is authored on that node).

@@ -1,5 +1,26 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-FORTY-FIRST UPDATE `2026-12-17` (C5 — the cascade MARKERS, and `graph_read.cascades`: the impact slice closes).**
+> `provident-graph-view` **1.2.0 → 1.3.0** (114,188 B) + `astrographer-corpus` **1.6.0 → 1.7.0** (191,934 B). The graph view marks the
+> **documents a cascade implicates** — `graph-node-affected` + **`data-impact="link"|"chunk"|"fact"`** on the node it ALREADY mints
+> (plus `graph-edge-affected`/`data-impact` on an implicated document's edges, **`data-label` never touched**) — and
+> **`graph_read.cascades`** answers `{open, committed, items, truncated, engineState?}`. **No new authored element, no new tool, no new
+> pane, no new event**: the marks ride the SAME `module:astrographer-corpus.corpus-changed` the view already subscribes, whose `impact`
+> member now carries the WHOLE bounded row set (≤120) with `counts`/`truncated` (the pane still paints 12) and whose `cascade` member
+> carries the whole bundle (≤50) with `counts`/`truncated`/`engineState`, each row PROJECTED to `{documentId,title,reason,basis,state,
+> facts?[factKey]}` — because the broker journal projects a record's `data` at **2048 B** and answers `"[over-cap]"` past it (measured:
+> the wider items made the pinned commit-delta row unreadable; the projection restores AND shrinks it, and the durable record keeps its
+> eight-member evidence). The basis is the corpus's own winning word (the ruled precedence is applied there; the view never re-ranks).
+> **A stale marker CLEARS** (the member replaces the previous one; an impact with no items clears the page) — asserted node-side and
+> live, and the live finding is recorded: the "no marker" predicate must be **node-scoped**, since the composed SHEET carries the class
+> as text. **What one marker costs, measured: renderedHtml 78,210 → 79,052 B for 8 markers = 105.3 B/marker**, with an IDENTICAL
+> painted census (`{"nodes":[5,5],"edges":[9,9]}`) — the 120/240 caps cannot move because no element is added. Rows: **854** main
+> (845 + 9 — the sheet rules, the impact member's shape, the `cascades` shape, the marks, the marked edge's label, the caps/census, the
+> stale clear, the empty-set read, the per-marker cost), corpus-unit **99** (unchanged), gnosis **118** (+6 — the shown page, the
+> chunk-basis marks with their 150×56 geometry, the fact-basis move + stale clear, the open bundle's name, the bundle's marks, the
+> empty-set clear), cascade-persist 10, event 15, panes 4, display 7, rich 195, template 14, paths 19, preflight GREEN, typecheck clean,
+> **`rm -rf profile && npm run check` exit 0 (987 PASS rows)**.
+>
 > **HUNDRED-AND-FORTIETH UPDATE `2026-12-17` (E1b — the `facts` basis: the goal's last clause is built).** `astrographer-corpus`
 > **1.5.0 → 1.6.0** (181,033 → **187,687 B**) + `astrographer-gnosis` **1.5.0 → 1.6.0** (121,464 → **131,105 B**). `rag_impact` and
 > `cascade_create` take **`basis:['links','chunks','facts']`** with **all three as the DEFAULT** (engine-free call: links in full,
@@ -987,6 +1008,7 @@ module client code (`ctx.action`); server code is a module main half (`entry`).
 | **EDITING-MARKDOWN-MODE** | REPLICATED (basic) | Textarea input writes the view + shared corpus; search sees the edit; asserted. |
 | **TEMPLATE-STORE** | REPLICATED | `template_get`/`template_validate`/`template_set`/`template_create`/`template_delete`/`template_reset` (aliases `rag.template_*`): a durable `{root}` record, the reference's `invalid-shape`/`missing-zone` verdicts, `zone-targeted` on a targeted delete, reset to the default, fail-disabled boot; two-boot durability asserted. |
 | **DOCUMENT-GRAPH** | REPLICATED (derived projection) | `rag_list_nodes` (+ the `documentId` scope) + `rag_get_edges`: head + section nodes, `doc-head`/`next-section`/`crosslink` edges, 80-char previews, the `nodeId` filter; `rag_get_document` carries the document's subtree (nodes + edges) beside its record; derived over the corpus (no second store). |
+| **DOCUMENT-GRAPH** — the cascade MARKERS (`provident-graph-view` 1.3.0) | REPLICATED (a class + an attribute, no new element) | The graph view marks the documents the last `impact`/`cascade` member of `corpus-changed` implicates: `graph-node-affected` + `data-impact="link"|"chunk"|"fact"` on the node it already mints, `graph-edge-affected`/`data-impact` on an implicated document's edges (`data-label` untouched), the presentation in the module SHEET. `graph_read.cascades` answers `{open, committed, items, truncated, engineState?}` from the same member. A stale marker CLEARS on the next paint (the member replaces the previous one; an empty item set clears the page). Measured: **105.3 B per marker** and an IDENTICAL painted census (the 120/240 caps cannot move); a hidden page is still not repainted (D-54). Asserted in `verify` (9 rows) and LIVE with the engine (`verify:gnosis` 6 rows: chunk-basis marks with their 150×56 geometry, a fact-basis move + stale clear, an open bundle's name). |
 | **EDITING-NODE-OPS** | REPLICATED (body-backed) | `edit_create_node`/`edit_delete_node`/`edit_set_edge`/`edit_merge_node`/`edit_split_node` over the derived graph: sections append/remove/fold/cut, a crosslink edge writes the document link, heads refused (`head-not-removable`/`head-not-mergable`), an absent node a no-op; positional ids stated. |
 | **EDITING-BATCH** | REPLICATED | `edit_batch` (alias `rag.batch`): the reference's transaction shape — ordered ops, atomic rollback with `failedIndex`, one journal entry + one `corpus-changed` delta per success; asserted (eight checks). |
 | **HISTORY-UNDO** | RETIRED (U7a `2026-12-15`) | The per-document undo/redo stacks lived in the SHELL's `pane-editor` ("Document"), never in the stage (`provident-stage` carries no undo API, stack or control). Retired with that pane; **DECIDED: not to be re-implemented in the stage** — the host menu's `role: "undo"` gives the rendered contenteditable the browser's undo. The journal stays an audit trail, not an undo log (D-2). |
@@ -1084,6 +1106,7 @@ agent-facing, so a field is SURFACED when the same quantity is on screen from it
 | `status` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the answer's own outcome word; no pane calls these reads, so a refusal is the agent's to read |
 | `items` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the engine's node/edge page; the graph view paints the CORPUS graph from its own feed, so C1's chunks are verified by READING this answer, never by a pane |
 | `total` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the page's full set size (`graph_read.counts` names its own feed, not this one) |
+| `cascades` | `graph_read` — NON-UI as a MEMBER, SURFACED as a PICTURE: `{open, committed, items, truncated, engineState?}` names the bundle state and the marked rows, and the same feed member paints `graph-node-affected`/`data-impact` on the graph's own nodes (C5 — the marks ARE its UI; a pane listing the rows would be the per-item block the review refused, `SPEC-impact-cascade` §5). Not caught by `pinFields` (the pin's `graph_*` set predates it), so the row here is the record |
 | `page` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the page index a walk asked for and the engine echoed; paging is an agent concern |
 | `pageSize` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the page bound (≤100, the engine's rule); nothing on screen selects it |
 | `cursor` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the engine's resume token; the walk lives in the agent |
