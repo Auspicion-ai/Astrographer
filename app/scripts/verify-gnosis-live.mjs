@@ -777,15 +777,13 @@ try {
 
     // ---- E1a (`engine-requests/ER-01-fact-read-surface.md`): THE FACT READS AGAINST A LIVE, ER-01 ENGINE ---------------
     // ER-01's E1 serves `GET /wikis/:id/facts` and `GET /wikis/:id/facts/:fact_key` **on `origin/main`** (the copy the
-    // sync keeps: `ab10d6a`). This is the only battery where the two consuming tools' PAGE arms are measurable: the bridge
-    // already forwards the paths (prefix match on `/wikis/` — NO route is added), the engine's snake_case page is answered in
-    // the module's camelCase, and the refusal names carry the ENGINE's own messages. **THE SEEDING GAP IS NAMED, NOT HIDDEN**:
-    // the engine has NO HTTP fact WRITE (the CRUD enum has no fact variant; `POST /graph/facts/merge` merges EXISTING keys,
-    // `src/bin/gnosis_server.rs:803-833`), so a fact cannot be minted over the wire by any consumer — the rows below pin an
-    // EMPTY-BUT-ANSWERED page plus the page/citation/fact SCHEMA, and the reverse filters are exercised against REAL document
-    // and chunk ids (`citedDocumentId`/`citedNodeId` are ACCEPTED and the page comes back empty rather than `validation_error`).
-    // The seeding ask is `engine-requests/ER-01-fact-read-surface.md`'s follow-up: a fact write route (or an override
-    // `createFact`) so E1's rows can carry a fact that cites a real chunk.
+    // sync keeps: `ab10d6a`; `13f9fda` adds the WRITE the next block consumes). This is the only battery where the two
+    // consuming tools' PAGE arms are measurable: the bridge already forwards the paths (prefix match on `/wikis/` — NO
+    // route is added), the engine's snake_case page is answered in the module's camelCase, and the refusal names carry the
+    // ENGINE's own messages. **THE SEEDING GAP IS CLOSED UPSTREAM (ER-01W W1, `d1f3736`): `POST /graph/facts` now mints a
+    // fact, so the rows here pin the EMPTY-BUT-ANSWERED page plus the page/citation/fact SCHEMA (the block runs BEFORE the
+    // write block, so its page is empty on a fresh store) and the E1c block BELOW creates facts and proves the reverse
+    // filters SELECT rather than merely parse.
     const factHome = liveHomeWiki
     const factDocs = ((await engineCall('gnosis_document_list', {}))?.value?.documents ?? [])
     const factSampleDoc = factDocs.find((doc) => typeof doc?.id === 'string' && doc.id !== '')?.id ?? ''
@@ -809,7 +807,7 @@ try {
       factPageLive(factPage) && /^[0-9]+:[0-9]+$/.test(String(factPage.cursor)) && /^[0-9]+$/.test(String(factPage.watermark))
         && factPage.watermark === String(factPage.cursor).split(':')[0],
       JSON.stringify({ cursor: factPage?.cursor ?? null, watermark: factPage?.watermark ?? null }).slice(0, 240))
-    console.log(`[verify-gnosis] fact read: ${factPage?.items?.length ?? 0} fact(s), total ${factPage?.total ?? 0}, watermark ${factPage?.watermark ?? '?'} on wiki '${factHome}' (no HTTP fact write exists: the seeding ask is the ER-01 follow-up)`)
+    console.log(`[verify-gnosis] fact read: ${factPage?.items?.length ?? 0} fact(s), total ${factPage?.total ?? 0}, watermark ${factPage?.watermark ?? '?'} on wiki '${factHome}' (empty HERE by design: the E1c block below MINTS the facts this block's page was measured before)`)
     // THE REVERSE FILTERS AGAINST REAL IDS. `citedDocumentId` is ER-01's reverse leg (any citation naming that document) and
     // `citedNodeId` narrows it to the exact chunk — the pair the impact feature needs. Both must be ACCEPTED by the engine
     // (an unparsed parameter would be IGNORED silently, so the row proves the answer is a page, not a 400).
@@ -844,6 +842,156 @@ try {
     check('E1a live: gnosis_fact_get for an unknown key refuses fact-unknown from the engine\'s own fact_not_found 404 (never engine-too-old)',
       factMissing?.status === 'refused' && factMissing.reason === 'fact-unknown' && typeof factMissing.message === 'string' && factMissing.message !== '',
       JSON.stringify(factMissing).slice(0, 240))
+
+    // ---- E1c (`engine-requests/ER-01-fact-read-surface.md`'s follow-up; ER-01W W1): THE WRITE, AND THE FILTERS SELECT ----
+    // THE POINT OF THE UNIT. E1a could only prove the reverse filters were SERVED; the engine had no fact WRITE, so every
+    // page was empty. `POST /graph/facts` (payload method `createFact`) landed upstream and `gnosis_fact_create` consumes it,
+    // so this block MINTS facts and then measures what the filters SELECT:
+    //   (a) `{citedDocumentId}` returns a fact that cites a real mirrored chunk;
+    //   (b) `{citedDocumentId, citedNodeId}` narrows to that exact chunk;
+    //   (c) `{documentId}` (the HOME filter) returns it;
+    //   (d) **THE DISCRIMINATION** — a second fact citing a DIFFERENT chunk of the SAME document is NOT returned by the first
+    //       chunk's filter, and vice versa. A presence-only row would pass while both filters answered both facts;
+    //   (e) `gnosis_fact_get {factKey}` reads the fact back with its citations;
+    //   (f) a duplicate `fact_key` refuses `fact-conflict` (the register's `ConflictError`).
+    // **CREATE ONLY.** The engine serves no fact UPDATE and no fact DELETE route (both lib-only), so there is no tool and no
+    // way to clean these up — the facts and their document are LEFT in place, and the bridge hands every battery a FRESH store
+    // (`scripts/gnosis-bridge.mjs` mints one per run), so nothing here leaks into another run.
+    const e1cMade = await corpusCall('create_document', { title: 'E1c Fact Doc', folder: 'Guides' })
+    const e1cCorpusId = e1cMade?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: e1cCorpusId, body: '# Eta\neta body\n\n## Eta Child\nchild body' })
+    await sleep(1_000)
+    let e1cEngineId = ''
+    for (let attempt = 0; attempt < 12 && e1cEngineId === ''; attempt += 1) {
+      await syncNow()
+      e1cEngineId = await engineDocByTitle('E1c Fact Doc')
+      if (e1cEngineId === '') await sleep(400)
+    }
+    const e1cNodes = (await docNodesOf(e1cEngineId)).filter((node) => /\/c[1-9][0-9]*$/.test(String(node.nodeId)))
+    const e1cChunkA = e1cCorpusId + '/c1'
+    const e1cChunkB = e1cCorpusId + '/c2'
+    const e1cSeedOk = e1cCorpusId !== '' && e1cEngineId !== '' && e1cNodes.length === 2
+      && e1cNodes.some((node) => node.nodeId === e1cChunkA) && e1cNodes.some((node) => node.nodeId === e1cChunkB)
+    check('E1c live: a two-chunk document is mirrored, so the facts below cite REAL engine chunks (<doc>/c1, <doc>/c2 — not invented ids)',
+      e1cSeedOk,
+      JSON.stringify({ corpusId: e1cCorpusId, engineId: e1cEngineId, nodes: e1cNodes.map((node) => node.nodeId) }).slice(0, 300))
+    const e1cKeyOne = 'e1c-fact-one'
+    const e1cKeyTwo = 'e1c-fact-two'
+    const e1cMadeOne = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: e1cEngineId, nodeId: 'fact-' + e1cKeyOne, factKey: e1cKeyOne,
+      value: 'the first chunk carries this fact',
+      citations: [{ documentId: e1cEngineId, nodeId: e1cChunkA }],
+    })
+    const e1cMadeTwo = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: e1cEngineId, nodeId: 'fact-' + e1cKeyTwo, factKey: e1cKeyTwo,
+      value: 'the second chunk carries this fact',
+      citations: [{ documentId: e1cEngineId, nodeId: e1cChunkB }],
+    })
+    const e1cItemOk = (item) => typeof item?.factKey === 'string' && typeof item?.documentId === 'string'
+      && typeof item?.nodeId === 'string' && typeof item?.value === 'string' && Array.isArray(item?.citations)
+      && typeof item?.updatedAt === 'string'
+    check('E1c live: POST /graph/facts ANSWERS through the bridge — gnosis_fact_create returns status:created with the engine\'s FactView in camelCase (the bridge forwards the one path)',
+      e1cMadeOne?.status === 'created' && e1cItemOk(e1cMadeOne.value)
+        && e1cMadeOne.value.factKey === e1cKeyOne && e1cMadeOne.value.documentId === e1cEngineId
+        && e1cMadeOne.value.value === 'the first chunk carries this fact'
+        && e1cMadeOne.value.citations.length === 1
+        && e1cMadeOne.value.citations[0].documentId === e1cEngineId && e1cMadeOne.value.citations[0].nodeId === e1cChunkA
+        && e1cMadeOne.value.nodeId === 'fact-' + e1cKeyOne
+        && e1cMadeTwo?.status === 'created' && e1cItemOk(e1cMadeTwo.value),
+      JSON.stringify({ one: e1cMadeOne, two: e1cMadeTwo?.status ?? e1cMadeTwo?.reason ?? null }).slice(0, 420))
+    // THE AUTHORSHIP RECORD ROUND-TRIPS: the engine requires `{source, authority}` on the write (A1/A2 precedent), and the
+    // answer carries what was recorded — never arbitrated here.
+    const e1cAuthored = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: e1cEngineId, factKey: 'e1c-fact-authored', value: 'recorded provenance',
+      citations: [{ documentId: e1cEngineId, nodeId: e1cChunkA }],
+      authorship: { source: 'LlmHost', authority: 'HumanJunior' },
+    })
+    check('E1c live: a named authorship is recorded verbatim and answered back ({source:LlmHost, authority:HumanJunior})',
+      e1cAuthored?.status === 'created' && e1cAuthored.value?.authorship?.source === 'LlmHost'
+        && e1cAuthored.value?.authorship?.authority === 'HumanJunior',
+      JSON.stringify(e1cAuthored).slice(0, 320))
+    // (a) THE REVERSE DOCUMENT FILTER SELECTS — the row E1a could only pin as "served".
+    const e1cByCited = await engineCall('gnosis_fact_list', { wikiId: factHome, citedDocumentId: e1cEngineId, pageSize: 100 })
+    const e1cKeysOf = (answer) => (answer?.items ?? []).map((item) => item.factKey).sort()
+    check('E1c live (a): the REVERSE document filter (citedDocumentId) SELECTS — a fact citing a real mirrored chunk is returned by its cited document',
+      e1cByCited?.status === 'answered' && e1cKeysOf(e1cByCited).includes(e1cKeyOne) && e1cKeysOf(e1cByCited).includes(e1cKeyTwo),
+      JSON.stringify({ total: e1cByCited?.total ?? null, keys: e1cKeysOf(e1cByCited) }).slice(0, 300))
+    // (b) THE PAIR NARROWS TO THE EXACT CHUNK.
+    const e1cByChunkA = await engineCall('gnosis_fact_list', { wikiId: factHome, citedDocumentId: e1cEngineId, citedNodeId: e1cChunkA, pageSize: 100 })
+    const e1cByChunkB = await engineCall('gnosis_fact_list', { wikiId: factHome, citedDocumentId: e1cEngineId, citedNodeId: e1cChunkB, pageSize: 100 })
+    check('E1c live (b): (citedDocumentId, citedNodeId) NARROWS to the exact chunk — the chunk page is strictly smaller than the document-wide one and names the fact that cites it',
+      e1cByChunkA?.status === 'answered' && e1cKeysOf(e1cByChunkA).includes(e1cKeyOne)
+        && e1cByChunkB?.status === 'answered' && e1cKeysOf(e1cByChunkB).includes(e1cKeyTwo)
+        && e1cByCited.total > e1cByChunkA.total && e1cByCited.total > e1cByChunkB.total,
+      JSON.stringify({ chunkA: e1cKeysOf(e1cByChunkA), chunkB: e1cKeysOf(e1cByChunkB), documentWide: e1cByCited?.total ?? null, narrowed: [e1cByChunkA?.total ?? null, e1cByChunkB?.total ?? null] }).slice(0, 340))
+    // (d) **THE DISCRIMINATION.** The same document, a different chunk: the second fact must be INVISIBLE to the first
+    // chunk's filter and visible to its own. This is the row that would have passed vacuously before the write existed.
+    check('E1c live (d): the DISCRIMINATION — a second fact citing a DIFFERENT chunk of the SAME document is NOT returned by the first chunk\'s filter (and each chunk answers only its own)',
+      e1cByChunkA?.status === 'answered' && e1cByChunkB?.status === 'answered'
+        && !e1cKeysOf(e1cByChunkA).includes(e1cKeyTwo) && !e1cKeysOf(e1cByChunkB).includes(e1cKeyOne)
+        && e1cKeysOf(e1cByChunkB).join(',') === e1cKeyTwo,
+      JSON.stringify({ chunkA: e1cKeysOf(e1cByChunkA), chunkB: e1cKeysOf(e1cByChunkB) }).slice(0, 300))
+    // (c) THE HOME FILTER (the fact's OWN document, never a cited one).
+    const e1cByHome = await engineCall('gnosis_fact_list', { wikiId: factHome, documentId: e1cEngineId, pageSize: 100 })
+    check('E1c live (c): the HOME filter (documentId) SELECTS the facts whose own document it is',
+      e1cByHome?.status === 'answered' && e1cKeysOf(e1cByHome).includes(e1cKeyOne)
+        && e1cByHome.items.every((item) => item.documentId === e1cEngineId),
+      JSON.stringify({ total: e1cByHome?.total ?? null, keys: e1cKeysOf(e1cByHome) }).slice(0, 300))
+    // (e) ONE BY KEY, WITH ITS CITATIONS.
+    const e1cGotOne = await engineCall('gnosis_fact_get', { wikiId: factHome, factKey: e1cKeyOne })
+    check('E1c live (e): gnosis_fact_get {factKey} reads the created fact back WITH its citation pair',
+      e1cGotOne?.status === 'answered' && e1cGotOne.value?.factKey === e1cKeyOne
+        && e1cGotOne.value?.value === 'the first chunk carries this fact'
+        && e1cGotOne.value?.citations?.length === 1
+        && e1cGotOne.value.citations[0].documentId === e1cEngineId && e1cGotOne.value.citations[0].nodeId === e1cChunkA,
+      JSON.stringify(e1cGotOne).slice(0, 340))
+    // (f) THE DUPLICATE IS THE REGISTER'S `ConflictError` — 409, refused by name, carrying the engine's own message.
+    const e1cDuplicate = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: e1cEngineId, factKey: e1cKeyOne, value: 'a second write of the same key',
+      citations: [{ documentId: e1cEngineId, nodeId: e1cChunkA }],
+    })
+    check('E1c live (f): a duplicate fact_key refuses fact-conflict from the engine\'s own 409 conflict (carrying its message)',
+      e1cDuplicate?.status === 'refused' && e1cDuplicate.reason === 'fact-conflict'
+        && typeof e1cDuplicate.message === 'string' && e1cDuplicate.message !== '',
+      JSON.stringify(e1cDuplicate).slice(0, 280))
+    // THE REGISTER'S `ValidationError` IS ONE CODE FOR TWO SHAPES, and its MESSAGE names which: the citation leg is
+    // `filter-invalid` (a citation that does not resolve is a reference problem), the create's own key/value leg is
+    // `value-invalid`. Both carry the ENGINE's text verbatim.
+    const e1cUnresolved = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: e1cEngineId, factKey: 'e1c-fact-unresolved', value: 'cites a chunk that is not a node',
+      citations: [{ documentId: e1cEngineId, nodeId: e1cChunkA + '-no-such-chunk' }],
+    })
+    check('E1c live: a citation that does not RESOLVE refuses filter-invalid carrying the register\'s validation_error message',
+      e1cUnresolved?.status === 'refused' && e1cUnresolved.reason === 'filter-invalid'
+        && /citation does not resolve/.test(String(e1cUnresolved.message)),
+      JSON.stringify(e1cUnresolved).slice(0, 280))
+    const e1cBlankValue = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: e1cEngineId, factKey: '  ', value: '  ',
+      citations: [{ documentId: e1cEngineId, nodeId: e1cChunkA }],
+    })
+    check('E1c live: a blank fact_key/value refuses value-invalid carrying the register\'s own "fact key and value must be non-empty"',
+      e1cBlankValue?.status === 'refused' && e1cBlankValue.reason === 'value-invalid'
+        && /fact key and value must be non-empty/.test(String(e1cBlankValue.message)),
+      JSON.stringify(e1cBlankValue).slice(0, 280))
+    const e1cGhostWiki = await engineCall('gnosis_fact_create', {
+      wikiId: 'no-such-wiki-e1c', documentId: e1cEngineId, factKey: 'e1c-fact-ghost-wiki', value: 'v',
+      citations: [{ documentId: e1cEngineId, nodeId: e1cChunkA }],
+    })
+    check('E1c live: a ghost wikiId refuses wiki-unknown from the engine\'s own wiki_not_found 404 (never engine-too-old)',
+      e1cGhostWiki?.status === 'refused' && e1cGhostWiki.reason === 'wiki-unknown'
+        && typeof e1cGhostWiki.message === 'string' && e1cGhostWiki.message !== '',
+      JSON.stringify(e1cGhostWiki).slice(0, 280))
+    const e1cGhostHome = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: 'no-such-document-e1c', factKey: 'e1c-fact-ghost-home', value: 'v',
+      citations: [{ documentId: e1cEngineId, nodeId: e1cChunkA }],
+    })
+    check('E1c live: a ghost home documentId refuses document-unknown from the engine\'s own document_not_found 404 (the write validates its home, so no fact lands invisible to the list join)',
+      e1cGhostHome?.status === 'refused' && e1cGhostHome.reason === 'document-unknown'
+        && typeof e1cGhostHome.message === 'string' && e1cGhostHome.message !== '',
+      JSON.stringify(e1cGhostHome).slice(0, 280))
+    // NO FACT DELETE ROUTE EXISTS, so the created facts stand: the store is fresh per bridge run (the bridge mints one), which
+    // is why leaving them is correct rather than convenient.
+    console.log(`[verify-gnosis] fact write: created '${e1cKeyOne}' + '${e1cKeyTwo}' citing ${e1cChunkA} and ${e1cChunkB} (no fact delete route exists — the store is fresh per run)`)
     // ---- `engine-too-old`: THE 404-ROUTE / 404-OBJECT DISCRIMINATION, MEASURED ------------------------------------------
     // The whole point of the name: a consumer synced to an engine that predates ER-01 must say SO, not `wiki-unknown`. The two
     // 404s are told apart by their BODY — the engine's own misses carry `{code, message}` (`wiki_not_found`/`fact_not_found`),
@@ -883,8 +1031,27 @@ try {
     // not allowed on an absent route) and the engine's `wiki_not_found` object (an OBJECT miss on the route that does exist).
     try { bridge.kill() } catch { /* ignore */ }
     const { createServer } = await import('node:http')
+    let createLooks = 0
     const stub = createServer((request, response) => {
       const path = String(request.url ?? '')
+      // **E1c's CREATE ARM.** `POST /graph/facts` is the new route; an engine that predates it answers axum's fallback (an
+      // empty-bodied 405/404), while a miss on the SERVED route carries the override family's
+      // `{payload:{method,error:{code,message}}}` object. Both shapes are served here, on the same port the module declares.
+      if (request.method === 'POST' && path === '/graph/facts') {
+        let body = ''
+        request.on('data', (chunk) => { body += chunk })
+        request.on('end', () => {
+          if (/ghost-body-document-e1c/.test(body)) {
+            response.writeHead(404, { 'content-type': 'application/json' })
+            response.end(JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method: 'createFact', error: { code: 'document_not_found', message: 'no document with id ghost-body-document-e1c' } } }))
+            return
+          }
+          createLooks += 1
+          response.writeHead(createLooks === 1 ? 405 : 404)
+          response.end()
+        })
+        return
+      }
       if (/\/wikis\/method-not-allowed\/facts/.test(path)) { response.writeHead(405); response.end(); return }
       if (/\/wikis\/ghost-object\/facts/.test(path)) {
         response.writeHead(404, { 'content-type': 'application/json' })
@@ -917,6 +1084,20 @@ try {
           && objectMiss?.status === 'refused' && objectMiss.reason === 'wiki-unknown'
           && typeof objectMiss.message === 'string' && objectMiss.message !== '',
         JSON.stringify({ method: tooOldMethod?.reason ?? null, objectMiss }).slice(0, 300))
+      // **E1c: THE SAME DISCRIMINATION ON THE WRITE ROUTE.** `POST /graph/facts` is the one path E1c adds, so a consumer synced
+      // to a pre-ER-01W engine must answer `engine-too-old` there too — both the empty 405 (the path the old build never served)
+      // and the empty 404 — while a 404 that DOES carry the override error object is the engine's own miss (document-unknown).
+      const e1cStubArguments = { wikiId: 'some-wiki', documentId: 'home', factKey: 'e1c-stub', value: 'v', citations: [{ documentId: 'home', nodeId: 'home/c1' }] }
+      const tooOldCreateMethod = await engineCall('gnosis_fact_create', e1cStubArguments)
+      const tooOldCreateRoute = await engineCall('gnosis_fact_create', e1cStubArguments)
+      const objectMissCreate = await engineCall('gnosis_fact_create', { ...e1cStubArguments, documentId: 'ghost-body-document-e1c' })
+      check('E1c live: on an engine that predates POST /graph/facts a 405 THEN a bare 404 are the SAME missing-route arm (engine-too-old), while a 404 carrying the override error object is the engine\'s own miss (document-unknown)',
+        tooOldCreateMethod?.status === 'refused' && tooOldCreateMethod.reason === 'engine-too-old'
+          && tooOldCreateRoute?.status === 'refused' && tooOldCreateRoute.reason === 'engine-too-old'
+          && objectMissCreate?.status === 'refused' && objectMissCreate.reason === 'document-unknown'
+          && typeof objectMissCreate.message === 'string' && objectMissCreate.message !== '',
+        JSON.stringify({ method: tooOldCreateMethod?.reason ?? null, route: tooOldCreateRoute?.reason ?? null, objectMiss: objectMissCreate }).slice(0, 340))
+      console.log('[verify-gnosis] fact write: the 404-route/404-object discrimination is measured on the declared endpoint for POST /graph/facts too (engine-too-old vs document-unknown)')
       console.log('[verify-gnosis] fact read: the 404-route/404-object discrimination is measured on the declared endpoint (engine-too-old vs wiki-unknown)')
     } else {
       fail('E1a live: the discrimination stub could not take port 3788 (the declared endpoint) — the engine-too-old arm is unmeasured')

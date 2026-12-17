@@ -342,3 +342,14 @@ route** (a 404/405 whose body is not an `{code,message}` object) so a copy that 
 reporting `wiki-unknown`. **The `facts` basis of `rag_impact` is not enabled here** — C3's `chunks`/`links` stand and `basis:['facts']` still
 refuses `basis-unavailable`; E1b is the unit that wires it.
 
+**E1c `2026-12-17` — the fact write (CREATE ONLY).** `astrographer-gnosis` **1.5.0** answers **twenty** engine tools and publishes **39**
+leaves: E1a's four additions (above) plus `gnosis_fact_create` (`rag.gnosis_fact_create`) → `POST /graph/facts` (ER-01W W1, `origin/main`
+`13f9fda`). The answer is the E1 FactView in the module's camelCase under `status:'created'`; the refusal names are `fact-conflict`,
+`filter-invalid`/`value-invalid` (the register's ONE `ValidationError`, split by its MESSAGE — a citation-shaped text is a filter
+problem), `wiki-unknown`, `document-unknown`, `engine-unavailable` and `engine-too-old`. **The engine's fact UPDATE and DELETE are lib-only
+(no route), so this module spells neither** — the surface is create + the two reads. Still no template, storage, address, setting, family,
+dialogue or `requires`; `requests` (10), panes (4) and `services` (the ONE `gnosis` GET/POST declaration) unchanged, and **no event** is
+emitted: no pane reads a fact. The consumer transport host — not the module — gains the one path (`/graph/facts`), exactly as it already
+forwarded `/engine/status`, `/rag/*`, `/documents` and `/wikis`. The `facts` basis of `rag_impact` remains parked with E1b, and the E3
+Cites edge with it.
+

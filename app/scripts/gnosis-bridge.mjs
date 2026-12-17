@@ -168,10 +168,15 @@ async function main() {
     const allowed = path === '/engine/status' || path.startsWith('/rag/query') ||
       path.startsWith('/rag/stream') ||
       path === '/documents' || path.startsWith('/documents/') ||
-      path === '/wikis' || path.startsWith('/wikis/')
+      path === '/wikis' || path.startsWith('/wikis/') ||
+      // **THE GRAPH WRITE (E1c)**: ER-01W's `POST /graph/facts` is the ONE fact write the engine serves, and a module's
+      // declared `ctx.service` has no way to add a path of its own — the transport host forwards it. The match is EXACT on
+      // purpose: `/graph/facts/merge` is a DIFFERENT contract row (it merges EXISTING keys), and nothing this app consumes
+      // calls it, so a prefix here would forward a route no module of this deployment has declared.
+      path === '/graph/facts'
     if (!allowed) {
       response.writeHead(404, { 'content-type': 'application/json' })
-      response.end('{"code":"bridge_path_refused","message":"the bridge forwards /engine/status, /rag/query, /rag/stream, /documents and /wikis"}')
+      response.end('{"code":"bridge_path_refused","message":"the bridge forwards /engine/status, /rag/query, /rag/stream, /documents, /wikis and /graph/facts"}')
       return
     }
     let body = ''

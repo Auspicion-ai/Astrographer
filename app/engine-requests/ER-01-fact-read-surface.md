@@ -1,6 +1,6 @@
 # ER-01 — a FACT READ surface on the wire (list/get), without which no consumer can see the fact graph
 
-**Status:** E1 **LANDED** on `origin/main` (`ab10d6a`) and consumed downstream as E1a `2026-12-16` — see the write-route follow-up at the end — filed from `provident-electron@0.1.10` + `../Gnosis` at `verify/ontology-migration` (`2b8b8ab`).
+**Status:** E1 **LANDED** on `origin/main` (`ab10d6a`) and consumed downstream as E1a `2026-12-16`; the write follow-up **LANDED** too (ER-01W W1, `d1f3736`, merged as `origin/main` **`13f9fda`**) and is consumed downstream as **E1c `2026-12-17`** — CREATE only; update/delete still have no route (see the two follow-ups at the end).
 **Priority:** P1 for the impact/cascade feature; the engine already stores everything, it just cannot be read.
 **Blocks:** `SPEC-impact-cascade.md` §4 (the `facts` basis of `rag_impact`) — currently **cut** rather than shipped with a single
 `engine-unavailable` arm.
@@ -51,3 +51,33 @@ relate store is reverse-engineering a foreign on-disk format, not a fixture.
 **Ask:** a `POST /graph/facts` (or a `createFact` in the CRUD enum / override set) taking
 `{document_id, node_id, fact_key, value, citations:[{document_id,node_id}], authorship}` and returning the same `FactView` this surface reads.
 
+
+---
+
+## Status `2026-12-17` — the WRITE landed (ER-01W W1), consumed as **E1c**; UPDATE/DELETE are still lib-only
+
+`origin/main` is **`13f9fda`** (merge of `d1f3736`, "W1: the C-3 fact create — POST /graph/facts (row 31)"). The engine's copy in this
+project was synced and rebuilt (`node scripts/sync-engine.mjs`; `--check`: `head=13f9fda main=13f9fda branch=(detached) dirty=false`).
+
+**What is served now — one route, CREATE only.** `POST /graph/facts`, `payload.method = "createFact"`,
+`args = {caller, wikiId, documentId, factKey, value, citations:[{documentId,nodeId}], authorship:{source,authority}}` → `200`,
+`resultVersion:2`, `commitToken` (the `:Change.seq` the create's own commit wrote) and `result` = the E1 `FactView`. `caller` and
+`authorship` are REQUIRED on the wire; a duplicate `(wiki, factKey)` is `409 {"code":"conflict"}` with no token; an unresolvable citation
+or a blank key/value is `400 {"code":"validation_error"}`; an unknown wiki is `404 wiki_not_found`; an unknown HOME document is
+`404 not_found` (see the drift below). `POST /documents/:id/update` still writes `:Content`/edge rows only, `/wikis/:id/nodes` still never
+lists `:Fact`, and there is **no fact UPDATE and no fact DELETE route** — `update_fact`/the delete remain in-process only, so this
+consumer spells neither.
+
+**The consequence downstream is CLOSED.** E1a could only pin an answered-but-empty page plus the schema; E1c's live battery now creates
+facts citing real mirrored chunks and proves the filters **select**: `cited_document_id` returns the fact, `(cited_document_id,
+cited_node_id)` narrows to the exact chunk, the home `document_id` returns it, `gnosis_fact_get {factKey}` reads it back with its
+citations, and a second fact citing a DIFFERENT chunk of the SAME document is **not** returned by the first chunk's filter (and vice
+versa) — the discrimination, not one presence row. Cleanup: no fact delete route exists, so the created facts stand; the bridge mints a
+fresh store per run, so nothing leaks between batteries.
+
+**Engine documentation drift (measured `2026-12-17`, no code change asked).** `create_fact_handler`'s doc comment
+(`src/bin/gnosis_server.rs:1370`) says the home-document miss is `404 document_not_found`, but `StoreError::wire_code()`'s row
+(`src/wire/error.rs:25`) is **`not_found`**, with the message "document not found". The consumer maps BOTH spellings to
+`document-unknown`, so this is a comment-vs-table mismatch in the engine, filed here rather than papered over.
+
+**Still parked (unchanged):** E3's `Cites` edge; fact UPDATE/DELETE (no route); the `facts` basis of `rag_impact` (E1b).

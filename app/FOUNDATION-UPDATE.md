@@ -1,5 +1,132 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-THIRTY-EIGHTH UPDATE — E1c: the FACT WRITE lands on the wire and the reverse filters finally SELECT (2026-12-17)
+
+**The unit.** ONE tool, `gnosis_fact_create`, consuming ER-01W W1's `POST /graph/facts` on `origin/main` **`13f9fda`** — CREATE only,
+because the engine's fact update/delete are lib-only. `astrographer-gnosis` **1.4.0 → 1.5.0** (artifact 110,811 → **121,464 B**);
+**20 tools / 39 leaves** (+1: `gnosis_fact_create` / `rag.gnosis_fact_create`). No pane, no event, no `requests` change; the ONE
+`gnosis` service declaration keeps its GET/POST pair — the consumer transport host gains the single forwarded path. One
+**comment-only** correction rides along in `astrographer-corpus` (180,731 → **181,033 B**): its `impactBasisRefusal` note still said
+"`facts` stays CUT (ER-01: no fact read route exists)", which stopped being true at E1a — the basis is E1b's unit, not a missing route.
+No behavior changed there.
+
+**1 — THE ENGINE COPY, SYNCED AND REBUILT.** `node scripts/sync-engine.mjs` from `app/`: `PASS the copy is checked out at upstream main
+— 13f9fda`, `PASS the copy built its server binary`, `[sync-engine] engine: 13f9fda — Merge pull request #10 from Auspicion-ai/feat/
+er-01-fact-write`. `sync-engine --check` reports:
+
+```
+  PASS  the copy matches upstream main — head=13f9fda main=13f9fda branch=(detached) dirty=false
+  PASS  the copy's server binary — /home/<user>/.cache/gnosis-local/target/debug/gnosis-server
+[sync-engine] OK — the local copy is at upstream main (build state reported above)
+```
+
+The rebuilt binary's mtime is **2026-12-17 00:15** (`466,428,592 B`), and `git status --porcelain` in the copy is empty.
+
+**2 — BOTH ROUTE FAMILIES LIVE THROUGH THE BRIDGE.** The bridge's allowlist previously covered `/engine/status`, `/rag/*`, `/documents`
+and `/wikis/` only, so `POST /graph/facts` answered `404 {"code":"bridge_path_refused"}` — measured before the fix. It now forwards the
+**exact** path (a prefix would also admit `/graph/facts/merge`, a different contract row), and the verbatim create through it is:
+
+```
+POST /graph/facts
+{"schemaVersion":1,"idFormat":"opaque-string-v1","payload":{"method":"createFact","args":{"caller":"astrographer",
+ "wikiId":"wiki-0","documentId":"doc-1","factKey":"e1c-probe-fact","value":"the probe fact",
+ "citations":[{"documentId":"doc-1","nodeId":"doc-1/c1"}],"authorship":{"source":"Agent","authority":"Agent"}}}}
+
+HTTP 200
+{"schemaVersion":1,"idFormat":"opaque-string-v1","payload":{"method":"createFact","resultVersion":2,
+ "result":{"fact_key":"e1c-probe-fact","document_id":"doc-1","node_id":"fact-e1c-probe-fact","value":"the probe fact",
+ "citations":[{"document_id":"doc-1","node_id":"doc-1/c1","wiki_id":"wiki-0","cross_wiki":false}],
+ "updated_at":"2026-12-17T05:30:59.982182502Z","authorship":{"source":"Agent","authority":"Agent"}},"commitToken":"4"}}
+```
+
+and the read family over the SAME bridge (the route E1a already consumed) answers the created fact — `GET
+/wikis/wiki-0/facts?document_id=doc-1`, `?cited_document_id=doc-1` and `?cited_document_id=doc-1&cited_node_id=doc-1/c1` each
+`200` with `total:1`, cursor `"15:2"`, watermark `"15"`; `GET /wikis/wiki-0/facts/e1c-probe-fact` answers the single view. A SECOND fact
+citing `doc-2/c1` then answers `200` with `commitToken` and moves the page's cursor/watermark to `"19:2"`/`"19"`, while the first
+chunk's filter still returns **only** `e1c-probe-fact`.
+
+**3 — THE TOOL.** `gnosis_fact_create {wikiId?, documentId, nodeId, factKey, value, citations:[{documentId, nodeId}], authorship?}` →
+`{status:'created', value:{factKey,documentId,nodeId,value,citations,updatedAt,authorship?}}` — the same item projection the reads use,
+under this module's write word. `nodeId` is the fact's HOME node, which the engine DERIVES as `fact-<factKey>`: the argument is accepted
+(the caller's expected home, symmetric with the read item) and never forwarded, because the wire has no field for it — the answer names
+the derived id. `authorship` is REQUIRED on the wire and OPTIONAL on the tool: omitted records `{source:'Agent', authority:'Agent'}`
+(the honest reading of "an agent asked for this fact"), a named one is forwarded verbatim over the A1 token set
+(`Human|Agent|LlmHost|System` × `System|Agent|LlmHost|HumanJunior|HumanSenior`), and an off-table token is refused `value-invalid` before
+the ask. **CREATE ONLY** is stated in the tool's header and in `README.md`'s "Fact writes" row: the engine serves no fact update and no
+fact delete route, so no tool or leaf spells one (a `verify` row asserts their ABSENCE).
+
+**THE REFUSAL TABLE (each carrying the ENGINE's own message; measured live on `13f9fda`).**
+
+| engine answer | reason | engine message carried |
+| --- | --- | --- |
+| `409 {"code":"conflict"}` (duplicate `(wiki, fact_key)`) | **`fact-conflict`** | `optimistic-concurrency conflict: stale base revision` (the register's `ConflictError` text) |
+| `400 {"code":"validation_error"}` — a citation does not resolve | **`filter-invalid`** | `citation does not resolve` |
+| `400 {"code":"validation_error"}` — empty `citations` | **`filter-invalid`** | `fact requires at least one citation` |
+| `400 {"code":"validation_error"}` — blank key/value | **`value-invalid`** | `fact key and value must be non-empty` |
+| `404 {"code":"document_not_found"\|"not_found"}` (home document) | **`document-unknown`** | `document not found` |
+| `404 {"code":"wiki_not_found"}` | **`wiki-unknown`** | `wiki not found` |
+| service unreachable | **`engine-unavailable`** | the transport's own text |
+| `404`/`405` with NO engine error object | **`engine-too-old`** | this module's sentence naming the absent route |
+
+The register's ONE `ValidationError` covers both the citation shapes and the key/value shape, so the SPECIFIC name is decided by the
+MESSAGE (a citation-shaped text is a filter problem, everything else it validates about a create is the value) — pinned by two live rows.
+**The 404-route/404-object discrimination is measured on the WRITE route too**, on the declared endpoint: a 405 then a bare 404 (both
+"the route is absent") answer `engine-too-old`, while a 404 carrying the override family's `{payload:{method,error:{code,message}}}` object
+answers `document-unknown` — same status, different body, different name.
+
+**MEASURED ENGINE DRIFT.** The home-document miss is wire code **`not_found`** (`src/wire/error.rs:25`, message "document not found"), not
+the `document_not_found` its handler comment names (`src/bin/gnosis_server.rs:1370`). Both spellings map to `document-unknown`; the drift is
+filed in `engine-requests/ER-01-fact-read-surface.md` — the engine is not patched.
+
+**4 — THE FILTERS SELECT (the point of the unit), live against a READY engine.** The battery authors a two-chunk mirrored document
+(`e1c-fact-doc/c1`, `/c2` → engine `doc-18`), then creates `e1c-fact-one` citing **c1** and `e1c-fact-two` citing **c2** (plus an authored
+`e1c-fact-authored`, deliberately on c1, to prove the record round-trips). Answers, verbatim from the run:
+
+```
+(a) citedDocumentId=doc-18                → total 3, keys [e1c-fact-authored, e1c-fact-one, e1c-fact-two]
+(b) + citedNodeId=e1c-fact-doc/c1         → keys [e1c-fact-authored, e1c-fact-one]  (document-wide 3 → narrowed 2 / 1)
+(c) documentId=doc-18 (the HOME filter)   → total 3, every item's documentId === doc-18
+(d) DISCRIMINATION: c1's filter EXCLUDES e1c-fact-two (cited c2) and c2's filter EXCLUDES e1c-fact-one/…-authored (cited c1)
+(e) gnosis_fact_get {factKey:e1c-fact-one} → answered, value.citations = [{documentId:doc-18, nodeId:e1c-fact-doc/c1}]
+(f) the duplicate create                    → refused fact-conflict (409 conflict)
+```
+
+**No cleanup is possible and that is stated, not hidden:** the engine serves no fact delete route, so the facts stand; the bridge mints a
+FRESH store per run (`mkdtempSync`), so nothing leaks into another battery.
+
+**RED → GREEN (recorded, per unit).** Red first, on the pre-change tree: `npm run verify` **5 FAIL** (the twenty-tool census, the
+`rag.gnosis_fact_create` leaf, and the three module decisions — `document-unknown` for a blank home, `filter-invalid` for a half citation,
+plus the create-or-honest-refusal row whose answer was `MCP error -32602: Tool … not found`); `npm run verify:gnosis` **13 FAIL**, all
+E1c, headed by `POST /graph/facts ANSWERS through the bridge` (`{"status":"unavailable"…}` — the unpatched bridge) and the filters'
+`total:0`/`[]`. One red row then failed for a **real** reason after the first green attempt: the ghost home document answered
+`engine-unavailable` because the engine's code is `not_found`, not `document_not_found` — the module now maps both (above), which is also
+how the drift was measured. Green: `verify` **838** (+6 rows: census twenty, the leaf, created-or-refusal, blank home, half citation,
+off-table authorship, plus the create-only absence guard) and `verify:gnosis` **105** (91 + 14: the two-chunk seed, the bridged create,
+the authorship round-trip, (a)/(b)/(c)/(d)/(e)/(f), the unresolved-citation, blank-value, ghost-wiki and ghost-home refusals, and the
+create's 405-then-404/object-miss discrimination).
+
+**LAYERS (RCA-12).** `verify` is ENVELOPE-green (the manifest, the module's own refusals, the tool's published leaves); `verify:gnosis` is
+the ASSEMBLED/live layer for the engine half (a real READY engine, a real bridge, real HTTP bodies) — the discrimination rows are only
+provable there. No pane is involved, so no rendered-DOM row was owed.
+
+**GATE (sequentially, one instance at a time, every instance shut down).** `npm run typecheck` clean; `npm run verify:paths` **19/19**;
+`npm run verify:corpus-unit` **87/87**; `npm run verify` **838/838**; `npm run verify:cascade-persist` PASS; `npm run verify:event` PASS;
+`npm run verify:panes` PASS; `npm run verify:display` PASS; `npm run verify:rich` PASS; `npm run verify:gnosis` **105/105**;
+`npm run verify:template` PASS; `rm -rf profile && npm run check` → **exit 0**, **959 PASS rows, 0 FAIL**.
+
+**DEVIATIONS.** (1) `nodeId` is accepted and not forwarded — the wire derives the home node, so forwarding it would be a lie about the
+protocol; the answer names the derived id. (2) `authorship` defaults to `{Agent, Agent}` when omitted, because the wire REQUIRES the record
+and the module must not skip a required field; a caller who cares names it. (3) The bridge gained ONE path: the contract requires the
+route family to be proven *through the bridge*, and a module's declared `ctx.service` cannot add a path, so the transport host grew the
+exact match (not a prefix). (4) `filter-invalid` vs `value-invalid` is decided by the engine's message text, since the register answers ONE
+`validation_error` code for both shapes; two live rows pin the split.
+
+**TRACKERS WRITTEN THIS PASS.** `FOUNDATION-UPDATE.md` (this entry); `FEATURE-MATRIX.md` (the 138th update block + the §2a field rows for
+`updatedAt`/`authorship`/`citations` — now produced by the create too — and three new rows: `status:'created'`, a fact's `value`, and the
+derived home `nodeId`); `SPEC-modular-split.md` (the E1c paragraph: 20 tools / 39 leaves, create-only, requests/panes/services unchanged,
+no event); `engine-requests/ER-01-fact-read-surface.md` (the write follow-up closed, update/delete still lib-only, the `not_found` doc
+drift); `README.md` (the bridge's forwarded-route list, a "Fact writes" row, and the measured `check` figure 832 → **838**).
+
 ## HUNDRED-AND-THIRTY-SEVENTH UPDATE — R1: the demo-era env names are gone, the write gate retries once (D-82), and the timeout clock starts before the request (D-83) (2026-12-16)
 
 **The unit.** Three things, in this order: (A) the mechanical rename of the two demo-era environment variables; (B) **D-82** — the corpus

@@ -3600,15 +3600,17 @@ async function main() {
         && Array.isArray(gnosisServices[0]?.methods) && gnosisServices[0].methods.includes('GET') && gnosisServices[0].methods.includes('POST')
         && gnosisDeclarers.join(',') === 'astrographer-gnosis,astrographer-retrieval',
       JSON.stringify({ declared: gnosisServices, declarers: gnosisDeclarers }).slice(0, 320))
-    // **NINETEEN**: the app's fifteen engine ids, C2-lite's two READ-ONLY graph reads (`gnosis_nodes`/`gnosis_edges`, which let
-    // C1's chunked sync be verified by reading back what it wrote) and **E1a's two fact reads** (`gnosis_fact_list`/
-    // `gnosis_fact_get`) over ER-01's served fact surface (`GET /wikis/:id/facts` + `/facts/:fact_key`).
+    // **TWENTY**: the app's fifteen engine ids, C2-lite's two READ-ONLY graph reads (`gnosis_nodes`/`gnosis_edges`, which let
+    // C1's chunked sync be verified by reading back what it wrote), **E1a's two fact reads** (`gnosis_fact_list`/
+    // `gnosis_fact_get`) over ER-01's served fact surface (`GET /wikis/:id/facts` + `/facts/:fact_key`) and **E1c's ONE fact
+    // create** (`gnosis_fact_create` → `POST /graph/facts`, ER-01W's W1 — CREATE ONLY: the engine's update/delete fact paths
+    // are lib-only, so this module does not spell them).
     const ENGINE_TOOLS = ['gnosis_document_archive', 'gnosis_document_create', 'gnosis_document_delete', 'gnosis_document_get',
       'gnosis_document_list', 'gnosis_document_publish', 'gnosis_document_unpublish', 'gnosis_document_update', 'gnosis_nodes',
-      'gnosis_edges', 'gnosis_fact_list', 'gnosis_fact_get', 'gnosis_query', 'gnosis_status', 'gnosis_stream', 'gnosis_sync',
-      'gnosis_wiki_create', 'gnosis_wiki_get', 'gnosis_wiki_list'].sort()
+      'gnosis_edges', 'gnosis_fact_list', 'gnosis_fact_get', 'gnosis_fact_create', 'gnosis_query', 'gnosis_status',
+      'gnosis_stream', 'gnosis_sync', 'gnosis_wiki_create', 'gnosis_wiki_get', 'gnosis_wiki_list'].sort()
     const gnosisToolIds = (gnosisRow?.capabilities?.tools ?? []).slice().sort()
-    check('the gnosis module answers the app\'s FIFTEEN engine tool ids plus C2-lite\'s two graph reads and E1a\'s two fact reads (nineteen)',
+    check('the gnosis module answers the app\'s FIFTEEN engine tool ids plus C2-lite\'s two graph reads, E1a\'s two fact reads and E1c\'s one fact create (twenty)',
       gnosisToolIds.join(',') === ENGINE_TOOLS.join(','), gnosisToolIds.join(', ').slice(0, 340))
     // ONE PUBLIC NAME HAS ONE OWNER: a duplicate leaf refuses the WHOLE module (`app-namespace-claimed`), so every leaf here is
     // NEW (`engine_*`). The proof is stronger than the module's own loaded row: NO leaf in the whole census is claimed twice.
@@ -3939,6 +3941,75 @@ async function main() {
     check('a fact page of 100 answers (pageSize <= 100 is the bound the contract pins)',
       (factPageFull?.status === 'answered' && factPageFull.pageSize === 100) || factDown(factPageFull),
       JSON.stringify(factPageFull).slice(0, 240))
+
+    // ---- E1c (`engine-requests/ER-01-fact-read-surface.md`'s follow-up; ER-01W W1): THE FACT CREATE ------------------
+    // The write E1a had to name as missing exists upstream now: `POST /graph/facts` (payload method `createFact`) mints a
+    // fact, folds its `:Change` row into the same commit, and answers the SAME E1 FactView both read routes serve. ONE tool
+    // consumes it — `gnosis_fact_create {wikiId?, documentId, nodeId, factKey, value, citations:[{documentId,nodeId}],
+    // authorship?}` — answering `{status:'created', value:{factKey,documentId,nodeId,value,citations,updatedAt,
+    // authorship?}}` (this module's camelCase, the same item shape the reads answer). **CREATE ONLY**: the engine's fact
+    // update/delete are lib-only (no route), so this module invents neither.
+    //
+    // No route and no service METHOD is added (the ONE `gnosis` declaration keeps its GET/POST pair); the BRIDGE gains the
+    // single path `/graph/facts` beside its `/wikis/` prefix. No pane, no `requests` entry and **no event**: a fact write
+    // moves no pane's list here (the four engine panes read documents/wikis, never facts).
+    //
+    // THE ENGINE-DEPENDENT HALF IS SKIPPED HERE THE WAY E1a's IS (this battery runs with no bridge): an answer is either the
+    // created FactView or the honest refusal — `engine-unavailable` (the service arm) or `engine-too-old` (the route itself
+    // is absent). `verify:gnosis` pins the create and the filters' SELECTION against a READY engine. The module's OWN
+    // shape decisions below pay no round trip, so they are red on their own, engine or none.
+    const factWriteNames = (await client.listTools()).tools.map((tool) => tool.name)
+    check('the fact create is public under the module\'s own leaf (rag.gnosis_fact_create) beside its tool id',
+      factWriteNames.includes('rag.gnosis_fact_create')
+        && (gnosisRow?.capabilities?.tools ?? []).includes('gnosis_fact_create')
+        && (gnosisRow?.capabilities?.publicTools ?? []).some((entry) => entry.tool === 'gnosis_fact_create' && entry.name === 'gnosis_fact_create'),
+      JSON.stringify({ published: factWriteNames.filter((name) => /fact_create/.test(name)), declared: (gnosisRow?.capabilities?.tools ?? []).includes('gnosis_fact_create'), leaves: (gnosisRow?.capabilities?.publicTools ?? []).length }).slice(0, 300))
+    const factCreateOk = (answer) => answer?.status === 'created' && factItemOk(answer.value)
+      && !('fact_key' in (answer.value ?? {})) && !('document_id' in (answer.value ?? {}))
+    const factCreateProbe = await gnosisCall('gnosis_fact_create', {
+      wikiId: 'astrographer', documentId: 'home', nodeId: 'fact-e1c-probe', factKey: 'e1c-probe',
+      value: 'a fact answer names its own value', citations: [{ documentId: 'home', nodeId: 'home/c1' }],
+    })
+    check('gnosis_fact_create answers the engine\'s created FactView in camelCase (status:created, value:{factKey,documentId,nodeId,value,citations,updatedAt,authorship?}) — or the honest refusal',
+      factCreateOk(factCreateProbe) || factDown(factCreateProbe),
+      JSON.stringify({ status: factCreateProbe?.status ?? null, reason: factCreateProbe?.reason ?? null, keys: Object.keys(factCreateProbe?.value ?? factCreateProbe ?? {}).join(',') }).slice(0, 320))
+    // A BLANK HOME IS NOT A FACT: the engine's list join needs the home document, so a create that names none is refused
+    // here by name rather than earning a `document_not_found` for an empty string.
+    const factBlankHome = await gnosisCall('gnosis_fact_create', {
+      wikiId: 'astrographer', documentId: '  ', factKey: 'e1c-blank-home', value: 'v',
+      citations: [{ documentId: 'home', nodeId: 'home/c1' }],
+    })
+    check('a fact create with no home documentId is refused by name (document-unknown) before any engine ask',
+      factBlankHome?.status === 'refused' && factBlankHome.reason === 'document-unknown'
+        && typeof factBlankHome.message === 'string' && factBlankHome.message !== '',
+      JSON.stringify(factBlankHome).slice(0, 240))
+    // A CITATION THE ENVELOPE CANNOT CARRY is the same class of refusal: the engine's decoder wants `{documentId,nodeId}`
+    // strings, and a half pair would arrive as a 400 `invalid_envelope` — a shape a consumer must not learn by round trip.
+    const factHalfCitation = await gnosisCall('gnosis_fact_create', {
+      wikiId: 'astrographer', documentId: 'home', factKey: 'e1c-half-citation', value: 'v',
+      citations: [{ documentId: 'home' }],
+    })
+    check('a fact create whose citation is not a {documentId,nodeId} pair is refused by name (filter-invalid) before any engine ask',
+      factHalfCitation?.status === 'refused' && factHalfCitation.reason === 'filter-invalid'
+        && typeof factHalfCitation.message === 'string' && factHalfCitation.message !== '',
+      JSON.stringify(factHalfCitation).slice(0, 240))
+    // THE A1 TOKEN SET IS CLOSED, and an off-table token is refused HERE rather than earning the engine's `invalid_envelope`
+    // for a record the module would have had to invent.
+    const factBadAuthorship = await gnosisCall('gnosis_fact_create', {
+      wikiId: 'astrographer', documentId: 'home', factKey: 'e1c-bad-authorship', value: 'v',
+      citations: [{ documentId: 'home', nodeId: 'home/c1' }], authorship: { source: 'Nobody', authority: 'Agent' },
+    })
+    check('a fact create with an off-table authorship token is refused by name (value-invalid) before any engine ask',
+      factBadAuthorship?.status === 'refused' && factBadAuthorship.reason === 'value-invalid'
+        && typeof factBadAuthorship.message === 'string' && factBadAuthorship.message !== '',
+      JSON.stringify(factBadAuthorship).slice(0, 240))
+    // CREATE ONLY, AND THE MODULE SAYS SO BY NOT ANSWERING: there is no update and no delete tool, because the engine
+    // serves neither as a route (its `update_fact`/delete are lib-only). The row is the ABSENCE, so a tool that "helpfully"
+    // grew one is a red row rather than an undocumented surface.
+    check('the fact surface is CREATE + the two reads — no fact update and no fact delete tool exists (both are lib-only upstream)',
+      !(gnosisRow?.capabilities?.tools ?? []).some((tool) => /^gnosis_fact_(update|delete)$/.test(tool))
+        && !factWriteNames.some((name) => /gnosis_fact_(update|delete)/.test(name)),
+      JSON.stringify((gnosisRow?.capabilities?.tools ?? []).filter((tool) => /^gnosis_fact/.test(tool))).slice(0, 240))
 
     // ---- ONE OWNER (U6b): the engine's `engine_*` leaves AND the reference `gnosis.*` leaves are the same module's -------
     const u5Names = (await client.listTools()).tools.map((tool) => tool.name)

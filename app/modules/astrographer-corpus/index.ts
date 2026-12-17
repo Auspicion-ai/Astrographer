@@ -905,7 +905,8 @@ const entry = `function (ctx) {
     return { documentId: documentId, doc: doc, depth: depth, intent: intent, nodeId: nodeId };
   }
   // THE BASIS WORD IS THE CALLER'S, THE ORDER IS THE PRECEDENCE'S: 'links' before 'chunks', deduplicated, default BOTH.
-  // \`facts\` stays CUT (ER-01: no fact read route exists) and refuses by name with what IS available.
+  // \`facts\` stays CUT: ER-01 landed the fact READS and E1c landed the fact CREATE, but the impact basis itself is E1b's unit, so
+  // it refuses by name with what IS available.
   function impactBasisRefusal(args) {
     var basis = args && args.basis !== undefined && args.basis !== null ? args.basis : null;
     if (basis === null) return null;

@@ -1,5 +1,27 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-THIRTY-EIGHTH UPDATE `2026-12-17` (E1c — the FACT WRITE, and the reverse filters finally SELECT).** `astrographer-gnosis`
+> **1.4.0 → 1.5.0** (artifact 110,811 → **121,464 B**; `astrographer-corpus` 180,731 → 181,033 B is a COMMENT-only staleness fix — its
+> `impactBasisRefusal` note still blamed a missing fact read route, which E1a closed); **20 tools / 39 leaves**, the one addition `gnosis_fact_create`
+> (`rag.gnosis_fact_create`) → **`POST /graph/facts`** (ER-01W's W1, `origin/main` **`13f9fda`**, merge `d1f3736`). The engine copy was
+> synced (`sync-engine --check`: `head=13f9fda main=13f9fda branch=(detached) dirty=false`, the copy's binary rebuilt at `00:15`). The
+> answer is the E1 FactView in this module's camelCase under **`status:'created'`** (`{factKey,documentId,nodeId,value,citations,updatedAt,
+> authorship?}`); `nodeId` is the DERIVED home `fact-<factKey>` (accepted, never forwarded — the wire has no field for it); an omitted
+> `authorship` records `{source:'Agent', authority:'Agent'}` and a named one round-trips verbatim. **CREATE ONLY** — the engine's fact
+> update/delete are lib-only, so no tool and no leaf spells them. Refusals by name carrying the engine's message: `fact-conflict`
+> (duplicate `fact_key`, 409 `conflict`), `filter-invalid` (a citation that does not resolve — the register's `validation_error` whose
+> text names a citation), `value-invalid` (blank key/value; off-table authorship), `wiki-unknown`, `document-unknown` (the write
+> validates its home), `engine-unavailable`, `engine-too-old` (a 404/405 with no engine error object — the same body-based
+> discrimination the reads use, now measured on the write route too). **The point of the unit:** a fact citing a real mirrored chunk
+> (`<doc>/c1`) is RETURNED by `citedDocumentId`, narrowed by `(citedDocumentId, citedNodeId)`, returned by the home `documentId`, read
+> back by `gnosis_fact_get`, and a SECOND fact citing `<doc>/c2` is **not** returned by c1's filter — the discrimination, not one
+> presence row. No pane, no event, no `requests` change; the BRIDGE gains the exact `/graph/facts` path (a prefix would also admit
+> `/graph/facts/merge`, a different contract row). **838** main (+6), gnosis **105/105** (+14), corpus-unit 87, cascade-persist 10,
+> event 15, panes 4, display 7, rich 193, template 14, paths 19, preflight GREEN, typecheck clean, **`rm -rf profile && npm run check`
+> exit 0 (959 PASS rows)**. **Measured upstream drift:** the create's home-document miss is wire code **`not_found`** (message
+> "document not found"), not the handler comment's `document_not_found` — both are mapped, and the drift is filed in
+> `engine-requests/ER-01-fact-read-surface.md`. **Still parked:** E3's Cites edge; fact update/delete (no route).
+>
 > **R1 UPDATE `2026-12-16` (the demo-era env names retire; D-82's write gate retries once; D-83's clock).** `scripts/lib.mjs` and
 > `README.md`: `PROVIDENT_DEMO_PORT` → **`PROVIDENT_APP_PORT`**, `PROVIDENT_DEMO_NO_SANDBOX` → **`PROVIDENT_APP_NO_SANDBOX`**, with **no
 > back-compat alias** (a production build; the old names were misnomers), and `verify:paths` gains a **19th row** that fails by name if either
@@ -1026,9 +1048,12 @@ agent-facing, so a field is SURFACED when the same quantity is on screen from it
 | `kind` | `gnosis_nodes` item — NON-UI: `Content`/`Fact`/`Reference`/`Community` |
 | `factKey` | `gnosis_nodes` item — NON-UI: the fact's key when the row is a `Fact`; ER-01 landed on `origin/main` (`ab10d6a`) and E1a consumes it, so a fact row now has its own read (`gnosis_fact_list`/`gnosis_fact_get`) |
 | `target` | `gnosis_nodes` item / `gnosis_edges` pair — NON-UI: the reference target and the edge's `[doc,node]` ends |
-| `updatedAt` | `gnosis_fact_list`/`gnosis_fact_get` item — NON-UI: the engine's write stamp for the fact; nothing renders a fact row |
-| `authorship` | `gnosis_fact_list`/`gnosis_fact_get` item — NON-UI: the `{source, authority}` record, read-only and OMITTED when absent; no pane shows who authored a fact |
-| `citations` | `gnosis_fact_list`/`gnosis_fact_get` item — NON-UI: the fact's grounding set as `[{documentId, nodeId}]` (the reverse filters' own vocabulary); the search page's `citations` row is a different field of a different answer |
+| `updatedAt` | `gnosis_fact_list`/`gnosis_fact_get`/`gnosis_fact_create` item — NON-UI: the engine's write stamp for the fact; nothing renders a fact row |
+| `authorship` | `gnosis_fact_list`/`gnosis_fact_get`/`gnosis_fact_create` item — NON-UI: the `{source, authority}` record, read-only and OMITTED when absent; a create forwards a named record verbatim (an omitted one records `{Agent, Agent}`) because the engine REQUIRES it on the wire, and no pane shows who authored a fact |
+| `citations` | `gnosis_fact_list`/`gnosis_fact_get`/`gnosis_fact_create` item — NON-UI: the fact's grounding set as `[{documentId, nodeId}]` (the reverse filters' own vocabulary, and the create's REQUIRED argument); the search page's `citations` row is a different field of a different answer |
+| `status` `'created'` | `gnosis_fact_create` — NON-UI: the write's own outcome word (this module's write convention beside the reads' `answered`); no pane shows a fact, and the four engine panes read documents/wikis only |
+| `value` (a fact) | `gnosis_fact_create` / the fact item — NON-UI: a fact IS its value and it is ALWAYS present (unlike a node's chunk text, whose omission keeps a 100-row page under the 1 MB service bound); nothing renders it |
+| `nodeId` (the fact's HOME node) | `gnosis_fact_create` answer — NON-UI: the engine DERIVES it as `fact-<factKey>`. The tool accepts the caller's expected home (symmetric with the read item) and forwards nothing, because the wire has no field for it, so the answer is the only authority on the id |
 | `value` | `gnosis_nodes` item — NON-UI: chunk text, OMITTED by default (`includeValue`), so it is not a display field at all |
 | `source` | `gnosis_edges` item — NON-UI: the edge's `[doc,node]` origin |
 | `state` | `gnosis_edges` item — NON-UI: the edge's engine state (`null`, or `Fresh`/`Stale` for an embed) |
