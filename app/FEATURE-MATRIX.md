@@ -1,5 +1,28 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-FORTY-SECOND UPDATE `2026-12-17` (ER2 — the FACT LIFECYCLE consumed: the cascade can ACT, and `fact-home` is LIVE).**
+> `astrographer-gnosis` **1.6.0 → 1.7.0** (131,105 → **145,587 B**) + `astrographer-corpus` **1.7.0 → 1.8.0** (191,934 → **193,776 B**).
+> ER-02 landed on the engine's `origin/main` **`ed6362b`** (PR #11) and this unit consumes it: **`gnosis_fact_create` now FORWARDS the
+> settable HOME node** (`nodeId` — ER-02's W1: it must resolve INSIDE `documentId`, and a miss is the register's `validation_error` "fact
+> home node does not resolve in the home document"; omitted, the engine derives `fact-<factKey>` as before), and **two lifecycle tools
+> join it** — **`gnosis_fact_update`** (`{wikiId?, factKey, value?, citations?, precondition?, authorship?}` →
+> `{status:'updated', value:<FactView>, commitToken}`) and **`gnosis_fact_delete`** (`{wikiId?, factKey, precondition?}` →
+> `{status:'deleted', value:<the RETIRED FactView>, commitToken}`) over ER-02's `POST /graph/facts/:fact_key/{update,delete}`. The
+> delete's `delete_fact` row is **the closed `kind` set's 20 → 21 growth**, and a deleted fact's references read **`BROKEN`** (decision 2:
+> the engine marks, never cascades, never refuses). **22 tools / 41 leaves** (`rag.gnosis_fact_update`, `rag.gnosis_fact_delete`).
+> **The bridge's two new arms are EXACT** (`/graph/facts/<one segment>/{update,delete}`): a bare prefix would over-admit
+> `/graph/facts/merge` and any deeper path — measured at the host, both ways — and a host refusal (a TOP-LEVEL `bridge_path_refused`) is
+> `engine-unavailable` with the host's own text, never `engine-too-old` and never an invented `fact-unknown`. **`fact-home` is LIVE**: a
+> fact homed at `c2` answers `reason:'fact-home'`/`home:true`/`counts.factHome:1`, the word E1b could only pin against a scripted reply;
+> **the re-point MOVES an impact** (`c1` → `c2` under the create's `commitToken`), a **STALE** precondition refuses **`fact-stale`** and
+> writes nothing (re-read), a **delete** retires the fact (it then reads `fact-unknown` and leaves the impact), and a HOMED fact's document
+> delete is refused until the fact is retired (`P-SM-4` "cites **or homes**", the new delete as the mitigation). **The 409 text is SHARED**
+> with the create's duplicate key — the ROUTE tells them apart, never the message. **Cache rule widened, not changed:** the existing quiet
+> `gnosis-changed` now carries `createFact`/`updateFact`/`deleteFact` and the corpus drops its cached replies on any of the three. No pane,
+> no event, no `requests` entry. Rows: **862** main (854 + 8 net), corpus-unit **100** (+1), gnosis **133** (+15), cascade-persist 10,
+> event 15, panes 4, display 7, rich 195, template 14, paths 19, preflight GREEN, typecheck clean, **`rm -rf profile && npm run check`
+> exit 0 (996 PASS rows)**.
+>
 > **HUNDRED-AND-FORTY-FIRST UPDATE `2026-12-17` (C5 — the cascade MARKERS, and `graph_read.cascades`: the impact slice closes).**
 > `provident-graph-view` **1.2.0 → 1.3.0** (114,188 B) + `astrographer-corpus` **1.6.0 → 1.7.0** (191,934 B). The graph view marks the
 > **documents a cascade implicates** — `graph-node-affected` + **`data-impact="link"|"chunk"|"fact"`** on the node it ALREADY mints
@@ -67,8 +90,9 @@
 > synced (`sync-engine --check`: `head=13f9fda main=13f9fda branch=(detached) dirty=false`, the copy's binary rebuilt at `00:15`). The
 > answer is the E1 FactView in this module's camelCase under **`status:'created'`** (`{factKey,documentId,nodeId,value,citations,updatedAt,
 > authorship?}`); `nodeId` is the DERIVED home `fact-<factKey>` (accepted, never forwarded — the wire has no field for it); an omitted
-> `authorship` records `{source:'Agent', authority:'Agent'}` and a named one round-trips verbatim. **CREATE ONLY** — the engine's fact
-> update/delete are lib-only, so no tool and no leaf spells them. Refusals by name carrying the engine's message: `fact-conflict`
+> `authorship` records `{source:'Agent', authority:'Agent'}` and a named one round-trips verbatim. **CREATE ONLY *at `13f9fda`*** — the
+> engine's fact update/delete were lib-only then; **SUPERSEDED `2026-12-17` by ER2** (`ed6362b`: `gnosis_fact_update`/`gnosis_fact_delete`,
+> and `nodeId` is FORWARDED now). Refusals by name carrying the engine's message: `fact-conflict`
 > (duplicate `fact_key`, 409 `conflict`), `filter-invalid` (a citation that does not resolve — the register's `validation_error` whose
 > text names a citation), `value-invalid` (blank key/value; off-table authorship), `wiki-unknown`, `document-unknown` (the write
 > validates its home), `engine-unavailable`, `engine-too-old` (a 404/405 with no engine error object — the same body-based
@@ -1116,12 +1140,14 @@ agent-facing, so a field is SURFACED when the same quantity is on screen from it
 | `kind` | `gnosis_nodes` item — NON-UI: `Content`/`Fact`/`Reference`/`Community` |
 | `factKey` | `gnosis_nodes` item — NON-UI: the fact's key when the row is a `Fact`; ER-01 landed on `origin/main` (`ab10d6a`) and E1a consumes it, so a fact row now has its own read (`gnosis_fact_list`/`gnosis_fact_get`) |
 | `target` | `gnosis_nodes` item / `gnosis_edges` pair — NON-UI: the reference target and the edge's `[doc,node]` ends |
-| `updatedAt` | `gnosis_fact_list`/`gnosis_fact_get`/`gnosis_fact_create` item — NON-UI: the engine's write stamp for the fact; nothing renders a fact row |
-| `authorship` | `gnosis_fact_list`/`gnosis_fact_get`/`gnosis_fact_create` item — NON-UI: the `{source, authority}` record, read-only and OMITTED when absent; a create forwards a named record verbatim (an omitted one records `{Agent, Agent}`) because the engine REQUIRES it on the wire, and no pane shows who authored a fact |
-| `citations` | `gnosis_fact_list`/`gnosis_fact_get`/`gnosis_fact_create` item — NON-UI: the fact's grounding set as `[{documentId, nodeId}]` (the reverse filters' own vocabulary, and the create's REQUIRED argument); the search page's `citations` row is a different field of a different answer |
+| `updatedAt` | `gnosis_fact_list`/`gnosis_fact_get`/`gnosis_fact_create`/`gnosis_fact_update`/`gnosis_fact_delete` item — NON-UI: the engine's write stamp for the fact (non-decreasing across an update, ER-02's register rule); nothing renders a fact row |
+| `authorship` | `gnosis_fact_list`/`gnosis_fact_get`/`gnosis_fact_create`/`gnosis_fact_update`/`gnosis_fact_delete` item — NON-UI: the `{source, authority}` record, read-only and OMITTED when absent; a create/update forwards a named record verbatim (an omitted one records `{Agent, Agent}`) because the engine REQUIRES it on the write, and no pane shows who authored a fact. A DELETE carries no authorship at all (the engine's `DeleteFactArgs` is `{caller, wikiId, precondition?}`, so the retired view shows the record the fact last carried) |
+| `citations` | `gnosis_fact_list`/`gnosis_fact_get`/`gnosis_fact_create`/`gnosis_fact_update`/`gnosis_fact_delete` item — NON-UI: the fact's grounding set as `[{documentId, nodeId}]` (the reverse filters' own vocabulary; REQUIRED on the create, and REPLACED verbatim by an update — a re-point is an overwrite, never an append); the search page's `citations` row is a different field of a different answer |
 | `status` `'created'` | `gnosis_fact_create` — NON-UI: the write's own outcome word (this module's write convention beside the reads' `answered`); no pane shows a fact, and the four engine panes read documents/wikis only |
-| `value` (a fact) | `gnosis_fact_create` / the fact item — NON-UI: a fact IS its value and it is ALWAYS present (unlike a node's chunk text, whose omission keeps a 100-row page under the 1 MB service bound); nothing renders it |
-| `nodeId` (the fact's HOME node) | `gnosis_fact_create` answer — NON-UI: the engine DERIVES it as `fact-<factKey>`. The tool accepts the caller's expected home (symmetric with the read item) and forwards nothing, because the wire has no field for it, so the answer is the only authority on the id |
+| `status` `'updated'` / `'deleted'` | `gnosis_fact_update` / `gnosis_fact_delete` — NON-UI: the lifecycle's outcome words, the same convention (`value` holds the updated FactView, or the RETIRED one on a delete); nothing renders them |
+| `commitToken` | `gnosis_fact_create`/`gnosis_fact_update`/`gnosis_fact_delete` answer — NON-UI: the decimal `:Change` row seq the write committed (the engine's `payload.commitToken`), which is the `precondition` the next update/delete presents (ER-02's C4 — a mismatch is 409 `conflict` and writes nothing). An agent-only concern; absent if a response carried none |
+| `value` (a fact) | `gnosis_fact_create` / `gnosis_fact_update` / `gnosis_fact_delete` / the fact item — NON-UI: a fact IS its value and it is ALWAYS present (unlike a node's chunk text, whose omission keeps a 100-row page under the 1 MB service bound); an update REPLACES it, and nothing renders it |
+| `nodeId` (the fact's HOME node) | `gnosis_fact_create` answer — NON-UI: FORWARDED now (ER-02 W1's `nodeId`), so the answer names the CHUNK a caller homed the fact in and `fact-home` can fire; the argument must resolve INSIDE `documentId` and an omitted one keeps the engine's derived `fact-<factKey>` |
 | `value` | `gnosis_nodes` item — NON-UI: chunk text, OMITTED by default (`includeValue`), so it is not a display field at all |
 | `source` | `gnosis_edges` item — NON-UI: the edge's `[doc,node]` origin |
 | `state` | `gnosis_edges` item — NON-UI: the edge's engine state (`null`, or `Fresh`/`Stale` for an embed) |

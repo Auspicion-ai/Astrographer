@@ -7,20 +7,22 @@
 //     retrieval module's declarations neither shadow nor are shadowed by this one; the census carries three rows and each
 //     module calls its own. GET is the SSE stream (`/rag/stream`) and the status probe (`/engine/status`); POST is the query
 //     and the whole wiki/document CRUD family.
-//   · `tools` — the TWENTY engine tools under the SAME ids the app answers (`gnosis_status`, `gnosis_query`,
+//   · `tools` — the TWENTY-TWO engine tools under the SAME ids the app answers (`gnosis_status`, `gnosis_query`,
 //     `gnosis_stream`, `gnosis_sync`, `gnosis_wiki_{list,get,create}`, `gnosis_document_{list,get,create,update,delete,
 //     publish,unpublish,archive}`) plus C2-lite's two READ-ONLY graph reads (`gnosis_nodes`, `gnosis_edges` —
 //     `SPEC-impact-cascade` §2: they read back what a chunked sync wrote), E1a's two READ-ONLY fact reads
-//     (`gnosis_fact_list`, `gnosis_fact_get` — ER-01's served fact surface, `engine-requests/ER-01-fact-read-surface.md`)
-//     and E1c's ONE fact write (`gnosis_fact_create` — ER-01W's `POST /graph/facts`; **CREATE ONLY**, the engine's fact
-//     update/delete are lib-only, so neither is spelled here).
+//     (`gnosis_fact_list`, `gnosis_fact_get` — ER-01's served fact surface, `engine-requests/ER-01-fact-read-surface.md`),
+//     E1c's ONE fact write (`gnosis_fact_create` — ER-01W's `POST /graph/facts`, which now also carries the fact's settable
+//     HOME node) and ER2's TWO lifecycle writes (`gnosis_fact_update`/`gnosis_fact_delete` — ER-02's
+//     `POST /graph/facts/:fact_key/{update,delete}`, `ed6362b`).
 //     A duplicate BARE tool id is a logged `declaration-duplicate` (D-44); the handlers, the MCP names
 //     (`module:astrographer-gnosis.<tool>`) and the public leaves are per-module, so nothing is shadowed.
 //   · `publicTools` — the FIFTEEN `engine_*` leaves plus the reference `gnosis.*` names this module answers, C2-lite's
 //     two graph leaves (`rag.gnosis_nodes`, `rag.gnosis_edges`), E1a's two fact leaves (`rag.gnosis_facts`,
-//     `rag.gnosis_fact`) and E1c's one write leaf (`rag.gnosis_fact_create`), because one public name has ONE owner: a
-//     duplicate leaf refuses the WHOLE module (`app-namespace-claimed`), and the app already owns every `gnosis.*` public
-//     name (`rag.gnosis`, `rag.gnosis_status`, `rag.gnosis_documents`, …). Nothing here collides.
+//     `rag.gnosis_fact`), E1c's one write leaf (`rag.gnosis_fact_create`) and ER2's two lifecycle leaves
+//     (`rag.gnosis_fact_update`, `rag.gnosis_fact_delete`), because one public name has ONE owner: a duplicate leaf refuses
+//     the WHOLE module (`app-namespace-claimed`), and the app already owns every `gnosis.*` public name (`rag.gnosis`,
+//     `rag.gnosis_status`, `rag.gnosis_documents`, …). Nothing here collides.
 //   · `panes` — the FOUR engine panes under **THE MODULE'S OWN pane ids**: `pane-gnosis-engine-query`,
 //     `pane-gnosis-engine-status`, `pane-gnosis-engine-documents`, `pane-gnosis-engine-wikis`. A same-id declaration
 //     (`pane-gnosis-query`, …) would be a DEAD HANDLE: `paneDeclarationsOf` keeps both, the composition seats the first
@@ -994,11 +996,13 @@ const entry = `function (ctx) {
     var body = read.body;
     return body === null || typeof body !== 'object' || typeof body.code !== 'string';
   }
-  function gnosisTooOld(path, code) {
+  function gnosisTooOld(path, code, method, era) {
+    var verb = method === undefined ? 'GET' : method;
+    var which = era === undefined ? (verb === 'GET' ? 'ER-01' : 'ER-02') : era;
     return {
       status: 'refused',
       reason: 'engine-too-old',
-      message: 'GET ' + path + ' answered ' + String(code) + ' with no {code,message} body, so the ROUTE is absent: this engine predates ER-01 (an engine miss on a served route carries its own {code,message})',
+      message: verb + ' ' + path + ' answered ' + String(code) + ' with no {code,message} body, so the ROUTE is absent: this engine predates ' + which + ' (an engine miss on a served route carries its own {code,message})',
     };
   }
   function gnosisFactRefusal(body, asked, route) {
@@ -1043,46 +1047,54 @@ const entry = `function (ctx) {
   ctx.tool('gnosis_fact_list', async function (args) {
     return gnosisFactList(args);
   });
+  // ONE FACT BY ITS EXACT KEY — the shared read the \`gnosis_fact_get\` tool and the lifecycle's "leave the omitted member
+  // alone" arm both use (the engine's update REPLACES \`value\` and \`citations\`, so an omitted member has to be filled from
+  // the STORED fact by reading it). The empty key is refused HERE: '/wikis/:id/facts/' would match the LIST route and answer
+  // a page, and a "get one" that silently answered a page would be worse than a refusal.
+  async function gnosisFactReadOne(wikiId, factKey) {
+    if (factKey.trim() === '') return { refusal: { status: 'refused', reason: 'filter-invalid', message: 'factKey must be a non-empty fact key' } };
+    var path = '/wikis/' + encodeURIComponent(wikiId) + '/facts/' + encodeURIComponent(factKey);
+    var read = await gnosisRead(path);
+    if (read.state === 'unavailable') return { refusal: { status: 'refused', reason: 'engine-unavailable', message: read.message !== '' ? read.message : read.reason } };
+    if (gnosisFactMissing(read)) return { refusal: gnosisTooOld(path, read.code) };
+    var body = read.body;
+    if (body === null || typeof body !== 'object') return { refusal: { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a fact' } };
+    if (typeof body.code === 'string' && typeof body.fact_key !== 'string') {
+      return { refusal: gnosisFactRefusal(body, { page: 1, pageSize: FACT_PAGE_SIZE }, 'get') };
+    }
+    var item = gnosisFactItem(body);
+    if (item === null) return { refusal: { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a fact' } };
+    return { item: item };
+  }
   // ONE FACT BY ITS EXACT KEY, answered as \`value\` — this module's GET convention (\`gnosis_wiki_get\`/\`gnosis_document_get\`
   // answer \`value\` too), carrying the same item shape the list's \`items\` carry.
-  // The empty key is refused HERE: '/wikis/:id/facts/' would match the LIST route and answer a page, and a "get one" that
-  // silently answered a page would be worse than a refusal.
   ctx.tool('gnosis_fact_get', async function (args) {
     var factKey = args && typeof args.factKey === 'string' ? args.factKey : '';
     var wikiId = args && typeof args.wikiId === 'string' && args.wikiId !== '' ? args.wikiId : gnosisMirror.wiki;
     if (!wikiId) return { status: 'refused', reason: 'wiki-unknown', message: 'no wikiId was named and this module has not resolved its mirrored wiki yet (a sync or a query resolves it)' };
-    if (factKey.trim() === '') return { status: 'refused', reason: 'filter-invalid', message: 'factKey must be a non-empty fact key' };
-    var path = '/wikis/' + encodeURIComponent(wikiId) + '/facts/' + encodeURIComponent(factKey);
-    var read = await gnosisRead(path);
-    if (read.state === 'unavailable') return { status: 'refused', reason: 'engine-unavailable', message: read.message !== '' ? read.message : read.reason };
-    if (gnosisFactMissing(read)) return gnosisTooOld(path, read.code);
-    var body = read.body;
-    if (body === null || typeof body !== 'object') return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a fact' };
-    if (typeof body.code === 'string' && typeof body.fact_key !== 'string') {
-      return gnosisFactRefusal(body, { page: 1, pageSize: FACT_PAGE_SIZE }, 'get');
-    }
-    var item = gnosisFactItem(body);
-    if (item === null) return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a fact' };
-    return { status: 'answered', value: item };
+    var read = await gnosisFactReadOne(wikiId, factKey);
+    if (read.refusal) return read.refusal;
+    return { status: 'answered', value: read.item };
   });
 
-  // ---- THE FACT CREATE (E1c, ER-01W W1): \`POST /graph/facts\` — **CREATE ONLY** ------------------------------------------
+  // ---- THE FACT CREATE (E1c, ER-01W W1): \`POST /graph/facts\` — with the HOME NODE (ER-02 W1/W2) ------------------------
   // E1a's named gap is closed upstream: the engine serves ONE fact write, \`POST /graph/facts\` with
   // \`payload.method = "createFact"\`, which folds the fact and its \`:Change\` row into ONE commit (the returned \`commitToken\`
   // is that row's cursor) and answers the SAME E1 FactView both read routes serve. This tool consumes it so a consumer can
   // MINT a fact — without it the reverse filters can only be proven to PARSE, never to SELECT.
   //
-  // **CREATE ONLY IS THE WHOLE SCOPE.** The engine's fact UPDATE and DELETE remain LIB-ONLY (\`update_fact\` and the delete
-  // have no route; the wire's fact surface is the two reads + this create + the unrelated \`/graph/facts/merge\`), so this
-  // module spells neither: an update/delete tool here would be a claim about a route the engine does not serve. A caller
-  // that needs one is asking the ENGINE for it — the honest answer is this note, not an invented tool.
+  // **THE HOME NODE IS SETTABLE NOW (ER-02, \`ed6362b\`), SO \`nodeId\` IS FORWARDED.** ER-01W's route had no node field and
+  // the engine derived the home as \`fact-<factKey>\`; ER-02's W1 adds the optional \`nodeId\` to the same \`args\`, and the
+  // register's gate is: **the node must resolve INSIDE \`documentId\`** — an unknown node AND a node of another document are
+  // the citation-miss \`validation_error\` ("fact home node does not resolve in the home document"), and nothing is written.
+  // An omitted \`nodeId\` keeps the derived default byte-for-byte, which is why this tool still accepts a create with none.
+  // The answer's \`nodeId\` is therefore the CHUNK a caller named — the coordinate \`fact-home\` needs to become true.
   //
   // THE WIRE SHAPE. The answer is the E1 item in this module's camelCase — the same \`gnosisFactItem\` projection the reads
   // use (\`fact_key → factKey\`, \`document_id → documentId\`, \`node_id → nodeId\`, \`updated_at → updatedAt\`, a citation
   // \`{documentId, nodeId}\`, \`authorship\` OMITTED when the row carries none) — under \`status: 'created'\`, this module's
-  // write convention, with \`value\` holding the fact. \`nodeId\` is the fact's HOME node, which the engine DERIVES as
-  // \`fact-<factKey>\`: the argument is accepted (the caller's expected home, symmetric with the read item) and never
-  // forwarded, because the wire has no field for it — the answer names the derived id.
+  // write convention, with \`value\` holding the fact and \`commitToken\` the row's decimal cursor (the precondition the
+  // lifecycle tools take; absent only if a response carried none).
   //
   // \`authorship\` IS REQUIRED ON THE WIRE (the A1/A2 precedent) and OPTIONAL ON THE TOOL: an omitted record defaults to
   // \`{source:'Agent', authority:'Agent'}\` — the honest reading of "an agent asked for this fact" — and a named one is
@@ -1090,16 +1102,24 @@ const entry = `function (ctx) {
   // never arbitrated here. An off-table token is refused \`value-invalid\` before the ask.
   //
   // THE REFUSAL NAMES (each carrying the ENGINE's own message): the register's \`ConflictError\` — a duplicate
-  // \`(wiki, fact_key)\` — is \`fact-conflict\` (409); its ONE \`ValidationError\` covers two shapes and the MESSAGE names which, so
-  // a citation-shaped text ("fact requires at least one citation", "citation does not resolve") is \`filter-invalid\` and the
-  // rest ("fact key and value must be non-empty") is \`value-invalid\`; a missing wiki is \`wiki-unknown\` (404
-  // \`wiki_not_found\`), a missing home document is \`document-unknown\` (404 \`document_not_found\` — the write validates its
-  // home, so no fact lands invisible to the list join); a 404/405 with NO engine error object is \`engine-too-old\` (the route
-  // itself is absent, told apart from an object miss by the BODY, exactly as the reads decide it); anything unreachable
-  // is \`engine-unavailable\`.
+  // \`(wiki, fact_key)\` — is \`fact-conflict\` (409); its ONE \`ValidationError\` covers several shapes and the MESSAGE names
+  // which, so a citation-shaped text ("fact requires at least one citation", "citation does not resolve") or a home-node
+  // miss ("fact home node does not resolve in the home document") is \`filter-invalid\` and the rest ("fact key and value
+  // must be non-empty") is \`value-invalid\`; a missing wiki is \`wiki-unknown\` (404 \`wiki_not_found\`), a missing home
+  // document is \`document-unknown\` (404 \`not_found\` — the write validates its home, so no fact lands invisible to the
+  // list join); a 404/405 with NO engine error object is \`engine-too-old\` (the route itself is absent, told apart from an
+  // object miss by the BODY, exactly as the reads decide it); a TOP-LEVEL \`{code}\` body is the transport HOST's refusal
+  // (\`bridge_path_refused\`), named \`engine-unavailable\` with the host's own text — never an engine answer; anything
+  // unreachable is \`engine-unavailable\`.
   var FACT_SOURCES = { Human: true, Agent: true, LlmHost: true, System: true };
   var FACT_AUTHORITIES = { System: true, Agent: true, LlmHost: true, HumanJunior: true, HumanSenior: true };
   var FACT_CITATION_TEXT = /citation/i;
+  // A HOME-NODE MISS IS A REFERENCE PROBLEM, not a bad value: the register's own words are "fact home node does not resolve
+  // in the home document" (ER-02 W1) — the same class as "citation does not resolve", and the same refusal name.
+  var FACT_HOME_TEXT = /home node/i;
+  // THE PRECONDITION IS A DECIMAL COMMIT TOKEN (ER-02's C4): the fact stores its latest :Change seq and compares it exactly,
+  // so anything outside ^[0-9]+$ can never match and is refused before the round trip.
+  var FACT_PRECONDITION = /^[0-9]+$/;
   function gnosisFactCreateAsk(args) {
     var wikiId = args && typeof args.wikiId === 'string' && args.wikiId !== '' ? args.wikiId : gnosisMirror.wiki;
     if (!wikiId) return { refusal: { status: 'refused', reason: 'wiki-unknown', message: 'no wikiId was named and this module has not resolved its mirrored wiki yet (a sync or a query resolves it)' } };
@@ -1109,9 +1129,19 @@ const entry = `function (ctx) {
     if (documentId.trim() === '') return { refusal: { status: 'refused', reason: 'document-unknown', message: 'documentId must name the HOME document of the fact — the engine validates it, and a fact whose home it cannot join is invisible to every page' } };
     var factKey = args && typeof args.factKey === 'string' ? args.factKey : '';
     var value = args && typeof args.value === 'string' ? args.value : '';
-    // A CITATION THE ENVELOPE CANNOT CARRY is refused HERE: the decoder wants \`{documentId,nodeId}\` strings, and a half pair
-    // would come back as a 400 \`invalid_envelope\` (a shape a consumer should not have to learn by round trip). An EMPTY list
-    // is left to the ENGINE (\`"fact requires at least one citation"\`), because that is the register's rule to state.
+    // **THE HOME NODE (ER-02 W1)**: present, it must be a NON-EMPTY node id — the engine resolves it INSIDE documentId and
+    // refuses a miss as a validation_error. Absent, the engine derives fact-<factKey>; the argument is FORWARDED now (it used
+    // to be accepted and dropped, because the wire had no field for it).
+    var nodeId = null;
+    if (args && args.nodeId !== undefined && args.nodeId !== null) {
+      if (typeof args.nodeId !== 'string' || args.nodeId.trim() === '') {
+        return { refusal: { status: 'refused', reason: 'filter-invalid', message: 'nodeId is the fact HOME NODE: a non-empty node id that resolves inside documentId, or omitted for the engine derived fact-<factKey> default' } };
+      }
+      nodeId = args.nodeId;
+    }
+    // A CITATION THE ENVELOPE CANNOT CARRY is refused HERE: the decoder wants {documentId,nodeId} strings, and a half pair
+    // would come back as a 400 invalid_envelope (a shape a consumer should not have to learn by round trip). An EMPTY list
+    // is left to the ENGINE ("fact requires at least one citation"), because that is the register's rule to state.
     var held = args && Array.isArray(args.citations) ? args.citations : [];
     var citations = [];
     for (var i = 0; i < held.length; i++) {
@@ -1132,82 +1162,226 @@ const entry = `function (ctx) {
       }
       authorship = { source: source, authority: authority };
     }
-    return { asked: { wikiId: wikiId, documentId: documentId, factKey: factKey, value: value, citations: citations, authorship: authorship } };
+    return { asked: { wikiId: wikiId, documentId: documentId, nodeId: nodeId, factKey: factKey, value: value, citations: citations, authorship: authorship } };
   }
-  function gnosisFactCreateRefusal(code, message) {
+  // THE WRITE REFUSALS, ONE MAP FOR THE THREE FACT-ACTION ROUTES (create/update/delete). Each name carries the ENGINE's own
+  // message. **ONE ConflictError, TWO ROUTE MEANINGS**: the engine renders the SAME text for the create's duplicate key and
+  // for the update/delete's stale precondition ("optimistic-concurrency conflict: stale base revision"), so the ROUTE is what
+  // tells them apart — a create carries no precondition, so a 409 there is a duplicate key (fact-conflict), while update and
+  // delete carry the precondition and it is the only ConflictError those paths raise (fact-stale). The engine's envelope
+  // names the route as well (payload.method = createFact/updateFact/deleteFact), so no caller has to parse the message.
+  function gnosisFactWriteRefusal(method, code, message) {
+    var create = method === 'createFact';
     if (code === 'validation_error') {
-      return { status: 'refused', reason: FACT_CITATION_TEXT.test(message) ? 'filter-invalid' : 'value-invalid', message: message };
+      var reference = FACT_CITATION_TEXT.test(message) || FACT_HOME_TEXT.test(message);
+      return { status: 'refused', reason: reference ? 'filter-invalid' : 'value-invalid', message: message };
     }
-    if (code === 'conflict') return { status: 'refused', reason: 'fact-conflict', message: message };
+    if (code === 'conflict') return { status: 'refused', reason: create ? 'fact-conflict' : 'fact-stale', message: message };
     if (code === 'wiki_not_found') return { status: 'refused', reason: 'wiki-unknown', message: message };
-    // **THE WIRE CODE IS \`not_found\`, NOT \`document_not_found\`** (measured 2026-12-17 on \`13f9fda\`): the handler's doc
-    // comment names \`document_not_found\` but \`StoreError::wire_code()\`'s row is \`not_found\` with the message "document not
-    // found" (\`src/wire/error.rs:25\`), so both spellings are accepted and the message is carried. The drift is filed in
-    // \`engine-requests/ER-01-fact-read-surface.md\`.
-    if (code === 'document_not_found' || code === 'not_found') return { status: 'refused', reason: 'document-unknown', message: message };
+    // **THE WIRE CODE IS not_found, NOT document_not_found** (measured 2026-12-17 on 13f9fda): the handler's doc comment
+    // names document_not_found but StoreError::wire_code()'s row is not_found with the message "document not found"
+    // (src/wire/error.rs:25), so both spellings are accepted and the message is carried. The drift is filed in
+    // engine-requests/ER-01-fact-read-surface.md. On the lifecycle routes the create's missing home is meaningless (no body
+    // home), so a not_found there is the FACT: the handler translates the store's DocumentNotFound into fact_not_found, and
+    // this branch is only a belt for a body that spells it the old way.
+    if (code === 'document_not_found' || code === 'not_found') return { status: 'refused', reason: create ? 'document-unknown' : 'fact-unknown', message: message };
+    if (code === 'fact_not_found') return { status: 'refused', reason: 'fact-unknown', message: message };
     return { status: 'refused', reason: 'engine-unavailable', message: message !== '' ? message : (code !== '' ? code : 'engine-malformed') };
   }
-  ctx.tool('gnosis_fact_create', async function (args) {
-    var prepared = gnosisFactCreateAsk(args);
-    if (prepared.refusal) return prepared.refusal;
-    var asked = prepared.asked;
-    var envelope = JSON.stringify({
-      schemaVersion: 1,
-      idFormat: 'opaque-string-v1',
-      payload: {
-        method: 'createFact',
-        args: {
-          caller: 'astrographer',
-          wikiId: asked.wikiId,
-          documentId: asked.documentId,
-          factKey: asked.factKey,
-          value: asked.value,
-          citations: asked.citations,
-          authorship: asked.authorship,
-        },
-      },
-    });
+  // THE THREE FACT-ACTION ROUTES' SHARED WRITE PATH. All three answer the same token-carrying envelope
+  // ({payload:{method,resultVersion,result,commitToken}}) and refuse into the same {payload:{method,error}} shape, so ONE
+  // reader decides answered vs refused — and the ROUTE it was told is what names the refusal.
+  async function gnosisFactWrite(path, method, args) {
+    var envelope = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method: method, args: args } });
     var answer = null;
     try {
-      answer = await ctx.service('gnosis').request({ method: 'POST', path: '/graph/facts', body: envelope });
+      answer = await ctx.service('gnosis').request({ method: 'POST', path: path, body: envelope });
     } catch (error) {
-      return { status: 'refused', reason: 'engine-unavailable', message: String(error) };
+      return { refusal: { status: 'refused', reason: 'engine-unavailable', message: String(error) } };
     }
     if (!answer || answer.status !== 'answered') {
-      return { status: 'refused', reason: 'engine-unavailable', message: answer && answer.message ? String(answer.message) : 'the gnosis service did not answer the create' };
+      return { refusal: { status: 'refused', reason: 'engine-unavailable', message: answer && answer.message ? String(answer.message) : 'the gnosis service did not answer ' + method } };
     }
     var body = null;
     try { body = JSON.parse(answer.body); } catch (error) { body = null; }
     var payload = body !== null && typeof body === 'object' && body.payload && typeof body.payload === 'object' ? body.payload : null;
     var error = payload !== null && payload.error && typeof payload.error === 'object' ? payload.error : null;
-    // THE FAILURE ARM FIRST: the create's refusals arrive as the override family's \`{payload:{method:'createFact',
-    // error:{code,message}}}\` envelope (never a bare \`{code}\` at the top level).
+    // THE FAILURE ARM FIRST: a refusal arrives as the override family's {payload:{method,error:{code,message}}} envelope
+    // (never a bare {code} at the top level).
     if (error !== null) {
-      return gnosisFactCreateRefusal(typeof error.code === 'string' ? error.code : '', typeof error.message === 'string' ? error.message : '');
+      return { refusal: gnosisFactWriteRefusal(method, typeof error.code === 'string' ? error.code : '', typeof error.message === 'string' ? error.message : '') };
     }
-    // THE TWO 404s, TOLD APART BY THE BODY (the reads' rule, and the whole point of \`engine-too-old\`): a missing ROUTE answers
-    // the status with no engine error object anywhere; the engine's own miss carries \`{payload:{error:{code,message}}}\`.
+    // THE TWO 404s, TOLD APART BY THE BODY (the reads' rule, and the whole point of engine-too-old): a missing ROUTE answers
+    // the status with no engine error object anywhere; the engine's own miss carries {payload:{error:{code,message}}}.
     var loose = body !== null && typeof body === 'object' && typeof body.code === 'string' ? body : null;
-    if ((answer.code === 404 || answer.code === 405) && loose === null) {
-      return {
-        status: 'refused',
-        reason: 'engine-too-old',
-        message: 'POST /graph/facts answered ' + String(answer.code) + ' with no {code,message} body, so the ROUTE is absent: this engine predates ER-01W (an engine miss on a served route carries its own error object)',
-      };
+    if ((answer.code === 404 || answer.code === 405) && loose === null && payload === null) {
+      return { refusal: gnosisTooOld(path, answer.code, 'POST', method === 'createFact' ? 'ER-01W' : 'ER-02') };
     }
-    // A TOP-LEVEL \`{code}\` IS A TRANSPORT HOST'S OWN BODY (the bridge answers \`bridge_path_refused\`), not the engine's object.
-    if (loose !== null) return { status: 'refused', reason: 'engine-unavailable', message: typeof loose.message === 'string' && loose.message !== '' ? loose.message : loose.code };
+    // A TOP-LEVEL {code} IS THE TRANSPORT HOST'S OWN BODY (the bridge answers bridge_path_refused), never the engine's
+    // object: a host refusal means the request never reached the engine, so it is engine-unavailable carrying the host's own
+    // text — never engine-too-old (the route may well exist) and never fact-unknown (the engine said nothing at all).
+    if (loose !== null) {
+      return { refusal: { status: 'refused', reason: 'engine-unavailable', message: 'the transport host refused the write (' + loose.code + '): ' + (typeof loose.message === 'string' && loose.message !== '' ? loose.message : loose.code) } };
+    }
     var result = payload !== null && payload.result !== undefined ? payload.result : null;
-    var created = result !== null && typeof result === 'object' ? gnosisFactItem(result) : null;
-    if (created === null) return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a createFact result (no payload.result)' };
+    var item = result !== null && typeof result === 'object' ? gnosisFactItem(result) : null;
+    if (item === null) return { refusal: { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a ' + method + ' result (no payload.result)' } };
+    return { item: item, token: payload !== null && typeof payload.commitToken === 'string' && payload.commitToken !== '' ? payload.commitToken : null };
+  }
+  ctx.tool('gnosis_fact_create', async function (args) {
+    var prepared = gnosisFactCreateAsk(args);
+    if (prepared.refusal) return prepared.refusal;
+    var asked = prepared.asked;
+    var writeArgs = {
+      caller: 'astrographer',
+      wikiId: asked.wikiId,
+      documentId: asked.documentId,
+      factKey: asked.factKey,
+      value: asked.value,
+      citations: asked.citations,
+      authorship: asked.authorship,
+    };
+    if (asked.nodeId !== null) writeArgs.nodeId = asked.nodeId;
+    var written = await gnosisFactWrite('/graph/facts', 'createFact', writeArgs);
+    if (written.refusal) return written.refusal;
     // **A FACT WRITE IS A CORPUS-VISIBLE EVENT (E1b's cache rule).** The corpus caches a chunk-impact reply per
-    // \`(revision, watermark)\`, and a fact create moves NEITHER of the corpus's own key members — the corpus has no revision
-    // of the engine's fact table. This module is the ONLY fact writer on this deployment, so it says so on the bus
-    // (\`gnosis-changed {op:'createFact', value}\` — the EXISTING event, the panes' own repaint signal) and the corpus drops
-    // its cached replies: the next \`rag_impact\` asks again and sees the new fact. Without this, a freshly created fact would
-    // be invisible until an unrelated corpus edit bumped the revision.
-    gnosisChanged('createFact', created);
-    return { status: 'created', value: created };
+    // (revision, watermark), and a fact create moves NEITHER of the corpus's own key members — the corpus has no revision of
+    // the engine's fact table. This module is the ONLY fact writer on this deployment, so it says so on the bus
+    // (gnosis-changed {op:'createFact', value} — the EXISTING event, the panes' own repaint signal) and the corpus drops its
+    // cached replies: the next rag_impact asks again and sees the new fact. Without this, a freshly created fact would be
+    // invisible until an unrelated corpus edit bumped the revision.
+    gnosisChanged('createFact', written.item);
+    var answer = { status: 'created', value: written.item };
+    if (written.token !== null) answer.commitToken = written.token;
+    return answer;
+  });
+
+  // ---- THE FACT LIFECYCLE (ER2): UPDATE and DELETE, and what they mean downstream --------------------------------------
+  // ER-02 landed on the engine's origin/main (ed6362b, PR #11) and closed the two gaps ER-01 left:
+  //   · POST /graph/facts/:fact_key/update (payload.method = 'updateFact') with
+  //     args={caller, wikiId, authorship, value, citations:[{documentId,nodeId}], precondition?}. The store's
+  //     update_fact_changed runs the register's rules + the fact's STORED last_seq precondition + the update_fact :Change row
+  //     in ONE transaction, answering the E1 FactView with that row's seq as commitToken. citations REPLACE the stored array
+  //     (a re-point is an overwrite, never an append), value and citations are non-empty, every citation resolves, the KEY is
+  //     the PATH and is never rewritten, and updated_at never decreases.
+  //   · POST /graph/facts/:fact_key/delete (payload.method = 'deleteFact') with args={caller, wikiId, precondition?},
+  //     answering the **RETIRED** FactView (the last projection before removal) and writing a delete_fact :Change row.
+  //     **THE CLOSED kind SET GREW 20 -> 21** — its first growth — which is why a delete carries its own commitToken.
+  //     **A DELETED FACT'S REFERENCES READ BROKEN** (ER-02's decision 2): the engine marks the reference nodes, it neither
+  //     cascades nor refuses the delete, so the breakage is visible in the consistency report rather than silent.
+  // THE TWO ROUTES ARE THE ONLY WAY A CONSUMER CAN ACT ON A CASCADE: fact-home/fact-citation name the fact, a re-point
+  // repairs it, and the retire is what makes P-SM-4's document delete reachable again (a committed fact's HOME blocks it, so
+  // a fact nothing could delete would block a document for ever).
+  // **THE PRECONDITION IS THE TOKEN, NOT A TIMESTAMP** (ER-02's C4): the fact stores its latest :Change seq, and a token that
+  // does not equal it is 409 conflict and writes NOTHING (no SET, no row, no cursor move).
+  // NO PANE, NO REQUESTS ENTRY, NO NEW EVENT: the four engine panes read documents and wikis, never facts, and the cache
+  // invalidation rides the EXISTING quiet gnosis-changed event with the two new op values.
+  function gnosisFactLifecycleAsk(args, shape) {
+    var wikiId = args && typeof args.wikiId === 'string' && args.wikiId !== '' ? args.wikiId : gnosisMirror.wiki;
+    if (!wikiId) return { refusal: { status: 'refused', reason: 'wiki-unknown', message: 'no wikiId was named and this module has not resolved its mirrored wiki yet (a sync or a query resolves it)' } };
+    var factKey = args && typeof args.factKey === 'string' ? args.factKey : '';
+    // THE KEY IS THE PATH (the engine never rewrites it) and the pair member a wiki-scoped fact is addressed by. An empty one
+    // would address the LIST route's shape, so it is refused HERE rather than forwarded as //update.
+    if (factKey.trim() === '') {
+      return { refusal: { status: 'refused', reason: 'filter-invalid', message: 'factKey must name the fact to ' + shape + ' — the key is the PATH and a fact is addressed by its (wikiId, factKey) pair' } };
+    }
+    var precondition = null;
+    if (args && args.precondition !== undefined && args.precondition !== null) {
+      if (typeof args.precondition !== 'string' || FACT_PRECONDITION.test(args.precondition.trim()) !== true) {
+        return { refusal: { status: 'refused', reason: 'value-invalid', message: 'precondition is a DECIMAL commit token (the string a create/update/delete answered as commitToken): a non-decimal value can never equal the stored last_seq, and the engine refuses it as a validation_error' } };
+      }
+      precondition = args.precondition.trim();
+    }
+    return { asked: { wikiId: wikiId, factKey: factKey, precondition: precondition } };
+  }
+  async function gnosisFactUpdateAsk(args) {
+    var base = gnosisFactLifecycleAsk(args, 'update');
+    if (base.refusal) return base;
+    var asked = base.asked;
+    var value;
+    if (args && args.value !== undefined && args.value !== null) {
+      if (typeof args.value !== 'string') return { refusal: { status: 'refused', reason: 'value-invalid', message: 'value is the fact text: a non-string is not a value this module forwards' } };
+      value = args.value;
+    }
+    var citations = null;
+    if (args && args.citations !== undefined && args.citations !== null) {
+      if (!Array.isArray(args.citations)) return { refusal: { status: 'refused', reason: 'filter-invalid', message: 'citations is the array that REPLACES the stored set: pass an array of {documentId, nodeId} pairs' } };
+      citations = [];
+      for (var i = 0; i < args.citations.length; i++) {
+        var citation = args.citations[i];
+        if (!citation || typeof citation !== 'object'
+          || typeof citation.documentId !== 'string' || citation.documentId === ''
+          || typeof citation.nodeId !== 'string' || citation.nodeId === '') {
+          return { refusal: { status: 'refused', reason: 'filter-invalid', message: 'every citation is a {documentId, nodeId} pair of non-empty strings — a citation the engine cannot resolve is refused by the register, and a half pair is not a request at all' } };
+        }
+        citations.push({ documentId: citation.documentId, nodeId: citation.nodeId });
+      }
+    }
+    var authorship = { source: 'Agent', authority: 'Agent' };
+    if (args && args.authorship !== undefined && args.authorship !== null) {
+      var source = args.authorship && typeof args.authorship.source === 'string' ? args.authorship.source : '';
+      var authority = args.authorship && typeof args.authorship.authority === 'string' ? args.authorship.authority : '';
+      if (FACT_SOURCES[source] !== true || FACT_AUTHORITIES[authority] !== true) {
+        return { refusal: { status: 'refused', reason: 'value-invalid', message: 'authorship is {source, authority} over the A1 tokens: source Human|Agent|LlmHost|System, authority System|Agent|LlmHost|HumanJunior|HumanSenior' } };
+      }
+      authorship = { source: source, authority: authority };
+    }
+    // **THE ENGINE'S UPDATE REPLACES BOTH MEMBERS, SO 'LEAVE IT ALONE' HAS TO BE SAID BY READING.** A member the caller did not
+    // name is filled from the STORED fact with ONE gnosis_fact_get — so {value} alone restates the value and keeps the
+    // citations, and {citations} alone re-points them and keeps the value. A caller that names neither writes the current
+    // state back (the register still records the authorship and moves the change cursor), which is a no-op with a token.
+    if (value === undefined || citations === null) {
+      var current = await gnosisFactReadOne(asked.wikiId, asked.factKey);
+      if (current.refusal) return current;
+      if (value === undefined) value = typeof current.item.value === 'string' ? current.item.value : '';
+      if (citations === null) {
+        citations = [];
+        var stored = Array.isArray(current.item.citations) ? current.item.citations : [];
+        for (var c = 0; c < stored.length; c++) {
+          var row = stored[c];
+          if (row && typeof row.documentId === 'string' && row.documentId !== '' && typeof row.nodeId === 'string' && row.nodeId !== '') {
+            citations.push({ documentId: row.documentId, nodeId: row.nodeId });
+          }
+        }
+      }
+    }
+    asked.value = value;
+    asked.citations = citations;
+    asked.authorship = authorship;
+    return { asked: asked };
+  }
+  function gnosisFactLifecyclePath(factKey, action) {
+    return '/graph/facts/' + encodeURIComponent(factKey) + '/' + action;
+  }
+  // THE ANSWER IS THIS MODULE'S WRITE CONVENTION: status 'updated'/'deleted' with value holding the fact (the E1 item, the
+  // retired projection on a delete) and commitToken the row's decimal cursor. A RE-POINT OR A RETIRE IS A CACHE-RELEVANT FACT
+  // WRITE, so the SAME quiet gnosis-changed event is emitted and the corpus drops its cached impact replies (E1b's rule,
+  // widened from one fact op to three).
+  ctx.tool('gnosis_fact_update', async function (args) {
+    var prepared = await gnosisFactUpdateAsk(args);
+    if (prepared.refusal) return prepared.refusal;
+    var asked = prepared.asked;
+    var writeArgs = { caller: 'astrographer', wikiId: asked.wikiId, value: asked.value, citations: asked.citations, authorship: asked.authorship };
+    if (asked.precondition !== null) writeArgs.precondition = asked.precondition;
+    var written = await gnosisFactWrite(gnosisFactLifecyclePath(asked.factKey, 'update'), 'updateFact', writeArgs);
+    if (written.refusal) return written.refusal;
+    gnosisChanged('updateFact', written.item);
+    var answer = { status: 'updated', value: written.item };
+    if (written.token !== null) answer.commitToken = written.token;
+    return answer;
+  });
+  ctx.tool('gnosis_fact_delete', async function (args) {
+    var prepared = gnosisFactLifecycleAsk(args, 'delete');
+    if (prepared.refusal) return prepared.refusal;
+    var asked = prepared.asked;
+    var writeArgs = { caller: 'astrographer', wikiId: asked.wikiId };
+    if (asked.precondition !== null) writeArgs.precondition = asked.precondition;
+    var written = await gnosisFactWrite(gnosisFactLifecyclePath(asked.factKey, 'delete'), 'deleteFact', writeArgs);
+    if (written.refusal) return written.refusal;
+    gnosisChanged('deleteFact', written.item);
+    var answer = { status: 'deleted', value: written.item };
+    if (written.token !== null) answer.commitToken = written.token;
+    return answer;
   });
 
   // ---- THE CORPUS'S CHUNK-IMPACT REQUEST (C3, SPEC-impact-cascade §4) ------------------------------------------------
@@ -1473,7 +1647,7 @@ const entry = `function (ctx) {
     if (options.maxHops !== undefined) normalised.maxHops = options.maxHops;
     return normalised;
   });
-  ctx.log(MODULE, 'gnosis main: 17 engine tools (fifteen query/CRUD + the two graph reads), the corpus mirror fed by module:astrographer-corpus.corpus-changed, the payload a CHUNK GRAPH (one Content per live chunk, tombstones as value:"" citation targets, one DocHead/DocEnd, Links skipped when unresolved), and the corpus chunk-impact request answered from /wikis/:id/edges AND the two engine-filtered fact reads (chunk-impact-reply: one hop, + facts ≤60, reason when the engine cannot answer); queries reported as query-made (no audit write)');
+  ctx.log(MODULE, 'gnosis main: 22 engine tools (fifteen query/CRUD + the two graph reads + the three fact reads/writes + the two fact lifecycle writes), the corpus mirror fed by module:astrographer-corpus.corpus-changed, the payload a CHUNK GRAPH (one Content per live chunk, tombstones as value:"" citation targets, one DocHead/DocEnd, Links skipped when unresolved), and the corpus chunk-impact request answered from /wikis/:id/edges AND the two engine-filtered fact reads (chunk-impact-reply: one hop, + facts <=60, reason when the engine cannot answer); queries reported as query-made (no audit write)');
 }`
 
 // ---- the client half: the four panes the module OWNS, repainted from the module's own events ---------------------------
@@ -1791,7 +1965,13 @@ const client = `function (app) {
 
 const manifest: AppModuleManifest = {
   name: 'astrographer-gnosis',
-  version: '1.6.0',
+  version: '1.7.0',
+  // 1.7.0 — ER2 (`2026-12-17`): ER-02 landed on the engine's `origin/main` (`ed6362b`, PR #11) and the two lifecycle paths are
+  // consumed — `gnosis_fact_update` (`POST /graph/facts/:fact_key/update`, `updateFact`) and `gnosis_fact_delete`
+  // (`POST /graph/facts/:fact_key/delete`, `deleteFact`, whose `delete_fact` row grew the closed `kind` set **20 → 21**), and
+  // `gnosis_fact_create` now FORWARDS the settable HOME node (`nodeId`, ER-02's W1: it must resolve inside `documentId`). All
+  // three answer `commitToken` (the row's decimal cursor, the update/delete precondition). No pane, no `requests` entry and no
+  // new event: the corpus's cache-drop rides the existing quiet `gnosis-changed` with two more ops.
   // 1.6.0 — E1b (`2026-12-17`): the corpus's `chunk-impact-reply` is EXTENDED with `facts:[{factKey, documentId, nodeId,
   // value?, citations, updatedAt, home, citesChunk}]` (≤60), derived from TWO engine-filtered fact reads — the citation leg
   // (`citedDocumentId` + `citedNodeId`) and the home leg (`documentId`) — and the reply's `watermark` becomes the composite
@@ -1807,18 +1987,21 @@ const manifest: AppModuleManifest = {
       { paneId: paneNodeId('gnosis-engine-documents'), zone: 'right', head: paneHeadId('gnosis-engine-documents'), body: paneBodyId('gnosis-engine-documents') },
       { paneId: paneNodeId('gnosis-engine-wikis'), zone: 'right', head: paneHeadId('gnosis-engine-wikis'), body: paneBodyId('gnosis-engine-wikis') },
     ],
-    // THE TWENTY ENGINE TOOLS, under the ids the app also answers ('declaration-duplicate' is a log line, D-44; the
+    // THE TWENTY-TWO ENGINE TOOLS, under the ids the app also answers ('declaration-duplicate' is a log line, D-44; the
     // handlers, the MCP names and the public leaves are per-module, so nothing is shadowed). C2-lite adds the two READ-ONLY
     // graph reads (`gnosis_nodes`/`gnosis_edges`, `SPEC-impact-cascade` §2) so a chunked sync can be verified by reading back
     // what it wrote; **E1a adds the two READ-ONLY fact reads** (`gnosis_fact_list`/`gnosis_fact_get`) over ER-01's served fact
-    // surface (`GET /wikis/:id/facts` + `/facts/:fact_key`); **E1c adds the ONE fact write** (`gnosis_fact_create` →
-    // `POST /graph/facts`, ER-01W W1) — CREATE ONLY: the engine's fact update/delete are lib-only, so neither is spelled here.
+    // surface (`GET /wikis/:id/facts` + `/facts/:fact_key`); **E1c adds the ONE fact create** (`gnosis_fact_create` →
+    // `POST /graph/facts`, ER-01W W1, with ER-02's settable home node); **ER2 adds the two lifecycle writes**
+    // (`gnosis_fact_update`/`gnosis_fact_delete` → ER-02's `POST /graph/facts/:fact_key/{update,delete}`), which are what a
+    // cascade can ACT on — a re-point repairs a stale citation and a retire frees the document a fact homes in.
     tools: [
       'gnosis_status', 'gnosis_query', 'gnosis_stream', 'gnosis_sync',
       'gnosis_wiki_list', 'gnosis_wiki_get', 'gnosis_wiki_create',
       'gnosis_document_list', 'gnosis_document_get', 'gnosis_document_create', 'gnosis_document_update',
       'gnosis_document_delete', 'gnosis_document_publish', 'gnosis_document_unpublish', 'gnosis_document_archive',
       'gnosis_nodes', 'gnosis_edges', 'gnosis_fact_list', 'gnosis_fact_get', 'gnosis_fact_create',
+      'gnosis_fact_update', 'gnosis_fact_delete',
     ],
     // THE 'engine_*' LEAVES: a duplicate leaf refuses the WHOLE module ('app-namespace-claimed'), so the agent's own
     // spelling of this surface is 'rag.engine_*'.
@@ -1872,10 +2055,13 @@ const manifest: AppModuleManifest = {
       // No name is claimed twice and neither collides with the `engine_*` set.
       { tool: 'gnosis_fact_list', name: 'gnosis_facts' },
       { tool: 'gnosis_fact_get', name: 'gnosis_fact' },
-      // **E1c's ONE FACT WRITE LEAF**: `rag.gnosis_fact_create`. The write is CREATE ONLY (the engine serves no fact
-      // update/delete route), so there is no `gnosis_fact_update`/`gnosis_fact_delete` beside it — an absent leaf is the
-      // honest spelling of an absent route. The name is new and collides with nothing.
+      // **E1c's ONE FACT WRITE LEAF**: `rag.gnosis_fact_create`. **ER2's TWO LIFECYCLE LEAVES** ride beside it now that the
+      // engine serves the routes (`ed6362b`): `rag.gnosis_fact_update` (a re-point or a restated value) and
+      // `rag.gnosis_fact_delete` (the retire whose `delete_fact` row is the kind set's 21st member). All three names are new
+      // and collide with nothing.
       { tool: 'gnosis_fact_create', name: 'gnosis_fact_create' },
+      { tool: 'gnosis_fact_update', name: 'gnosis_fact_update' },
+      { tool: 'gnosis_fact_delete', name: 'gnosis_fact_delete' },
     ],
     // THE CLIENT HALF'S OWN-MODULE CALLS (the four panes). A request this list does not name is 'request-undeclared';
     // 'ctx.call' never leaves a module ('call-foreign'), so this is a declaration of the panes' surface, not a dependency.

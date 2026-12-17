@@ -1,9 +1,26 @@
 # ER-02 — a settable fact HOME node, and a fact UPDATE surface (the two gaps ER-01 left)
 
-**Status:** OPEN (2026-12-17) — filed from `provident-electron@0.1.11` + `../Gnosis` at `origin/main` **`13f9fda`**
-**Priority:** **P1 for update** — a cascade that can only say *"go fix it somewhere else"* is not a cascade. **P2 for the home node** — it completes a basis, but nothing is blocked meanwhile.
-**Consumer evidence:** `DEFECTS.md` has nothing here (these are capability gaps, not defects); the measured downstream arms are in `FOUNDATION-UPDATE.md` HUNDRED-AND-FORTIETH (E1b) and HUNDRED-AND-THIRTY-EIGHTH (E1c).
-**Blocks:** `SPEC-impact-cascade.md` §4's `fact-home` reason word (live rows answer `home:false` by name) and any consumer-side re-pointing of a citation after a chunk rename.
+**Status:** **CONSUMED / CLOSED (2026-12-17)** — both asks landed upstream on `origin/main` **`ed6362b`** (PR #11, `feat/er-02-lifecycle`;
+the unit was W1/W2/W3/W4 + the home-document gate) and the consumer half is landed in `app` (`astrographer-gnosis` **1.7.0**,
+FOUNDATION-UPDATE HUNDRED-AND-FORTY-SECOND). **What the engine served, verbatim from `ed6362b`:**
+- the create's optional home node is **`nodeId`** (`CreateFactArgs`, `src/wire/graph.rs`); the gate is `RelateStore::resolve_fact_home`
+  (`src/relate/store.rs:5533-5550`) — `node_exists(document_id, node)` or `ValidationError("fact home node does not resolve in the home
+  document")`, an unknown node and a node of another document alike, **nothing written**; absent, the derived `fact-<fact_key>` stands;
+- **`POST /graph/facts/:fact_key/update`** (`payload.method='updateFact'`,
+  `args={caller, wikiId, authorship, value, citations:[{documentId,nodeId}], precondition?}`) → the E1 FactView, `commitToken` = the
+  `update_fact` row's `seq`; the register's rules + the stored `last_seq` precondition + the row in ONE transaction; a stale token is 409
+  `conflict` and writes nothing; `citations` REPLACE the array, the key is the path and is never rewritten;
+- **`POST /graph/facts/:fact_key/delete`** (`args={caller, wikiId, precondition?}`) → the **retired** FactView, the `delete_fact`
+  `:Change` row (**the closed `kind` set's 20 → 21 growth**); a deleted fact's references read **`BROKEN`** (decision 2);
+- **the home-document gate** (decision 4, option A): `delete_document(D)` refuses `DocumentInUse` when a committed fact **homes** in `D`
+  as well as when it cites a node in it — `P-SM-4` amended to "cites **or homes**", with the fact delete as the mitigation.
+**Consumer evidence:** `verify:gnosis`'s 15 ER2 rows (home node, the gate's refusal, the re-point that MOVES an impact `c1 → c2`, a stale
+precondition that writes nothing, the delete that retires and frees, and **`fact-home` LIVE**), `verify-corpus-unit` E1b-13 (the cache
+drop on all three fact ops), `verify`'s 9 engine-free decision rows. **Nothing in this document is owed.** The one residual note is an
+engine-contract observation, not a gap: the 409 text is SHARED between the create's duplicate key and the lifecycle's stale precondition,
+so a consumer names them apart by ROUTE (see `SPEC-impact-cascade.md` §4's ER2 note).
+**Filed:** 2026-12-17 — originally from `provident-electron@0.1.11` + `../Gnosis` at `origin/main` **`13f9fda`**
+**Priority:** was P1 for update, P2 for the home node; both discharged.
 
 ---
 

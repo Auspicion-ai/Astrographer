@@ -1060,19 +1060,23 @@ const entry = `function (ctx) {
       }
     });
   } catch (error) { ctx.log('chunks', 'reply subscription refused: ' + String(error)); }
-  // **A FACT CREATE INVALIDATES THE CACHED REPLIES (E1b).** The cache is keyed \`(revision, watermark)\`, and neither member
-  // moves when a FACT is created — the corpus's revision is its own, and the watermark is the last reply's. This module is
-  // the deployment's only fact writer, and \`astrographer-gnosis\` announces the write on its existing quiet \`gnosis-changed\`
-  // event (\`{op:'createFact', value}\`), so the corpus drops every cached entry and the next call ASKS: the new fact becomes
-  // visible at once instead of waiting for an unrelated corpus edit. (A fact written by a process outside this app is
-  // invisible here — the cache is as fresh as the last thing the app observed.)
+  // **A FACT WRITE INVALIDATES THE CACHED REPLIES (E1b, grown by ER2).** The cache is keyed \`(revision, watermark)\`, and
+  // neither member moves when a FACT is written — the corpus's revision is its own, and the watermark is the last reply's.
+  // This module is the deployment's only fact writer, and \`astrographer-gnosis\` announces each write on its existing quiet
+  // \`gnosis-changed\` event (\`{op, value}\`), so the corpus drops every cached entry and the next call ASKS: the write becomes
+  // visible at once instead of waiting for an unrelated corpus edit. **ER2 widens the op set from ONE to THREE** (the same
+  // event, no new member): \`createFact\` mints a fact, \`updateFact\` can RE-POINT a citation (exactly what a cached reply
+  // names) or restate a value, and \`deleteFact\` retires one — all three make a cached reply wrong, and a document edit
+  // (\`updateDocument\`) still leaves it alone. (A fact written by a process outside this app is invisible here — the cache
+  // is as fresh as the last thing the app observed.)
+  var FACT_WRITE_OPS = { createFact: true, updateFact: true, deleteFact: true };
   try {
     ctx.events.on('module:astrographer-gnosis.gnosis-changed', function (event) {
       var data = event && event.data ? event.data : null;
-      if (data === null || typeof data !== 'object' || data.op !== 'createFact') return;
+      if (data === null || typeof data !== 'object' || FACT_WRITE_OPS[data.op] !== true) return;
       chunkCache = {};
       chunkCacheOrder = [];
-      ctx.log('chunks', 'a fact was created — the cached chunk-impact replies are dropped (the next call asks again)');
+      ctx.log('chunks', 'a fact write (' + data.op + ') — the cached chunk-impact replies are dropped (the next call asks again)');
     });
   } catch (error) { ctx.log('chunks', 'gnosis-changed subscription refused: ' + String(error)); }
   // ---- THE MERGE: ONE ITEM PER DOCUMENT, \`bases\`/\`directions\` UNIONED, the RULED precedence ---------------------------
@@ -2989,7 +2993,11 @@ const manifest: AppModuleManifest = {
   // with `counts` and `truncated`; the `cascade` member (bundleView) gains `counts.items`, `truncated` and the recorded
   // `engineState`/`engineReason`, and its `items` window becomes the whole bundle (≤50) instead of the pane's first 12.
   // No new tool, no new pane, no new event and no new field on any tool ANSWER.
-  version: '1.7.0',
+  // 1.8.0 — ER2 (`2026-12-17`): the cache-drop op set widens from ONE fact op to THREE. ER-02's fact UPDATE can RE-POINT a citation
+  // (exactly what a cached impact reply names) and its DELETE retires a fact outright, so `gnosis-changed` with `updateFact` or
+  // `deleteFact` drops the cached replies exactly as `createFact` does; `updateDocument` stays the negative control. No new tool,
+  // no new pane, no new event and no new member — the same quiet event, one more op discriminator.
+  version: '1.8.0',
   // THE DEPENDENCY EDGE THE MENU CONTRIBUTION NEEDS (C-6/CH-185): a module may inject items into the 'menus' pane's slots
   // only when it requires 'menus', and the item's role must be one of its OWN declared tools.
   requires: { modules: [{ name: 'menus', versionRange: '>=1' }] },

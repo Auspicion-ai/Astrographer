@@ -1,5 +1,91 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-FORTY-SECOND UPDATE — ER2: the FACT LIFECYCLE, consumed — the cascade can now ACT, and `fact-home` is LIVE (2026-12-17)
+
+**The unit.** `engine-requests/ER-02-fact-home-and-update.md`, **CONSUMED**. ER-02 landed on the engine's `origin/main` **`ed6362b`**
+(PR #11, `feat/er-02-lifecycle`) and closed the two gaps ER-01 left: a fact's **home node** is settable and a fact can be **updated** and
+**deleted** over the wire. `astrographer-gnosis` **1.6.0 → 1.7.0** (131,105 → **145,587 B**), `astrographer-corpus` **1.7.0 → 1.8.0**
+(191,934 → **193,776 B** — the cache rule's op set, below). **Two tools, no pane, no event, no `requests` entry**: `requests` and the
+four panes are untouched (they read documents and wikis, never facts).
+
+**1 — THE SYNC EVIDENCE.** `node scripts/sync-engine.mjs` → the local copy is checked out at upstream main **`ed6362b`** ("Merge pull
+request #11 from Auspicion-ai/feat/er-02-lifecycle") and **rebuilt** (`PASS the copy built its server binary`); the ER-01 route checks
+were re-run against it before anything new was measured (`E1a`/`E1c`/`E1b` live rows all green), so nothing regressed.
+
+**2 — THE ENGINE'S OWN WORDS (W1, verbatim from `ed6362b`).** The create's home-node argument is **`nodeId`** (`CreateFactArgs`,
+`src/wire/graph.rs`: `#[serde(rename = "nodeId", default)] node_id: Option<NodeId>`), and the gate's rule is
+`RelateStore::resolve_fact_home` (`src/relate/store.rs:5533-5550`): with `Some(node)` it requires
+`node_exists(document_id, node)` and otherwise answers `StoreError::ValidationError("fact home node does not resolve in the home
+document")` — **an unknown node AND a node of another document are the same refusal, and nothing is written**; with `None` it returns
+`format!("fact-{fact_key}")` untouched, so the derived default is byte-identical to before. The wiki check precedes the node resolution
+(a ghost wiki stays the uniform `wiki_not_found`). The route's `args` gain the optional `nodeId`, and the change row's `nodeIds` names
+the **actual** home node. The update route is `POST /graph/facts/:fact_key/update` (`payload.method="updateFact"`,
+`args={caller, wikiId, authorship, value, citations:[{documentId,nodeId}], precondition?}`) — `wikiId` is REQUIRED because the store's
+natural key is `(wiki_id, fact_key)` and the key is the PATH, never a body field; the answer is the E1 FactView with the row's `seq` as
+`commitToken`. The delete is `POST /graph/facts/:fact_key/delete` (`args={caller, wikiId, precondition?}`), answering the **retired**
+FactView and writing the `delete_fact` `:Change` row — **the closed `kind` set's growth, 20 → 21**, its first.
+
+**3 — THE BRIDGE, AND WHY EXACT.** `scripts/gnosis-bridge.mjs` forwards two NEW paths and refuses everything else as before:
+`/^\/graph\/facts\/[^/]+\/(?:update|delete)$/`. It is a SHAPE match, not a prefix: a bare `/graph/facts` prefix would over-admit
+`/graph/facts/merge` (a different contract row — it merges EXISTING keys — that nothing in this deployment consumes) and any deeper path,
+and would also let the HOST rather than the engine decide which fact action is legal. Measured live, both ways: the two paths reach the
+engine (their misses come back as the engine's own `{"payload":{"method":"updateFact","error":{"code":"fact_not_found",…}}}`), while
+`POST /graph/facts/merge` and `POST /graph/facts/er2-bridge-probe/update/extra` answer the HOST's
+`{"code":"bridge_path_refused"}`. **A host refusal never masquerades as an engine answer**: a TOP-LEVEL `{code}` body is named
+`engine-unavailable` carrying the host's own text (never `engine-too-old`, which would claim the route is missing, and never
+`fact-unknown`, which would invent an engine answer) — asserted live against a stub that serves 405 → bare 404 → `bridge_path_refused`
+on the same port the module declares.
+
+**4 — THE THREE TOOLS (answers verbatim, from `verify:gnosis`).**
+```
+gnosis_fact_create {wikiId?, documentId, nodeId?, factKey, value, citations, authorship?}
+  → {status:'created', value:{factKey,documentId,nodeId,value,citations,updatedAt,authorship?}, commitToken:'301'}
+    nodeId is the HOME node and is FORWARDED now: doc-20/er2-fact-home-probe answered nodeId "er2-lifecycle-doc/c1" (the CHUNK)
+gnosis_fact_update {wikiId?, factKey, value?, citations?, precondition?, authorship?}
+  → {status:'updated', value:{…the updated FactView…}, commitToken:'303'}
+    {value} alone restates the value and keeps the stored citations (the engine REPLACES both members, so the omitted one is filled
+    from ONE gnosis_fact_get); {citations} alone re-points them and keeps the value
+gnosis_fact_delete {wikiId?, factKey, precondition?}
+  → {status:'deleted', value:{…the RETIRED FactView…}, commitToken:'305'}
+```
+Refusals by name, each carrying the engine's message: **`fact-unknown`** (404 `fact_not_found` — on a second delete too),
+**`fact-stale`** (409 `conflict`, the precondition mismatch — writes nothing), **`filter-invalid`** (an unresolved citation, an empty
+set, or a home node that does not resolve inside its document — "fact home node does not resolve in the home document"),
+**`value-invalid`** (a blank value, a non-decimal precondition, an off-table authorship), **`wiki-unknown`** (404 `wiki_not_found`),
+**`engine-unavailable`** and **`engine-too-old`** (a 404/405 with no engine error object = the ROUTE is absent; a lifecycle path says it
+predates ER-02, the create says ER-01W). **The 409 text is SHARED**: the create's duplicate key and the lifecycle's stale precondition
+are the same `ConflictError` string ("optimistic-concurrency conflict: stale base revision" — measured equal in the live battery), so the
+two are told apart by ROUTE (the engine's `payload.method` names it; a create has no precondition, update/delete have no duplicate key),
+never by the message.
+
+**5 — THE LIFECYCLE, END TO END (`verify:gnosis`, 15 new rows).** A two-chunk document (`c1`, `c2`), then, in order: the create with a
+settable home (`nodeId:'…/c1'` → the answer names the chunk); the **home-document gate** live (`nodeId` = a chunk of ANOTHER document →
+`filter-invalid` "fact home node does not resolve in the home document", and the re-read says `fact-unknown` — nothing was written); the
+**MOVE** — a fact grounded in `c1` has its citation array REPLACED with `c2` under the create's `commitToken`, and from then on the `c1`
+ask no longer answers it (`{"c1":["er2-fact-home-probe"],"c2":["er2-fact-mover"]}`) while the `c2` ask does; a **value-only** update
+(one read fills the omitted citations) with `updatedAt` non-decreasing; a **STALE** precondition (the spent create token) refused
+`fact-stale` with the re-read proving the previous value still stands; the **DELETE** answering the retired view, the fact then reading
+`fact-unknown`, and the impact no longer naming it; and **`fact-home` LIVE** — a fact homed at `c1` implicates its document with
+`reason:'fact-home'`, `home:true` on the row, `counts.factHome:1`, while a fact merely citing `c1` rides the same item with
+`citesChunk:true`. **The home-document gate on documents:** with only a HOMED fact left (its citations in another document) the engine
+document's delete is REFUSED, and after the fact delete it answers — `P-SM-4`'s "cites **or homes**" (decision 4's option A) with the
+new delete as its mitigation. The C5/E1b cleanups now retire their facts first for the same reason.
+
+**6 — THE CACHE RULE, WIDENED NOT CHANGED.** The corpus's per-document reply cache is still keyed `(corpusRevision,
+watermark)`, and a fact write moves neither member the corpus observes — so the invalidation is the WRITE EVENT. The module's existing
+quiet `gnosis-changed {op,value}` now carries **three fact ops** (`createFact`, `updateFact`, `deleteFact`; `updateDocument` is the
+negative control), and the corpus drops every cached reply on any of them: a re-point moves exactly the citation a cached reply names and
+a retire removes the fact outright. No new event, no new member (`verify-corpus-unit` **E1b-13**).
+
+**7 — VERIFICATION (layer named, RCA-12).** Envelope/pure: `verify-corpus-unit` E1b-13. Engine/transport: `verify:gnosis` (real engine
+`ed6362b`, real bridge) — the 15 rows above. No UI/rendered-layer claim: **no pane, no event, no rendered element changed** in this unit,
+so the assembled-app batteries only had to stay green (they did). Rows: **862** main (854 + 8 net — 9 added, the "no fact update/delete
+tool exists" absence row REPLACED because the absence is now the wrong claim), corpus-unit **100** (+1), gnosis **133** (+15),
+cascade-persist 10, event 15, panes 4, display 7, rich 195, template 14, paths 19, preflight GREEN, typecheck clean, **`rm -rf profile &&
+npm run check` exit 0 (996 PASS rows)**. One measured flake, recorded: `verify:template`'s settings-row `provident.data.write` answered
+`realm-timeout` on two consecutive runs and then passed on a third (and on the pre-change tree), with the SAME row's read-back proving the
+write had landed — a cold-start realm timeout, not a regression; the row and its successor both pass.
+
 ## HUNDRED-AND-FORTY-FIRST UPDATE — C5: the CASCADE MARKERS, and `graph_read.cascades` — the impact slice CLOSES (2026-12-17)
 
 **The unit.** `SPEC-impact-cascade` §5, the last piece of the impact feature and deliberately cheap. The graph view marks the

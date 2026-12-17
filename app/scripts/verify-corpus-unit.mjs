@@ -1176,6 +1176,20 @@ async function scenarioFactsBasis() {
       && invalidated?.cache === 'miss' && merged.requests().length === 3,
     short({ settled: settledAgain?.cache, unrelated: unrelated?.cache, invalidated: invalidated?.cache, requests: merged.requests().length }))
 
+  // **ER2 (`2026-12-17`): THE LIFECYCLE WRITES ARE FACT WRITES TOO.** The engine serves `updateFact`/`deleteFact` now (ER-02,
+  // `ed6362b`), so the peer's quiet `gnosis-changed` carries two more fact ops. A RE-POINT moves a citation (exactly what the
+  // cached reply names) and a RETIRE removes the fact outright, so both must drop the cache the create's op drops —
+  // `updateDocument` above is the negative control. No new event, no new member: the same op discriminator, widened.
+  const beforeUpdateFact = await merged.call('rag_impact', { documentId: 'home' })
+  merged.deliverEvent('module:astrographer-gnosis.gnosis-changed', { op: 'updateFact', value: { factKey: 'fact-cited' } })
+  const afterUpdateFact = await merged.call('rag_impact', { documentId: 'home' })
+  merged.deliverEvent('module:astrographer-gnosis.gnosis-changed', { op: 'deleteFact', value: { factKey: 'fact-cited' } })
+  const afterDeleteFact = await merged.call('rag_impact', { documentId: 'home' })
+  check('E1b-13 a fact UPDATE and a fact DELETE drop the cached replies too (a re-point moves a citation, a retire removes the fact, and the cache is as fresh as the last fact write the corpus observed)',
+    beforeUpdateFact?.cache === 'hit' && afterUpdateFact?.cache === 'miss' && afterDeleteFact?.cache === 'miss'
+      && merged.requests().length === 5,
+    short({ before: beforeUpdateFact?.cache, afterUpdate: afterUpdateFact?.cache, afterDelete: afterDeleteFact?.cache, requests: merged.requests().length }))
+
   // AN OLD PEER (no `facts` member) IS NOT AN ERROR: the chunk half merges, the fact half is empty, and the state is ok.
   const oldPeer = createHarness({
     durableText: DURABLE_TEXT,
@@ -1202,8 +1216,9 @@ async function scenarioFactsBasis() {
 
   // THE CASCADE takes the same basis: a fact item is an ORDINARY per-document item, the ROOT is still excluded, the
   // bundle records the engine state, and `externalPending` does NOT move (its meaning is unchanged: the fact's home
-  // document IS a corpus document, so a commit lands; the fact's own value update has no route at all, which no bundle
-  // count could discharge — the item's `facts` evidence is what tells the operator).
+  // document IS a corpus document, so a commit lands; what a bundle's write cannot discharge is the fact's OWN repair, which
+  // ER2's `gnosis_fact_update`/`gnosis_fact_delete` now do directly — the item's `facts` evidence is what tells the operator
+  // WHICH fact to act on, and `externalPending` still counts only the items whose document write cannot land).
   const cascade = createHarness({ durableText: DURABLE_TEXT, chunkPeer: factPeer([FACT_CITED, FACT_HOMED], 'e-9:facts-4') })
   await cascade.settle(SETTLED)
   const factBundle = bundleOf(await cascade.call('cascade_create', { documentId: 'home', basis: ['facts'] }))

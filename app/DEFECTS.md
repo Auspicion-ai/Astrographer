@@ -527,6 +527,23 @@ latency proper). Other runs on this (loaded) host: 3,033 / 3,022 ms for the reti
 5,846 ms from before `mark()` — the last figure is why the upper edge must stay a hang guard rather than a tight budget (the observation step
 alone cost ~2.7 s at load 4–8). **Rows:** the one timeout row (`verify` 832 unchanged) — no new row count, a stronger measurement.
 
+## D-85 — LOW (FOUNDATION, the realm data port): a loaded boot's `provident.data.write` answers the value-shaped `realm-timeout`, so a transient timeout is indistinguishable from an authority refusal
+
+**STATUS `2026-12-17` — OBSERVED during ER2's fresh-profile gate, NOT patched (foundation-owned).** One `rm -rf profile && npm run check`
+run answered **`{"status":"refused","reason":"realm-timeout","message":"the renderer did not answer the realm request inside the bounded
+wait, so the ask was abandoned as a value"}`** on `provident.data.write {path:['cascades'], value:…, tier:'file'}` (the row `Slice 0: an
+agent write to the cascades family answers read-only`, which expects `reason:'read-only'`), and the same shape appeared twice on
+`provident.data.write {path:['workspace'], …}` in `verify:template` (`the settings record accepts the three members` — while the NEXT row's
+read-back carried all three members, so the write DID land). Both re-ran green immediately at ordinary load, and the same rows pass on the
+pre-change tree. **Cause (cited):** the realm port's bounded wait is a hard **3000 ms**
+(`provident-electron/dist/main/main.mjs:50462` `REALM_DATA_TIMEOUT_MS = 3e3`, used by `createRealmDataPort`/`createRealmViewPort`), and on
+timeout it RESOLVES `refusal('realm-timeout')` (`:50481-50484`) — a refusal shaped exactly like a policy refusal. **Consequence:** a caller
+(and a battery) cannot tell "the renderer was busy" from "this surface is read-only", so a loaded boot reads as a behaviour failure; this is
+D-84's readiness class with a different mechanism, and it is the second half of the same cost. **Ask:** make the transient class
+distinguishable — a distinct `status:'unavailable'` (or `reason:'realm-busy'` with `retryable:true`), and/or a bounded retry with a settle
+in the door rather than a single 3 s shot. **Consumer-side:** nothing to fix here (this repo's rows are correct); a battery that sees
+`realm-timeout` should treat it as load, and ER2's pass recorded it as a measured flake rather than a regression.
+
 ## D-84 — LOW (HOST-SIDE, live battery): the U6c/S1 settings-and-mode block reads the `workspace` record and the stage's state WITHOUT a settle, so a heavily loaded fresh boot fails 11 rows on readiness, not behavior
 
 **STATUS `2026-12-16` — OBSERVED (R1's fresh-profile gate), NOT patched.** Three consecutive `rm -rf profile && npm run check` runs:

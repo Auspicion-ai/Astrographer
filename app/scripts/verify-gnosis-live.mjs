@@ -854,9 +854,10 @@ try {
     //       chunk's filter, and vice versa. A presence-only row would pass while both filters answered both facts;
     //   (e) `gnosis_fact_get {factKey}` reads the fact back with its citations;
     //   (f) a duplicate `fact_key` refuses `fact-conflict` (the register's `ConflictError`).
-    // **CREATE ONLY.** The engine serves no fact UPDATE and no fact DELETE route (both lib-only), so there is no tool and no
-    // way to clean these up — the facts and their document are LEFT in place, and the bridge hands every battery a FRESH store
-    // (`scripts/gnosis-bridge.mjs` mints one per run), so nothing here leaks into another run.
+    // **THE CLEANUP LIMIT IS GONE (ER2, `ed6362b`).** The engine serves the fact UPDATE and DELETE now, so the facts this
+    // block mints COULD be retired; they are left standing anyway because the E1b and C5 blocks below read them, and the
+    // bridge still hands every battery a FRESH store (`scripts/gnosis-bridge.mjs` mints one per run). ER2's own block
+    // proves the delete, live, on facts of its own.
     const e1cMade = await corpusCall('create_document', { title: 'E1c Fact Doc', folder: 'Guides' })
     const e1cCorpusId = e1cMade?.document?.id ?? ''
     await corpusCall('edit_set_content', { documentId: e1cCorpusId, body: '# Eta\neta body\n\n## Eta Child\nchild body' })
@@ -878,12 +879,12 @@ try {
     const e1cKeyOne = 'e1c-fact-one'
     const e1cKeyTwo = 'e1c-fact-two'
     const e1cMadeOne = await engineCall('gnosis_fact_create', {
-      wikiId: factHome, documentId: e1cEngineId, nodeId: 'fact-' + e1cKeyOne, factKey: e1cKeyOne,
+      wikiId: factHome, documentId: e1cEngineId, factKey: e1cKeyOne,
       value: 'the first chunk carries this fact',
       citations: [{ documentId: e1cEngineId, nodeId: e1cChunkA }],
     })
     const e1cMadeTwo = await engineCall('gnosis_fact_create', {
-      wikiId: factHome, documentId: e1cEngineId, nodeId: 'fact-' + e1cKeyTwo, factKey: e1cKeyTwo,
+      wikiId: factHome, documentId: e1cEngineId, factKey: e1cKeyTwo,
       value: 'the second chunk carries this fact',
       citations: [{ documentId: e1cEngineId, nodeId: e1cChunkB }],
     })
@@ -999,13 +1000,12 @@ try {
     // `c1` must return the `c1` fact with `reason:'fact-citation'` and must NOT carry the `c2` fact. A presence-only row
     // would pass while both facts came back.
     //
-    // **THE MEASURED LIMIT — `fact-home` HAS NO LIVE ARM (adjudicated, not worked around).** The engine DERIVES a fact's
-    // home node as `fact-<factKey>` (`../Gnosis/src/relate/store.rs:5279`; the create route has no `node_id` field), and the
-    // home FILTER is on the home DOCUMENT — so no fact can be homed AT a chunk, and the word `fact-home` can only fire on a
-    // reply whose row says `home:true`. The row below measures that honestly (the home leg is ASKED, and it does not
-    // over-report: every fact homed in the queried document carries `home:false`); the reason word itself is pinned
-    // deterministically in `verify:corpus-unit` (E1b-2/E1b-3) against a scripted reply. The engine gap is filed in
-    // `engine-requests/ER-01-fact-read-surface.md`.
+    //    **THE HOME LEG, MEASURED HONESTLY** (E1b's record; ER2 supersedes its limit below): the engine DERIVES a fact's
+    //    home node as `fact-<factKey>` when the create names none, and the home FILTER is on the home DOCUMENT — so with no
+    //    home-node argument (the `13f9fda` engine) no fact could be homed AT a chunk, and `home:true` could only fire on a
+    //    future engine or a consumer-minted fact. The row below measures that engine honestly (the home leg is ASKED, and
+    //    every fact homed in the queried document carries `home:false`); **ER-02's W1 made the home node settable and ER2's
+    //    block further down makes `fact-home` LIVE** (a fact homed in `c2` implicates its document when `c2` changes).
     const e1bMade = await corpusCall('create_document', { title: 'E1b Fact Impact', folder: 'Guides' })
     const e1bCorpusId = e1bMade?.document?.id ?? ''
     await corpusCall('edit_set_content', { documentId: e1bCorpusId, body: '# Theta\ntheta body\n\n## Theta Child\nchild body' })
@@ -1094,10 +1094,208 @@ try {
         && e1bFactKeys(e1bAfterItem).includes('e1b-fact-c1-extra') && e1bFactKeys(e1bAfterItem).includes(e1bKeyA)
         && !e1bFactKeys(e1bAfterItem).includes(e1bKeyB),
       JSON.stringify({ repeat: e1bRepeat?.cache, repeatRequests: e1bRepeatRequests.length, created: e1bThird?.status ?? e1bThird, after: e1bAfterCreate?.cache, facts: e1bFactKeys(e1bAfterItem) }).slice(0, 400))
-    // CLEANUP: no fact delete route exists, so the facts stand (the bridge mints a fresh store per run); the engine
-    // document goes, and then the corpus record.
+    // CLEANUP, AND NOW A REAL SEQUENCE: a committed fact's HOME keeps its document `DocumentInUse` (ER-02's decision 4, the
+    // home-document gate), so the facts are RETIRED FIRST and the document delete follows. `gnosis_fact_delete` is the
+    // mitigation the register's P-SM-4 text names, and ER2's block below proves the same sequence as a row.
+    for (const goneKey of ['e1b-fact-c1-extra', e1bKeyB, e1bKeyA]) {
+      if (e1bEngineId !== '') await engineCall('gnosis_fact_delete', { wikiId: factHome, factKey: goneKey })
+    }
     if (e1bEngineId !== '') await engineCall('gnosis_document_delete', { documentId: e1bEngineId })
     if (e1bCorpusId !== '') await corpusCall('delete_document', { documentId: e1bCorpusId })
+
+    // ---- ER2 (`engine-requests/ER-02-fact-home-and-update.md`, CONSUMED — engine `origin/main` `ed6362b`, PR #11) --------
+    // THE LIFECYCLE, END TO END, AGAINST A READY ENGINE. ER-01 made facts READABLE (E1a) and ER-01W made them WRITABLE
+    // (E1c), but a consumer could MINT a fact and never repair or retire one — and a fact's home was the derived
+    // `fact-<key>`, so the word `fact-home` had no live arm. ER-02 serves the two missing routes and makes the home node
+    // settable (`createFact`'s optional `nodeId`, which must resolve INSIDE the home document), so this block measures, in
+    // order:
+    //   (a) the fact CREATE with the HOME NODE set (`nodeId`) — the answer names the chunk, not a derived id;
+    //   (b) the home-document GATE — a `nodeId` of ANOTHER document is the citation-miss `validation_error` and nothing is
+    //       written (the register's "fact home node does not resolve in the home document");
+    //   (c) the create's `commitToken` is the update's precondition, and **the RE-POINT MOVES THE IMPACT** — the fact is
+    //       grounded in `c1`, the citation array is REPLACED with `c2`, and from then on `c1` no longer answers it while
+    //       `c2` does. That discrimination was unreachable until the update route existed;
+    //   (d) an omitted `citations` member KEEPS the stored array (the module fills it from one read: the engine's update
+    //       replaces both members, so "leave it alone" has to be said by reading), and `gnosis_fact_get` reads the new value
+    //       back with the citations preserved;
+    //   (e) a STALE precondition (the create's token, spent by the update) is refused `fact-stale` and **writes nothing** —
+    //       re-read to prove it;
+    //   (f) the DELETE answers the **retired** FactView, the fact reads `fact-unknown` afterwards, the impact no longer
+    //       implicates it, and a document whose only remaining blocker is a fact HOMED in it becomes deletable — decision 4's
+    //       option A, live (`P-SM-4` amended to "cites **or homes**", with this delete as the mitigation);
+    //   (g) **`fact-home` IS LIVE**: a fact homed at `c2` implicates its document when `c2` changes, with `home:true` on the
+    //       row and `facts.factHome` in the counts — the reason word E1b could only pin against a scripted reply.
+    // **THE KIND SET GREW 20 → 21**: the delete writes a `delete_fact` `:Change` row (the closed set's first growth), which
+    // is why the delete carries its own `commitToken`. And a deleted fact's REFERENCES read `BROKEN` (decision 2): the
+    // engine marks them, it does not cascade and does not refuse the delete.
+    const er2Made = await corpusCall('create_document', { title: 'ER2 Lifecycle Doc', folder: 'Guides' })
+    const er2CorpusId = er2Made?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: er2CorpusId, body: '# Iota\niota body\n\n## Iota Child\nchild body' })
+    await sleep(1_000)
+    let er2EngineId = ''
+    for (let attempt = 0; attempt < 12 && er2EngineId === ''; attempt += 1) {
+      await syncNow()
+      er2EngineId = await engineDocByTitle('ER2 Lifecycle Doc')
+      if (er2EngineId === '') await sleep(400)
+    }
+    const er2ChunkA = er2CorpusId + '/c1'
+    const er2ChunkB = er2CorpusId + '/c2'
+    const er2Ledger = ((await corpusCall('rag_get_document', { documentId: er2CorpusId }))?.document?.chunks ?? [])
+      .filter((chunk) => typeof chunk.hash === 'string' && chunk.hash !== '').map((chunk) => chunk.chunkId)
+    const er2Nodes = (await docNodesOf(er2EngineId)).filter((node) => /\/c[1-9][0-9]*$/.test(String(node.nodeId)))
+    check('ER2 live: the two-chunk fixture is mirrored (so the home node and both citations are REAL engine chunks)',
+      er2CorpusId !== '' && er2EngineId !== '' && er2Ledger.join(',') === er2ChunkA + ',' + er2ChunkB
+        && er2Nodes.length === 2 && er2Nodes.some((node) => node.nodeId === er2ChunkA) && er2Nodes.some((node) => node.nodeId === er2ChunkB),
+      JSON.stringify({ corpusId: er2CorpusId, engineId: er2EngineId, ledger: er2Ledger, nodes: er2Nodes.map((node) => node.nodeId) }).slice(0, 320))
+    // (a) THE CREATE WITH A SETTABLE HOME — `nodeId` is the engine's own argument name and it is FORWARDED now.
+    const er2KeyMover = 'er2-fact-mover'
+    const er2KeyHomed = 'er2-fact-homed'
+    const er2MadeMover = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: er2EngineId, factKey: er2KeyMover, value: 'grounded in the FIRST chunk',
+      citations: [{ documentId: er2EngineId, nodeId: er2ChunkA }],
+    })
+    check('ER2 live (a): the fact create answers the E1 FactView and its decimal commitToken (the `:Change` row\'s own cursor, which the lifecycle uses as a precondition)',
+      er2MadeMover?.status === 'created' && er2MadeMover.value?.factKey === er2KeyMover
+        && er2MadeMover.value?.nodeId === 'fact-' + er2KeyMover
+        && er2MadeMover.value?.citations?.[0]?.nodeId === er2ChunkA
+        && /^[0-9]+$/.test(String(er2MadeMover.commitToken)),
+      JSON.stringify(er2MadeMover).slice(0, 360))
+    const er2MadeHomed = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: er2EngineId, nodeId: er2ChunkA, factKey: 'er2-fact-home-probe',
+      value: 'this fact LIVES in the first chunk', citations: [{ documentId: er2EngineId, nodeId: er2ChunkA }],
+    })
+    check('ER2 live (a, the HOME NODE): `nodeId` is forwarded — the answer\'s nodeId is the CHUNK, not the derived fact-<key>',
+      er2MadeHomed?.status === 'created' && er2MadeHomed.value?.nodeId === er2ChunkA
+        && er2MadeHomed.value?.factKey === 'er2-fact-home-probe' && /^[0-9]+$/.test(String(er2MadeHomed.commitToken)),
+      JSON.stringify(er2MadeHomed).slice(0, 340))
+    // (b) THE HOME-DOCUMENT GATE: a node that does not resolve INSIDE `documentId` is the register's `validation_error`.
+    const er2ForeignHome = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: er2EngineId, nodeId: homeHead, factKey: 'er2-fact-foreign-home',
+      value: 'homed at a node of another document', citations: [{ documentId: er2EngineId, nodeId: er2ChunkA }],
+    })
+    const er2ForeignRead = await engineCall('gnosis_fact_get', { wikiId: factHome, factKey: 'er2-fact-foreign-home' })
+    check('ER2 live (b): a nodeId outside the home document refuses filter-invalid carrying the register\'s own "fact home node does not resolve in the home document", and NOTHING is written',
+      er2ForeignHome?.status === 'refused' && er2ForeignHome.reason === 'filter-invalid'
+        && /fact home node does not resolve in the home document/.test(String(er2ForeignHome.message))
+        && er2ForeignRead?.status === 'refused' && er2ForeignRead.reason === 'fact-unknown',
+      JSON.stringify({ refusal: er2ForeignHome, readBack: er2ForeignRead?.reason ?? er2ForeignRead?.status ?? null }).slice(0, 400))
+    // (g-1) `fact-home` LIVE, part one: a fact homed at `c1`, asked at `c1` — `home:true` and the home reason word.
+    const er2HomeImpactA = await corpusCall('rag_impact', { documentId: er2CorpusId, nodeId: er2ChunkA, basis: ['facts'] })
+    const er2HomeItemA = (Array.isArray(er2HomeImpactA?.items) ? er2HomeImpactA.items : []).find((item) => item?.documentId === er2CorpusId)
+    const er2HomeKeysA = (Array.isArray(er2HomeItemA?.facts) ? er2HomeItemA.facts : []).map((row) => row?.factKey).sort()
+    const er2HomeRowA = (Array.isArray(er2HomeItemA?.facts) ? er2HomeItemA.facts : []).find((row) => row?.factKey === 'er2-fact-home-probe')
+    const er2MoverRowA = (Array.isArray(er2HomeItemA?.facts) ? er2HomeItemA.facts : []).find((row) => row?.factKey === er2KeyMover)
+    check('ER2 live (g): a fact HOMED at c1 implicates its document with reason fact-home (the precedence word), home:true on its row and facts.factHome in the counts — while a fact merely CITING c1 rides the same item, its row marked citesChunk',
+      er2HomeImpactA?.status === 'answered' && er2HomeImpactA?.engineState === 'ok'
+        && er2HomeItemA?.reason === 'fact-home' && er2HomeItemA?.basis === 'fact'
+        && er2HomeRowA?.home === true && er2HomeRowA?.nodeId === er2ChunkA && er2HomeRowA?.citesChunk === true
+        && er2MoverRowA?.home === false && er2MoverRowA?.citesChunk === true
+        && er2HomeImpactA?.counts?.factHome === 1 && er2HomeImpactA?.counts?.factCitation === 0,
+      JSON.stringify({ status: er2HomeImpactA?.status, engineState: er2HomeImpactA?.engineState, reason: er2HomeItemA?.reason, counts: er2HomeImpactA?.counts, facts: er2HomeKeysA, row: er2HomeRowA ?? null }).slice(0, 440))
+    // (c) THE MOVE. The mover's citations are REPLACED verbatim (not appended), under the create's own commitToken.
+    const er2Repoint = await engineCall('gnosis_fact_update', {
+      wikiId: factHome, factKey: er2KeyMover, value: 'grounded in the FIRST chunk',
+      citations: [{ documentId: er2EngineId, nodeId: er2ChunkB }], precondition: er2MadeMover.commitToken,
+    })
+    check('ER2 live (c1): gnosis_fact_update REPLACES the citation array under the create\'s commitToken — it answers status:updated + the updated FactView + the update row\'s own commitToken',
+      er2Repoint?.status === 'updated' && er2Repoint.value?.factKey === er2KeyMover
+        && er2Repoint.value?.citations?.length === 1 && er2Repoint.value.citations[0].nodeId === er2ChunkB
+        && er2Repoint.value?.nodeId === 'fact-' + er2KeyMover && er2Repoint.value?.value === 'grounded in the FIRST chunk'
+        && /^[0-9]+$/.test(String(er2Repoint.commitToken))
+        && String(er2Repoint.value?.updatedAt) >= String(er2MadeMover.value?.updatedAt),
+      JSON.stringify(er2Repoint).slice(0, 420))
+    const er2MoveA = await corpusCall('rag_impact', { documentId: er2CorpusId, nodeId: er2ChunkA, basis: ['facts'] })
+    const er2MoveB = await corpusCall('rag_impact', { documentId: er2CorpusId, nodeId: er2ChunkB, basis: ['facts'] })
+    const er2MoveKeysA = ((Array.isArray(er2MoveA?.items) ? er2MoveA.items : []).find((item) => item?.documentId === er2CorpusId)?.facts ?? []).map((row) => row?.factKey)
+    const er2MoveKeysB = ((Array.isArray(er2MoveB?.items) ? er2MoveB.items : []).find((item) => item?.documentId === er2CorpusId)?.facts ?? []).map((row) => row?.factKey)
+    check('ER2 live (c2, THE DISCRIMINATION): the RE-POINT MOVES the impact — c1 no longer answers the fact it used to cite, and c2 answers it (the row the update route exists to make reachable)',
+      er2MoveA?.engineState === 'ok' && er2MoveB?.engineState === 'ok'
+        && !er2MoveKeysA.includes(er2KeyMover) && er2MoveKeysA.includes('er2-fact-home-probe')
+        && er2MoveKeysB.includes(er2KeyMover) && !er2MoveKeysB.includes('er2-fact-home-probe')
+        && er2MoveA?.counts?.factCitation === 0 && er2MoveB?.counts?.factCitation === 1,
+      JSON.stringify({ c1: er2MoveKeysA, c2: er2MoveKeysB, counts: { c1: er2MoveA?.counts, c2: er2MoveB?.counts } }).slice(0, 400))
+    // (d) AN OMITTED member is "leave it alone": the module fills it from ONE read, because the engine's update replaces
+    // both `value` and `citations`. The value moves; the citations stay at `c2`.
+    const er2ValueUpdate = await engineCall('gnosis_fact_update', {
+      wikiId: factHome, factKey: er2KeyMover, value: 'RE-STATED: the second chunk grounds it', precondition: er2Repoint.commitToken,
+    })
+    const er2ReadBack = await engineCall('gnosis_fact_get', { wikiId: factHome, factKey: er2KeyMover })
+    check('ER2 live (d): a value-only update keeps the stored citations (one read fills the omitted member) and gnosis_fact_get reads the new value with updatedAt non-decreasing',
+      er2ValueUpdate?.status === 'updated'
+        && er2ValueUpdate.value?.value === 'RE-STATED: the second chunk grounds it'
+        && er2ValueUpdate.value?.citations?.length === 1 && er2ValueUpdate.value.citations[0].nodeId === er2ChunkB
+        && er2ReadBack?.status === 'answered' && er2ReadBack.value?.value === 'RE-STATED: the second chunk grounds it'
+        && er2ReadBack.value?.citations?.[0]?.nodeId === er2ChunkB
+        && String(er2ReadBack.value?.updatedAt) >= String(er2MadeMover.value?.updatedAt),
+      JSON.stringify({ update: er2ValueUpdate, read: er2ReadBack }).slice(0, 460))
+    // (e) THE STALE PRECONDITION — the create's token, spent by the re-point. 409 `conflict`, and NOTHING is written. Its
+    // MESSAGE is the register's ONE conflict text, shared with the create route's duplicate-key 409 (measured: the two
+    // strings are equal below) — the routes are told apart by WHICH route answered, and the engine's own envelope names it
+    // (`payload.method` = `updateFact`/`deleteFact` vs `createFact`), never by the message.
+    const er2Stale = await engineCall('gnosis_fact_update', {
+      wikiId: factHome, factKey: er2KeyMover, value: 'a stale writer must not land this', precondition: er2MadeMover.commitToken,
+    })
+    const er2StaleRead = await engineCall('gnosis_fact_get', { wikiId: factHome, factKey: er2KeyMover })
+    check('ER2 live (e): a STALE precondition refuses fact-stale carrying the engine\'s 409 message, and WRITES NOTHING (the re-read still answers the previous value)',
+      er2Stale?.status === 'refused' && er2Stale.reason === 'fact-stale'
+        && typeof er2Stale.message === 'string' && er2Stale.message !== ''
+        && er2StaleRead?.status === 'answered' && er2StaleRead.value?.value === 'RE-STATED: the second chunk grounds it'
+        && er2Stale.message === e1cDuplicate?.message,
+      JSON.stringify({ stale: er2Stale, readBack: er2StaleRead?.value?.value ?? null, sharedWithDuplicate: er2Stale?.message === e1cDuplicate?.message }).slice(0, 460))
+    // (f) THE DELETE — the retired FactView, the key gone, the impact clear.
+    const er2Deleted = await engineCall('gnosis_fact_delete', {
+      wikiId: factHome, factKey: er2KeyMover, precondition: er2ValueUpdate.commitToken,
+    })
+    const er2DeletedRead = await engineCall('gnosis_fact_get', { wikiId: factHome, factKey: er2KeyMover })
+    const er2AfterDelete = await corpusCall('rag_impact', { documentId: er2CorpusId, nodeId: er2ChunkB, basis: ['facts'] })
+    const er2AfterKeys = ((Array.isArray(er2AfterDelete?.items) ? er2AfterDelete.items : []).find((item) => item?.documentId === er2CorpusId)?.facts ?? []).map((row) => row?.factKey)
+    check('ER2 live (f1): gnosis_fact_delete answers the RETIRED FactView (the last projection: its value and citations) plus the delete row\'s commitToken (the `delete_fact` kind — the closed set\'s 20 → 21 growth)',
+      er2Deleted?.status === 'deleted' && er2Deleted.value?.factKey === er2KeyMover
+        && er2Deleted.value?.value === 'RE-STATED: the second chunk grounds it'
+        && er2Deleted.value?.citations?.[0]?.nodeId === er2ChunkB
+        && er2Deleted.value?.nodeId === 'fact-' + er2KeyMover
+        && /^[0-9]+$/.test(String(er2Deleted.commitToken)),
+      JSON.stringify(er2Deleted).slice(0, 420))
+    check('ER2 live (f2): the deleted fact reads fact-unknown and the impact no longer implicates it (`externalPending` can now reach zero)',
+      er2DeletedRead?.status === 'refused' && er2DeletedRead.reason === 'fact-unknown'
+        && er2AfterDelete?.engineState === 'ok' && !er2AfterKeys.includes(er2KeyMover),
+      JSON.stringify({ read: er2DeletedRead?.reason ?? null, facts: er2AfterKeys, engineState: er2AfterDelete?.engineState ?? null }).slice(0, 340))
+    // (f3) THE HOME-DOCUMENT GATE, LIVE (decision 4's option A): the homed probe cites a node of ANOTHER document, so the
+    // only thing that can refuse this document's delete is its HOME. Retire the fact and the delete proceeds.
+    const er2Blocked = await engineCall('gnosis_document_delete', { documentId: er2EngineId })
+    const er2HomedDelete = await engineCall('gnosis_fact_delete', { wikiId: factHome, factKey: 'er2-fact-home-probe', precondition: er2MadeHomed.commitToken })
+    const er2Freed = await engineCall('gnosis_document_delete', { documentId: er2EngineId })
+    check('ER2 live (f3): a fact HOMED in the document blocks its delete (P-SM-4 amended to "cites or homes"), and the fact delete is the mitigation — after it the document delete answers',
+      er2HomedDelete?.status === 'deleted' && er2Blocked?.status === 'refused'
+        && er2Freed?.status === 'answered' && er2Freed.value?.deleted === er2EngineId,
+      JSON.stringify({ blocked: er2Blocked?.status ?? null, retired: er2HomedDelete?.status ?? er2HomedDelete?.reason ?? null, freed: er2Freed?.status ?? null, deleted: er2Freed?.value?.deleted ?? null }).slice(0, 340))
+    if (er2CorpusId !== '') await corpusCall('delete_document', { documentId: er2CorpusId })
+    console.log(`[verify-gnosis] ER2: the lifecycle is live — the home node is SETTABLE (${er2ChunkA} answered as the fact's nodeId), the re-point MOVED the impact c1 → c2, a stale precondition wrote nothing, the delete retired the fact and freed its document, and fact-home fired by name`)
+    // ---- THE BRIDGE'S ALLOWLIST, MEASURED AT THE HOST ITSELF ------------------------------------------------------------
+    // The two new paths are matched EXACTLY (`/graph/facts/<one path segment>/{update,delete}`), because a bare `/graph/facts`
+    // PREFIX would over-admit: the engine serves `/graph/facts/merge` (a different contract row nothing here consumes) and
+    // any deeper path a prefix would wave through. The rows below ask the bridge directly, so the answer is the HOST's —
+    // never the module's reading of the engine's.
+    const bridgeProbe = async (path, body) => {
+      try {
+        const answer = await fetch('http://127.0.0.1:3788' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
+        return { status: answer.status, text: await answer.text() }
+      } catch (error) { return { status: 0, text: String(error?.message ?? error) } }
+    }
+    const bridgeUpdateBody = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method: 'updateFact', args: { caller: 'astrographer', wikiId: factHome, authorship: { source: 'Agent', authority: 'Agent' }, value: 'v', citations: [{ documentId: homeEngineId, nodeId: homeHead }] } } })
+    const bridgeDeleteBody = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method: 'deleteFact', args: { caller: 'astrographer', wikiId: factHome } } })
+    const bridgeUpdate = await bridgeProbe('/graph/facts/er2-bridge-probe/update', bridgeUpdateBody)
+    const bridgeDelete = await bridgeProbe('/graph/facts/er2-bridge-probe/delete', bridgeDeleteBody)
+    check('ER2 live (bridge): the bridge FORWARDS /graph/facts/:key/update and /graph/facts/:key/delete — the engine\'s own fact_not_found 404 comes back (a forwarded path, not a host refusal)',
+      bridgeUpdate.status === 404 && /fact_not_found/.test(bridgeUpdate.text)
+        && bridgeDelete.status === 404 && /fact_not_found/.test(bridgeDelete.text),
+      JSON.stringify({ update: { status: bridgeUpdate.status, body: bridgeUpdate.text.slice(0, 120) }, delete: { status: bridgeDelete.status, body: bridgeDelete.text.slice(0, 120) } }).slice(0, 420))
+    const bridgeMerge = await bridgeProbe('/graph/facts/merge', '{}')
+    const bridgeDeeper = await bridgeProbe('/graph/facts/er2-bridge-probe/update/extra', bridgeUpdateBody)
+    check('ER2 live (bridge, EXACTNESS): /graph/facts/merge and a deeper /update/extra are REFUSED by the host (bridge_path_refused) — the new arms are exact, not a `/graph/facts` prefix',
+      bridgeMerge.status === 404 && /bridge_path_refused/.test(bridgeMerge.text)
+        && bridgeDeeper.status === 404 && /bridge_path_refused/.test(bridgeDeeper.text),
+      JSON.stringify({ merge: { status: bridgeMerge.status, body: bridgeMerge.text.slice(0, 140) }, deeper: { status: bridgeDeeper.status, body: bridgeDeeper.text.slice(0, 140) } }).slice(0, 460))
 
     // ---- C5 (`SPEC-impact-cascade` §5): THE CASCADE MARKERS IN THE ASSEMBLED APP --------------------------------------
     // The unit the node suites can only prove as DATA: the graph view marks the documents a cascade implicates, and here
@@ -1227,13 +1425,15 @@ try {
         marked: [...c5EmptyPage.matchAll(/id="(graph-node-[^"]+)"[^>]*class="[^"]*graph-node-affected/g)].map((match) => match[1]).slice(0, 6),
         page: c5TagOf(c5EmptyPage, 'stage-graph').slice(0, 160),
       }).slice(0, 420))
-    // CLEANUP: the corpus records go; the engine document follows (its fact cites it, and the store is fresh per run).
+    // CLEANUP: the C5 fact HOMES in the fixture document, so it goes FIRST (the home-document gate refuses the delete
+    // otherwise), then the engine document, then the corpus records.
+    await engineCall('gnosis_fact_delete', { wikiId: factHome, factKey: 'c5-fact-c1' })
     if (c5EngineId !== '') await engineCall('gnosis_document_delete', { documentId: c5EngineId })
     for (const gone of [c5LoneId, c5Id]) if (gone !== '') await corpusCall('delete_document', { documentId: gone })
 
-    // NO FACT DELETE ROUTE EXISTS, so the created facts stand: the store is fresh per bridge run (the bridge mints one), which
-    // is why leaving them is correct rather than convenient.
-    console.log(`[verify-gnosis] fact write: created '${e1cKeyOne}' + '${e1cKeyTwo}' citing ${e1cChunkA} and ${e1cChunkB} (no fact delete route exists — the store is fresh per run)`)
+    // THE FACTS E1c AND C5 MINTED stand retired or in a fresh store: the fact delete exists now (ER2), so the ones a later
+    // row still reads are left standing ON PURPOSE rather than because nothing can remove them.
+    console.log(`[verify-gnosis] fact write: created '${e1cKeyOne}' + '${e1cKeyTwo}' citing ${e1cChunkA} and ${e1cChunkB}; the ER2 block above proves the update/delete lifecycle and its cleanup path`)
     // ---- `engine-too-old`: THE 404-ROUTE / 404-OBJECT DISCRIMINATION, MEASURED ------------------------------------------
     // The whole point of the name: a consumer synced to an engine that predates ER-01 must say SO, not `wiki-unknown`. The two
     // 404s are told apart by their BODY — the engine's own misses carry `{code, message}` (`wiki_not_found`/`fact_not_found`),
@@ -1274,8 +1474,28 @@ try {
     try { bridge.kill() } catch { /* ignore */ }
     const { createServer } = await import('node:http')
     let createLooks = 0
+    let updateLooks = 0
     const stub = createServer((request, response) => {
       const path = String(request.url ?? '')
+      // **ER2's LIFECYCLE ARM.** The two new paths answered by three regimes, in order: an engine that predates ER-02 answers
+      // axum's fallback (405, then a bare 404 — the `engine-too-old` shapes), and the third attempt answers the TRANSPORT
+      // HOST's own refusal body (`{code:'bridge_path_refused'}` — a TOP-LEVEL code, which is what a bridge that does not
+      // forward a path produces). The module must never read that host body as an engine miss or a missing route: a bridge
+      // refusal is `engine-unavailable` with the host's own text.
+      if (request.method === 'POST' && /^\/graph\/facts\/[^/]+\/(update|delete)$/.test(path)) {
+        let body = ''
+        request.on('data', (chunk) => { body += chunk })
+        request.on('end', () => {
+          void body
+          if (/delete$/.test(path)) { response.writeHead(404); response.end(); return }
+          updateLooks += 1
+          if (updateLooks === 1) { response.writeHead(405); response.end(); return }
+          if (updateLooks === 2) { response.writeHead(404); response.end(); return }
+          response.writeHead(404, { 'content-type': 'application/json' })
+          response.end(JSON.stringify({ code: 'bridge_path_refused', message: 'the bridge forwards /engine/status, /rag/query, /rag/stream, /documents, /wikis, /graph/facts and the exact fact action paths' }))
+        })
+        return
+      }
       // **E1c's CREATE ARM.** `POST /graph/facts` is the new route; an engine that predates it answers axum's fallback (an
       // empty-bodied 405/404), while a miss on the SERVED route carries the override family's
       // `{payload:{method,error:{code,message}}}` object. Both shapes are served here, on the same port the module declares.
@@ -1339,6 +1559,23 @@ try {
           && objectMissCreate?.status === 'refused' && objectMissCreate.reason === 'document-unknown'
           && typeof objectMissCreate.message === 'string' && objectMissCreate.message !== '',
         JSON.stringify({ method: tooOldCreateMethod?.reason ?? null, route: tooOldCreateRoute?.reason ?? null, objectMiss: objectMissCreate }).slice(0, 340))
+      // **ER2: THE SAME DISCRIMINATION ON THE TWO LIFECYCLE PATHS, PLUS THE HOST'S OWN REFUSAL.** A pre-ER-02 engine serves
+      // neither path, so a consumer synced to one must answer `engine-too-old` (405 then a bare 404). The THIRD shape is the
+      // transport host's: a TOP-LEVEL `{code:'bridge_path_refused'}` body is what a bridge answers for a path it does not
+      // forward — naming that `engine-too-old` would be a lie (the route is not missing, the host refused to relay it) and
+      // naming it `fact-unknown` would invent an engine answer. It is `engine-unavailable`, carrying the host's message.
+      const er2StubArguments = { wikiId: 'some-wiki', factKey: 'er2-stub', value: 'v', citations: [{ documentId: 'home', nodeId: 'home/c1' }] }
+      const tooOldUpdateMethod = await engineCall('gnosis_fact_update', er2StubArguments)
+      const tooOldUpdateRoute = await engineCall('gnosis_fact_update', er2StubArguments)
+      const hostRefusedUpdate = await engineCall('gnosis_fact_update', er2StubArguments)
+      const tooOldDelete = await engineCall('gnosis_fact_delete', { wikiId: 'some-wiki', factKey: 'er2-stub' })
+      check('ER2 live: on an engine that predates the lifecycle paths a 405 THEN a bare 404 are engine-too-old on update AND delete, and a top-level host body (bridge_path_refused) is engine-unavailable naming the host — a bridge refusal never masquerades as an engine answer',
+        tooOldUpdateMethod?.status === 'refused' && tooOldUpdateMethod.reason === 'engine-too-old'
+          && tooOldUpdateRoute?.status === 'refused' && tooOldUpdateRoute.reason === 'engine-too-old'
+          && tooOldDelete?.status === 'refused' && tooOldDelete.reason === 'engine-too-old'
+          && hostRefusedUpdate?.status === 'refused' && hostRefusedUpdate.reason === 'engine-unavailable'
+          && /bridge_path_refused|transport host/i.test(String(hostRefusedUpdate.message)),
+        JSON.stringify({ method: tooOldUpdateMethod?.reason ?? null, route: tooOldUpdateRoute?.reason ?? null, delete: tooOldDelete?.reason ?? null, host: hostRefusedUpdate }).slice(0, 420))
       console.log('[verify-gnosis] fact write: the 404-route/404-object discrimination is measured on the declared endpoint for POST /graph/facts too (engine-too-old vs document-unknown)')
       console.log('[verify-gnosis] fact read: the 404-route/404-object discrimination is measured on the declared endpoint (engine-too-old vs wiki-unknown)')
     } else {

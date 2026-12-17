@@ -165,6 +165,12 @@ async function main() {
       return
     }
     const path = String(request.url ?? '')
+    // **THE FACT LIFECYCLE (ER2)**: ER-02's `POST /graph/facts/:fact_key/update` and `.../delete`. The match is EXACT on the
+    // SHAPE — one path segment (the fact key), then `update` or `delete` — because a bare `/graph/facts` PREFIX would
+    // over-admit: the engine also serves `/graph/facts/merge` (a different contract row — it merges EXISTING keys — which
+    // nothing in this deployment consumes), and any deeper or sibling path would ride a prefix too. A prefix on the fact
+    // surface would also make the host, not the engine, decide which fact action is legal.
+    const FACT_ACTION = /^\/graph\/facts\/[^/]+\/(?:update|delete)$/
     const allowed = path === '/engine/status' || path.startsWith('/rag/query') ||
       path.startsWith('/rag/stream') ||
       path === '/documents' || path.startsWith('/documents/') ||
@@ -173,10 +179,12 @@ async function main() {
       // declared `ctx.service` has no way to add a path of its own — the transport host forwards it. The match is EXACT on
       // purpose: `/graph/facts/merge` is a DIFFERENT contract row (it merges EXISTING keys), and nothing this app consumes
       // calls it, so a prefix here would forward a route no module of this deployment has declared.
-      path === '/graph/facts'
+      path === '/graph/facts' ||
+      // **ER2's TWO EXACT ACTION PATHS** (see FACT_ACTION above).
+      FACT_ACTION.test(path)
     if (!allowed) {
       response.writeHead(404, { 'content-type': 'application/json' })
-      response.end('{"code":"bridge_path_refused","message":"the bridge forwards /engine/status, /rag/query, /rag/stream, /documents, /wikis and /graph/facts"}')
+      response.end('{"code":"bridge_path_refused","message":"the bridge forwards /engine/status, /rag/query, /rag/stream, /documents, /wikis, /graph/facts and the exact fact action paths /graph/facts/<fact_key>/{update,delete}"}')
       return
     }
     let body = ''

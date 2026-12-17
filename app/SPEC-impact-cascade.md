@@ -187,12 +187,35 @@ lost to the fact word (it is ranked lower), and the fact citing `c2` is absent.
 **A fact item does NOT mark the bundle `externalPending`** (its meaning is unchanged): the fact's home DOCUMENT is a corpus document, so a
 commit writes and lands it; what has no route at all is the fact's own value update (ER-01W: UPDATE/DELETE are lib-only), which no bundle
 count could ever discharge — so the fact-derived bundle item carries its fact KEYS (`facts:[factKey…]`, an optional ninth member, absent
-on every other item) as its evidence instead.
+on every other item) as its evidence instead. *(SUPERSEDED `2026-12-17` by the ER2 note below: the fact update/delete routes landed, so a
+bundle's `externalPending` CAN now be discharged — that is what `gnosis_fact_update`/`gnosis_fact_delete` are for.)*
 ⚠ **The measured limit, recorded not papered over: `fact-home` has no LIVE arm on this engine.** `create_fact` derives a fact's home node
 as `fact-<factKey>` (`../Gnosis/src/relate/store.rs:5279`) and the create route carries no `node_id`, so no fact can be homed AT a chunk;
 the home leg is still asked (it is the only route by which the word can ever be true) and every live row answers `home:false` honestly. The
 reason word, its precedence and its counts are pinned deterministically in `verify-corpus-unit` against a scripted reply. The engine ask is
 filed in `engine-requests/ER-01-fact-read-surface.md`.
+
+**SUPERSEDED `2026-12-17` (ER2 — `fact-home` IS LIVE, and a cascade can now ACT).** ER-02 landed on the engine's `origin/main`
+**`ed6362b`** (PR #11) and both halves of the limit above are gone: **the create's home node is settable** (`createFact`'s optional
+`nodeId`, which must resolve inside the home document — "fact home node does not resolve in the home document" is the citation-miss
+`validation_error`), and **the fact UPDATE/DELETE routes exist** (`POST /graph/facts/:fact_key/{update,delete}`; the delete's
+`delete_fact` row is the closed `kind` set's **20 → 21** growth). `astrographer-gnosis` **1.7.0** consumes all of it:
+`gnosis_fact_create {nodeId}` now FORWARDS the home, and two tools join it — `gnosis_fact_update {factKey, value?, citations?,
+precondition?, authorship?}` (the engine REPLACES `value` + `citations`, so an omitted member is filled from ONE read of the stored fact)
+and `gnosis_fact_delete {factKey, precondition?}` (answers the **retired** FactView; a deleted fact's references read **`BROKEN`** —
+ER-02 decision 2, marked by the engine, never a cascade and never a refusal). **`fact-home` is demonstrated live** (`verify:gnosis`): a
+fact homed at `c2`, asked at `c2`, answers `reason:'fact-home'` with `home:true` on the row and `counts.factHome:1` — the word E1b could
+only pin against a scripted reply. **The re-point is the other half of the cascade's sentence:** a fact grounded in `c1` has its
+citation array replaced with `c2` under the create's `commitToken`, and from then on the `c1` ask no longer answers it while the `c2`
+ask does (measured; the row the update route exists to make reachable). A **stale** precondition (a spent token) refuses `fact-stale`
+and WRITES NOTHING (re-read, measured). The document-delete gate is live as well: a committed fact HOMED in a document blocks its
+delete (`P-SM-4` amended to "cites **or homes**", decision 4's option A), and the new fact delete is the mitigation.
+**Cache rule, widened not changed:** the same quiet `gnosis-changed` event now carries three fact ops (`createFact`/`updateFact`/
+`deleteFact`) and the corpus drops its cached replies on any of them — a re-point moves a citation the cached reply names, and a retire
+removes the fact outright (`verify-corpus-unit` E1b-13; `updateDocument` remains the negative control). No new event, no pane, no
+`requests` entry: **22 tools / 41 leaves**. The residual, not covered here: the engine's 409 text is the SAME string for the create's
+duplicate key and the lifecycle's stale precondition ("optimistic-concurrency conflict: stale base revision"), and the word is told
+apart by the ROUTE (the engine's `payload.method` names it; a create has no precondition, update/delete have no duplicate key).
 **The cache rule, and the fact-create MISS.** The per-document cache is still keyed `(corpusRevision, watermark)`; the reply's `watermark`
 is now the COMPOSITE `e<edge-cursor>:facts-<commit-epoch>`, so the epoch names both reads it depends on. A fact create cannot move either
 member the corpus observes (the corpus learns a watermark only FROM a reply), so the invalidation is the WRITE EVENT: `gnosis_fact_create`

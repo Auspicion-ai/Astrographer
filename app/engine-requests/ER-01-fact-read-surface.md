@@ -1,6 +1,6 @@
 # ER-01 — a FACT READ surface on the wire (list/get), without which no consumer can see the fact graph
 
-**Status:** E1 **LANDED** on `origin/main` (`ab10d6a`) and consumed downstream as E1a `2026-12-16`; the write follow-up **LANDED** too (ER-01W W1, `d1f3736`, merged as `origin/main` **`13f9fda`**) and is consumed downstream as **E1c `2026-12-17`** — CREATE only; update/delete still have no route (see the follow-ups at the end). **E1b `2026-12-17` CLOSES the consumer side: the `facts` basis of `rag_impact` is landed** (see the last section), leaving one recorded capability gap (a fact's home node is not settable).
+**Status:** E1 **LANDED** on `origin/main` (`ab10d6a`) and consumed downstream as E1a `2026-12-16`; the write follow-up **LANDED** too (ER-01W W1, `d1f3736`, merged as `origin/main` **`13f9fda`**) and is consumed downstream as **E1c `2026-12-17`**. **E1b `2026-12-17` CLOSED the consumer side: the `facts` basis of `rag_impact` is landed.** **The successor ER-02 `2026-12-17` LANDED on `origin/main` `ed6362b` and is consumed as ER2** — the settable fact home node (`createFact`'s `nodeId`), the fact update/delete routes (the `delete_fact` kind, 20 → 21) and the home-document gate — so **nothing on this surface is open and no capability gap remains** (`ER-02-fact-home-and-update.md`, `FOUNDATION-UPDATE.md` HUNDRED-AND-FORTY-SECOND).
 **Priority:** P1 for the impact/cascade feature; the engine already stores everything, it just cannot be read. *(Historical: the read surface landed; this line records why it was P1.)*
 **Blocks:** NOTHING downstream any more — `SPEC-impact-cascade.md` §4 is closed by E1b. *(Historical: the `facts` basis was cut until this landed.)*
 
@@ -53,7 +53,7 @@ relate store is reverse-engineering a foreign on-disk format, not a fixture.
 
 ---
 
-## Status `2026-12-17` — the WRITE landed (ER-01W W1), consumed as **E1c**; UPDATE/DELETE are still lib-only
+## Status `2026-12-17` — the WRITE landed (ER-01W W1), consumed as **E1c**; UPDATE/DELETE were still lib-only *(SUPERSEDED `2026-12-17` by ER-02, `ed6362b` — both routes exist and ER2 consumes them; the sentence stands as the `13f9fda` record)*
 
 `origin/main` is **`13f9fda`** (merge of `d1f3736`, "W1: the C-3 fact create — POST /graph/facts (row 31)"). The engine's copy in this
 project was synced and rebuilt (`node scripts/sync-engine.mjs`; `--check`: `head=13f9fda main=13f9fda branch=(detached) dirty=false`).
@@ -79,7 +79,7 @@ fresh store per run, so nothing leaks between batteries.
 (`src/wire/error.rs:25`) is **`not_found`**, with the message "document not found". The consumer maps BOTH spellings to
 `document-unknown`, so this is a comment-vs-table mismatch in the engine, filed here rather than papered over.
 
-**Still parked (unchanged):** E3's `Cites` edge; fact UPDATE/DELETE (no route); the `facts` basis of `rag_impact` (E1b).
+**Still parked (unchanged):** E3's `Cites` edge; fact UPDATE/DELETE *(SUPERSEDED `2026-12-17` by ER-02 `ed6362b` — both routes exist)*; the `facts` basis of `rag_impact` *(landed by E1b)*.
 
 ---
 
@@ -99,9 +99,9 @@ chunk" about engine-stored facts: the consumer's `fact-home` reason word is reac
 this engine cannot produce. The consumer ships the word anyway (the precedence, the counts and the reason are pinned deterministically in
 `verify:corpus-unit` against a scripted reply) and each live row answers `home:false` by name. **Ask (low priority, its own unit):** let
 `createFact` take an optional `nodeId` as the fact's home LOCATION (with `fact-<factKey>` the default), or document that a fact is
-document-scoped by construction — either answer closes the gap; only the first makes a chunk-homed fact expressible.
+document-scoped by construction — either answer closes the gap; only the first makes a chunk-homed fact expressible. *(ANSWERED `2026-12-17` by ER-02 `ed6362b`: the first shape — `createFact` takes the optional `nodeId`, which must resolve inside `documentId`; `fact-home` is live in `verify:gnosis`.)*
 
-**Still parked (unchanged):** E3's `Cites` edge; fact UPDATE/DELETE (no route).
+**Still parked (unchanged):** E3's `Cites` edge; fact UPDATE/DELETE *(SUPERSEDED `2026-12-17` by ER-02 `ed6362b` — both routes exist and ER2 consumes them, with `fact-home` live)*.
 
 **Successor `2026-12-17`:** the two gaps this surface left — a settable fact **home node** and a fact **update/delete** — are filed as
 `ER-02-fact-home-and-update.md`. E1c consumed create (`13f9fda`); ER-02 is what turns *"this fact needs re-pointing"* into something a
