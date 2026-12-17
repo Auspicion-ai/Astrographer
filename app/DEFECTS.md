@@ -254,20 +254,41 @@ carrying `<div id="editor-html-surface" contenteditable="true">` with an **EMPTY
 HAD run and was discarded by the composition, and nothing re-delivered it. W2's fix is W1's recipe applied in the html module —
 page-scoped wire ids, an authored-in-page fallback, ONE bounded 150 ms re-settle, a drift-only paint measured against the DOM.
 
-**D-66 / D-67 / D-68 — figures updated `2026-12-15` (U7b), then RE-MEASURED on the assembled app `2026-12-15` (the blind re-run).** The
-composed pane set is now **10 panes across four modules** (shell 2: `pane-search`, `pane-settings`; corpus 3; template 1; gnosis 4) instead
-of **13** (the shell declared 5 after U7a: 5 + 3 + 1 + 4), plus the host's top-zone `pane-menus` — **11 pane elements in the assembled DOM**
-across 5 zones. Measured zone order on 980×720 — `top`: `pane-menus`; `left`: `pane-corpus-crosslinks`, `pane-corpus-doc-nav`; `right`:
-`pane-gnosis-engine-documents`, `-query`, `-status`, `-wikis`, `pane-search`, `pane-settings`, `pane-template-editor`; `bottom`:
-`pane-corpus-history` — **D-67's illustration still holds: the settings pane IS 6th of 7 in the right rail** (y 690 in a 456 px viewport,
-rail `scrollHeight - clientHeight = 244`, and bringing it into view costs the rail's whole 244 px). The U7b retirement was in
-left/left/bottom, so the right rail's composition is unchanged; the earlier "the figure is stale" note was wrong. The defects themselves
-(an inert declared height, no declaration-level pane order, `dispatch` racing the id mirror) are unchanged on the deployed package.
+**D-66 / D-67 / D-68 — figures updated `2026-12-15` (U7b), RE-MEASURED on the assembled app `2026-12-15` (the blind re-run), then
+CLOSED for D-66/D-67 `2026-12-17` (A1, `provident-electron@0.1.11`).** The composed pane set is now **10 panes across four modules**
+(shell 2: `pane-search`, `pane-settings`; corpus 3; template 1; gnosis 4) instead of **13** (the shell declared 5 after U7a: 5 + 3 + 1 +
+4), plus the host's top-zone `pane-menus` — **11 pane elements in the assembled DOM** across 5 zones.
+**The `2026-12-15` reading (the defect's illustration), measured 980×720:** `top`: `pane-menus`; `left`: `pane-corpus-crosslinks`,
+`pane-corpus-doc-nav`; `right`: `pane-gnosis-engine-documents`, `-query`, `-status`, `-wikis`, `pane-search`, `pane-settings`,
+`pane-template-editor`; `bottom`: `pane-corpus-history` — **the settings pane stood 6th of 7 in the right rail** (y 690 in a 456 px
+viewport, rail `scrollHeight - clientHeight = 244`, and bringing it into view cost the rail's whole 244 px), every right-rail pane minted
+at the family's **100 px** (body 72), and the settings group was compacted to 0.7rem to fit that box.
+**The `2026-12-17` reading (A1, after the declarations, measured on the same 980×720 window):** `right`: `pane-settings` (y 190, **160 px**,
+body 132), `pane-search`, then the gnosis four and the template pane — the settings pane stands FIRST at the rail's `scrollTop 0`, the
+group is authored at **0.8rem** and measures 118 px wholly inside the body's first viewport, and a real press on
+`settings-stage-mode-html` reaches the control with the rail at **0** and flips the surface. The rail still scrolls the six panes below it
+(`scrollHeight - clientHeight = 304`), and every pane that declares no figure still mints at 100 px — the change is two declarations, not a
+record rewrite. **D-68** (a `dispatch` racing the id mirror) is unchanged. The figures are the live batteries' (`verify:rich`'s S1 block
+carries the log lines; `verify`'s A1 block carries the declaration/record/order rows).
 
-## D-66 — MED (module contract / pane declaration): `PaneDeclaration.width`/`height` is documented as the creation default and is NOT applied
+## D-66 — **CLOSED `2026-12-17` (A1); the entry kept below is the historical record — the closure row is in the CLOSED block after D-70.** MED (module contract / pane declaration): `PaneDeclaration.width`/`height` is documented as the creation default and is NOT applied
 
 
-**STATUS `2026-12-15` — ANSWERED in the foundation's `0.1.10` TREE (`D-561`), PREPARED NOT PUBLISHED.** The pane mint applies the declared `width`/`height` and writes the declared `order` as the record's creation `index`; the operator's later record wins. The tree's own record says so verbatim (`strata/records/fr21-pane-order-size.md`: *"LANDED (tree at `0.1.10`, prepared not published)"*), so the DEPLOYED published package still behaves as the row below describes — re-measured `2026-12-15` (post-U7b): every right-rail pane mints at **100 px**, the settings pane's declared `height: 240` included.
+**STATUS `2026-12-17` — CLOSED: ANSWERED IN THE PUBLISHED PACKAGE (`provident-electron@0.1.11`) AND ADOPTED HERE (A1).** `0.1.11` is
+`latest` (published `2026-12-17`); its `dist/types/types.d.ts` **line 514** carries `readonly order?: number`, and the packaged `dist` is
+**byte-identical** to the foundation tree at **`7d68d83`** (`CH-299`; `diff -r` clean, tarball shasum
+`033631ac08ea8269debd633aa0affe36a7ad298b`, 20 files / 7,435,462 B unpacked). `astrographer-shell` now DECLARES `height: 160` on
+`pane-settings` and the mint writes it: measured live at 980×720, the pane's `clientHeight` is **160** (was 100), the body 132 (was 72), and
+the settings group (authored at 0.8rem, 118 px) stands wholly inside the body's first viewport at `bodyScrollTop 0`. The stored figure
+stays the operator's: the record is read, never rewritten. Rows: `verify`'s A1 declaration/record rows, `verify:rich`'s
+"the pane's measured clientHeight IS the declared figure (not the family's 100)".
+
+**STATUS `2026-12-15` — ANSWERED in the foundation's `0.1.10` TREE (`D-561`), PREPARED NOT PUBLISHED (superseded by the closure above).**
+The pane mint applies the declared `width`/`height` and writes the declared `order` as the record's creation `index`; the operator's later
+record wins. The tree's own record says so verbatim (`strata/records/fr21-pane-order-size.md`: *"LANDED (tree at `0.1.10`, prepared not
+published)"*), so the DEPLOYED published package still behaves as the row below describes — re-measured `2026-12-15` (post-U7b): every
+right-rail pane mints at **100 px**, the settings pane's declared `height: 240` included. *(The published `0.1.10` was `7863a53`, five hours
+before `1f4ba19`; `0.1.11` is the release that carries `CH-297`.)*
 
 **STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.10` (S1), NOT patched.** The type says of `width`/`height`: *"The axis
 defaults, used ONLY by a creation with no stored record"*. Measured on a fresh profile: `astrographer-shell` declared `height: 240` on
@@ -276,10 +297,23 @@ module therefore cannot size its own pane, and a pane whose content is taller th
 **Ask (one of):** apply the declared figure at creation; or state in the guide that a pane's figure is the operator's record only; or
 project the figure a declaration asked for so the gap is visible.
 
-## D-67 — MED (module contract / pane order): no declaration states a pane's PLACE in its zone, and a zone composes in activation order
+## D-67 — **CLOSED `2026-12-17` (A1); the entry kept below is the historical record — the closure row is in the CLOSED block after D-70.** MED (module contract / pane order): no declaration states a pane's PLACE in its zone, and a zone composes in activation order
 
 
-**STATUS `2026-12-15` — ANSWERED in the foundation's `0.1.10` TREE (`D-561`), PREPARED NOT PUBLISHED.** The pane mint applies the declared `width`/`height` and writes the declared `order` as the record's creation `index`; the operator's later record wins — in the tree only (see D-66's status line). The DEPLOYED package still composes in activation order; re-measured `2026-12-15` (post-U7b) the order is unchanged (the figures note above carries the measurement).
+**STATUS `2026-12-17` — CLOSED: ANSWERED IN THE PUBLISHED PACKAGE (`provident-electron@0.1.11`) AND ADOPTED HERE (A1).** The same release
+and the same artifact evidence as D-66 above (`types.d.ts:514`, `dist` byte-identical to `7d68d83`, tarball shasum
+`033631ac08ea8269debd633aa0affe36a7ad298b`). `astrographer-shell` DECLARES `order: 0` on `pane-settings` and `order: 1` on `pane-search`;
+the mint writes them as the record's creation `index` and the composed rail is `pane-settings`, `pane-search`, the gnosis four, the
+template pane. **The evidence that matters:** a REAL press on `settings-stage-mode-html` reaches the control **with the rail at
+`scrollTop 0`** and flips the stage's surface — before this, the reach cost the rail's whole **244 px** (the pane stood 6th of 7 at y 690).
+The stored `index` remains the operator's (a drag rewrites it and wins); nothing here rewrites a record. Rows: `verify`'s A1
+declaration/record/composed-order rows, `verify:rich`'s "the rail stands at scrollTop 0 and the settings pane is FIRST in it and WHOLLY in
+view" and "… WITH THE RAIL AT scrollTop 0".
+
+**STATUS `2026-12-15` — ANSWERED in the foundation's `0.1.10` TREE (`D-561`), PREPARED NOT PUBLISHED (superseded by the closure above).**
+The pane mint applies the declared `width`/`height` and writes the declared `order` as the record's creation `index`; the operator's later
+record wins — in the tree only (see D-66's status line). The DEPLOYED package still composes in activation order; re-measured `2026-12-15`
+(post-U7b) the order is unchanged (the figures note above carries the measurement).
 
 **STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.10` (S1), NOT patched.** Measured on 980×720: the right rail composes
 `pane-gnosis-engine-documents`, `-query`, `-status`, `-wikis`, `pane-search`, `pane-settings`, `pane-template-editor` at y =
@@ -593,6 +627,29 @@ the standing surface. Live regression: a REAL press on each of the three setting
 `verify:template` was 7/9. **Now:** a bounded, polled, re-armed attempt (`scheduleBootOpen`/`bootOpenAttempt`: 300 ms poll, 30 s bound,
 re-armed by the corpus event, the workspace read, the session read and every stage render; a miss is logged by name) waits for the
 corpus, opens the session's last document first and then `defaultDocumentId`, and carries the setting's mode. `verify:template` **9/9**.
+
+## D-66 — CLOSED `2026-12-17` (A1) — a declared pane `height` is applied at creation
+
+**Was:** `astrographer-shell` declared `height: 240` on `pane-settings` and the mint created the family's **100 px** anyway (body 72), so
+the settings group could not fit and the sheet was compacted to 0.7rem; the same declaration carried no place, so the pane stood 6th of 7.
+**Now:** the foundation's `CH-297`/`D-561` shipped in the PUBLISHED `provident-electron@0.1.11`, and A1 adopts it: the declaration states
+`height: 160` and the mint writes it — measured live at 980×720 on a fresh profile, `pane-settings` `clientHeight` **100 → 160**, body
+**72 → 132**, the group authored at **0.8rem** (was 0.7rem) measuring **118 px** wholly inside the body's first viewport at
+`bodyScrollTop 0`. The stored record remains the operator's: the declaration is a CREATION value and nothing in the app rewrites a record.
+Regression: `verify`'s A1 declaration/record rows and `verify:rich`'s "the pane's measured clientHeight IS the declared figure (not the
+family's 100)".
+
+## D-67 — CLOSED `2026-12-17` (A1) — a declaration states a pane's PLACE, and the rail composes it
+
+**Was:** no declaration could state a pane's place, so the right rail composed in activation order and the settings pane (with the S1
+stage-mode control) stood **6th of 7 at y 690** in a 456 px viewport — reaching its options cost the rail's whole **244 px** of scroll, and
+at `scrollTop 0` the HTML option's centre (920,744) was below the window (`elementFromPoint` → `null`). **Now:** `astrographer-shell`
+declares `order: 0` on `pane-settings` and `order: 1` on `pane-search`; the mint writes them as the creation `index` and the rail composes
+`pane-settings` (y 190), `pane-search`, the gnosis four, the template pane. Measured: **rail `scrollTop 0`**, all three mode options
+hit-test to their own ids, and a REAL press on `settings-stage-mode-html` at (920,263) — with the rail at **0**, the reach that cost
+**244 px** — flips the stage to the rendered html surface (`htmlHeight 198`) and writes `stageMode: 'rich'` to the durable record. The rail
+still scrolls the six panes below it (`scrollHeight - clientHeight = 304`), and the operator's stored `index` still wins after creation
+(a drag rewrites it; A1 does not).
 
 ## D-61 — MED (data tool / readiness): the realm data port starts answering ~11 s AFTER the app reports readiness, and every ask before it costs a 3 s `realm-timeout`
 

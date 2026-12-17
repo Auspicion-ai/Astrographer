@@ -1,5 +1,21 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-THIRTY-NINTH UPDATE `2026-12-17` (A1 — the pane declaration states its PLACE and its SIZE; `provident-electron@0.1.11`
+> adopted).** The deployment moves from the published `0.1.10` to the published **`0.1.11`** (`^0.1.11`; tarball
+> `033631ac08ea8269debd633aa0affe36a7ad298b`, 20 files / 7,435,462 B, its `dist` **byte-identical** to the foundation tree at `7d68d83`
+> `CH-299`; `dist/types/types.d.ts` **line 514** = `readonly order?: number`). `astrographer-shell` now DECLARES **`order: 0` + `height:
+> 160`** on `pane-settings` and **`order: 1`** on `pane-search`, and the mint writes both (the operator's stored `index`/figures still win;
+> **no record is rewritten**). **D-66 and D-67 CLOSED; FR-21 ANSWERED in the published package.** The measured payoff on 980×720: the
+> settings pane stood **6th of 7** at y=690 and reaching its mode control cost the rail's whole **244 px** of scroll — it now stands
+> **FIRST** at y=190 with the rail at **`scrollTop 0`**, its `clientHeight` is the declared **160** (was 100, body 72 → 132), the mode group
+> is authored at the **restored 0.8rem** (118 px, wholly inside the body's first viewport; 0.8rem is the 60 px body's width ceiling —
+> "Markdown" is 59 px at it, 74 px at the inherited 16 px) and a REAL press on `settings-stage-mode-html` lands **at rail `scrollTop 0`**
+> (`hit: settings-stage-mode-html`) and flips the surface (`htmlHeight 198`, record `stageMode:'rich'`). The rail still scrolls its six
+> panes below (`scrollHeight - clientHeight = 304`), every pane that declares no figure still mints at 100 px, and the S2/S2b/S2c chip
+> rows are unchanged and green. Rows: **845** main (+7 A1 rows), rich **195** (+2: the rail at rest, the declared `clientHeight`), and the
+> rest of the gate unchanged (see below). **Layer (RCA-12):** the geometry rows are the assembled app through CDP; the node suite cannot
+> see a scroll or a `clientHeight`.
+>
 > **HUNDRED-AND-THIRTY-EIGHTH UPDATE `2026-12-17` (E1c — the FACT WRITE, and the reverse filters finally SELECT).** `astrographer-gnosis`
 > **1.4.0 → 1.5.0** (artifact 110,811 → **121,464 B**; `astrographer-corpus` 180,731 → 181,033 B is a COMMENT-only staleness fix — its
 > `impactBasisRefusal` note still blamed a missing fact read route, which E1a closed); **20 tools / 39 leaves**, the one addition `gnosis_fact_create`
@@ -929,6 +945,7 @@ module client code (`ctx.action`); server code is a module main half (`entry`).
 | **LAYOUT** — the window's tile tree (adopted) | FOUNDATION module, ADOPTED | The window layout is the published **`tiles`** module's `WINDOW_TREE` (`D-510`/`D-526`): `window` (vertical) → `top`, `arrangement` (horizontal: `left` / `stage` / `right`), `bottom`, with the chrome lanes declared at their real child order. The replica LOADS it deliberately (asserted: the census row is loaded, the tree declares the window and the arrangement, and the composed boot snapshot carries the bands) rather than inheriting it. |
 | **LAYOUT-ZONES** — four zones, gutters, collapse | FOUNDATION + used | Panes stand in `left`/`right`/`bottom` (the app's four) with the host-composed chrome; placement is the realm `panes` record. No new zones (D-8). |
 | **PANES** — visibility / collapse / placement | HOST-OWNED + POPULATED | The operator's placement, its `collapsed` member and the zone collapse live in the HOST's `panes`/`zones` records (`D-186`); the module declares its panes and the host composes the chrome — **including a visibility control per declared pane, module panes included** (`collapse-<paneId>`). MEASURED LIVE (all nine panes): each control stands (14×14) and ACTS — collapsing the crosslinks pane took its body slot `72 → 0` and restored it. No module authority needed, none taken. |
+| **PANES** — a declaration's PLACE and SIZE (`order` / `height`) | REPLICATED (declared, minted) | `provident-electron@0.1.11` (`CH-297`/`D-561`) writes a declaration's `order` as the record's creation `index` and its `width`/`height` as the creation figure; the stored `index`/figures stay the operator's after that. `astrographer-shell` declares `order: 0` + `height: 160` on `pane-settings` and `order: 1` on `pane-search`, so the stage-mode control stands FIRST in the right rail at the rail's **`scrollTop 0`** (before: 6th of 7, reach cost 244 px) in a pane whose measured `clientHeight` is the declared **160** (before: the family's 100). Asserted node-side (declaration → record index/figure → composed order, and that every undeclared pane keeps 100) and live (`verify:rich`: rail at rest, the declared `clientHeight`, the hit tests and a real press at `scrollTop 0`). Closed: **D-66**, **D-67**. |
 | **PANES** — doc-nav tree | REPLICATED (dynamic forest) | Folder order from the corpus, member counts, expand/collapse, current marker, and a **Recent** section from the session family; asserted. |
 | **PANES** — cross-links | REPLICATED | Per-document outgoing rows shown/hidden on open; title updates; asserted. |
 | **PANES** — search | REPLICATED | Calls the main half's `rag_query` (BM25, `folder:`/`tag:` modifiers, top-K); the local mirror is the fallback; asserted. | The search TAB renders the answer's assembled grounding set too: a citation row per context node with its line span in the rendered markdown, and the markdown itself as authored text; asserted in the suite and LIVE (`verify:rich` reads the citation's rendered height). The pane also carries the query MODE (flat/graph toggle) and a graph answer's provenance — hop rows and the blocked traversals — plus the STORE ADDRESSING (default → all stores → the engine alone, with per-store context rows and per-row attribution, `search-error` when a store cannot answer); asserted in the suite and LIVE (`verify:gnosis` asserts the pane's engine context with the bridge up).

@@ -265,11 +265,13 @@ durable tier), the typed caret in `session.display` restored on reopen, boot pay
 **206,597 B**. Batteries, sequentially: main **729**, event **15**, panes **4**, display **7**, rich **156**, gnosis **50**, template **12**.
 Two figures corrected in `DEFECTS.md`: the pane set is 10 across the four modules **instead of 13** (plus the host's `pane-menus`), and the
 settings pane is **still 6th of 7** in the right rail — the earlier "stale" note was wrong.
-**Then owed.** Nothing on the U7 port. **Next:** the parked upstream asks — D-66/D-67 fixed in the foundation TREE only (`D-561`, prepared
-not published), D-68/D-69/FR-21 still owed on the deployed package — and D-62/D-63/D-58's obligations for any new surface.
+**Then owed.** Nothing on the U7 port. **Next:** the parked upstream asks — **D-66/D-67 CLOSED `2026-12-17`** (`A1`:
+`provident-electron@0.1.11`, published, `types.d.ts:514` `order` + the declared `height` at the mint; the shell declares `order` 0/1 and
+`height: 160`), D-68/D-69/FR-21's neighbours still owed on the deployed package — and D-62/D-63/D-58's obligations for any new surface.
 
-**Read this before touching the deployment:** it is composed from the PUBLISHED `provident-electron@0.1.10`
-(`[deploy] artifact source: the published package`); `../Provident-Electron` and `../Gnosis` are read-only. Gate = `build-modules` +
+**Read this before touching the deployment:** it is composed from the PUBLISHED `provident-electron@0.1.11`
+(`[deploy] artifact source: the published package`; `dist` byte-identical to the foundation tree at `7d68d83`, `CH-299`);
+`../Provident-Electron` and `../Gnosis` are read-only. Gate = `build-modules` +
 `deploy --no-build` → `preflight` → `typecheck` → `verify` → `verify:event` → `verify:panes` → `verify:display` → `verify:rich` →
 `verify:gnosis` → `verify:template`, sequentially, one instance at a time, every instance shut down. **Baseline after U7a:** main 708,
 event 15, panes 4, display 7, rich 150, gnosis 50, template 9/9; boot payload 180,440. **Baseline after U7b (re-measured `2026-12-15`,
@@ -278,10 +280,12 @@ sequentially):** main 729, event 15, panes 4, display 7, rich 156, gnosis 50, te
 Writes are POLLED to `committed` (D-61: the realm data port comes up seconds after readiness), and the page assembly is re-asserted
 before gestures (D-60/D-63).
 
-**Open upstream asks (do not patch the package):** D-66 (a declared pane height is inert), D-67 (no pane order — the settings pane is
-6th of 7), D-68 (`dispatch` races the id mirror), D-69 (`render.mount` accepts only the declared pane body), D-62 (a textarea's `.value`
-is in no agent read), D-63 (a composition emits no descriptor for a declared stage page), D-58 (an emit cannot address one subscriber),
-plus **D-65** (the published tarball ships no `docs/`) — filed as `foundation-requests/FR-21-pane-order-and-size.md` for the layout pair.
+**Open upstream asks (do not patch the package):** ~~D-66~~ (**CLOSED `2026-12-17`**: a declared pane height is applied at the mint —
+`0.1.11`), ~~D-67~~ (**CLOSED `2026-12-17`**: a declaration states its place via `order` — `0.1.11`), D-68 (`dispatch` races the id
+mirror), D-69 (`render.mount` accepts only the declared pane body), D-62 (a textarea's `.value` is in no agent read), D-63 (a
+composition emits no descriptor for a declared stage page), D-58 (an emit cannot address one subscriber), plus **D-65** (the published
+tarball ships no `docs/` — `0.1.11`'s README now points at the source repository's tag, so the ask is answered at the pointer level) —
+`foundation-requests/FR-21-pane-order-and-size.md` carries the layout pair's record, now ANSWERED in the published package.
 
 **Decided, do not re-litigate:** undo/redo is NOT a stage capability and is not to be added (see the DECIDED line above); `surfaceMode`
 stays page-local view state; the settings pane owns the mode control; the three duplicate panes go in one port.

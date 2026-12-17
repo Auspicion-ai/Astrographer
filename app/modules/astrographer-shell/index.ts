@@ -159,16 +159,18 @@ const settingsPane = pane({
     // pane". `workspace.stageMode` is a PER-APP PREFERENCE that DECIDES which surface stands, so its control is a settings
     // control and the document page authors none (the stage's `stage-mode-control` retires with this move). THREE options,
     // not two: with the page's cycle button gone, `read` must stay reachable by the operator. The group is FIRST in the
-    // pane and its rows are STATIC AUTHORED nodes, for two measured reasons: (a) the pane body is a 72 px scrollport at the
-    // foundation's figure, so the standing surface's control has to stand inside it at `bodyScrollTop 0` (G2's lesson — a
-    // control the operator cannot reach is not a control), and only the authored container holds the pane's first rows (the
-    // painted `settings-list` is its declared body and stands after them); (b) a static row is never re-minted, so the mode
-    // control's ids, handlers and hit boxes survive every repaint — the state is painted INTO them (`paintStageModeGroup`).
-    // MEASURED FIT (the live rows pin it): at 980×720 the pane's body is 75×72 px, the label line 13 px, each option 16 px —
-    // so label + all three options stand INSIDE the body's first viewport at `bodyScrollTop 0` (13+3×16+2 margins = 63 px).
-    // The VALUE row wraps to 26 px at that width and therefore sits one short in-pane scroll below them: the SELECTED option
-    // (bold + outlined by the sheet) is the visible indicator, and the value row is the exact one. 0.7rem is the pane's own
-    // width talking, not a style choice — at the `.hint` 16 px the label alone wraps to 66 px and the group cannot fit.
+    // pane and its rows are STATIC AUTHORED nodes, for two measured reasons: (a) the control has to stand inside the pane
+    // body's FIRST viewport at `bodyScrollTop 0` (G2's lesson — a control the operator cannot reach is not a control), and
+    // only the authored container holds the pane's first rows (the painted `settings-list` is its declared body and stands
+    // after them); (b) a static row is never re-minted, so the mode control's ids, handlers and hit boxes survive every
+    // repaint — the state is painted INTO them (`paintStageModeGroup`).
+    // **MEASURED FIT, AT THE RESTORED SIZE (A1, `provident-electron@0.1.11`)**: the pane DECLARES `height: 160`, so the body
+    // is 132 px at 980×720 (the head row takes 28) and holds the whole group authored at 0.8rem — label 29 px (it wraps in
+    // the 60 px-wide body), each option 18 px, the value row 29 px: 118 px, all of it inside the body's first viewport at
+    // `bodyScrollTop 0`, with the value row no longer a scroll below the fold. **0.8rem IS THE WIDTH'S CEILING, NOT A STYLE
+    // CHOICE**: the rail body is 60 px wide at the 90 px right zone, and "Markdown" measures 59 px at 12.8 px (it measured 74
+    // at the inherited 16 px, which clipped). The height was the OTHER half of the old 0.7rem compaction — that figure is gone
+    // with the 100 px pane it existed for. The live rows pin all of it (`verify:rich`'s S1 block).
     { type: 'div', css: { id: 'settings-stage-mode-label', classes: ['hint', 'settings-mode-head'] }, props: { id: 'settings-stage-mode-label' }, content: 'Stage mode' },
     button('settings-stage-mode-markdown', 'Markdown', 'settings-stage-mode-markdown', 'click', ['btn', 'settings-mode-option']),
     button('settings-stage-mode-html', 'HTML', 'settings-stage-mode-html', 'click', ['btn', 'settings-mode-option']),
@@ -1634,15 +1636,16 @@ const manifest: AppModuleManifest = {
     // the corpus/retrieval/gnosis modules already own, and the census must name ONE module per id.
     styles: [{
       id: 'astrographer',
-      // THE MODE GROUP'S OWN TWO RULES (S1): the three options stand on ONE line inside the settings pane's 72 px body
-      // scrollport (so they are reachable at `scrollTop 0` — the live battery hit-tests them there), and the SELECTED option
-      // is stated in the sheet rather than as a per-element inline style (D-54: an inline style is repeated on every paint
-      // and every agent read).
+      // THE MODE GROUP'S OWN RULES (S1, A1): label, three options and the value row at 0.8rem — the largest type size the
+      // 60 px-wide rail body holds ("Markdown" measures 59 px at it; the inherited 16 px measured 74 and clipped), inside the
+      // height the pane DECLARES (160 px → a 132 px body), and the SELECTED option is stated in the sheet rather than as a
+      // per-element inline style (D-54: an inline style is repeated on every paint and every agent read). The label WRAPS: at
+      // 0.8rem a `nowrap` line overflows the body's width (72 px measured), and an overflowing label is not a readable one.
       // **THE ROW CLASSES STAY AND `.astro-doc` RETIRES (U7b)**: `.astro-row`/`.astro-row.is-current`/`.astro-folder` are still
       // AUTHORED BY THIS MODULE (the search pane's result rows and the search page's result rows) and reused by the corpus
       // module's tree and the gnosis module's lists, so they are the app's row typography, not a retired pane's rule.
       // `.astro-doc` was the shell's document-page container and its page is gone — an orphan rule is removed, not left.
-      text: '.astro-row { padding: 0.15rem 0; color: var(--provident-ink, var(--fg)); }\n.astro-row.is-current { font-weight: 700; color: var(--provident-ink, var(--fg)); }\n.astro-folder { margin-top: 0.5rem; font-weight: 700; }\n.settings-mode-head { display: block; margin: 0; font-size: 0.7rem; line-height: 1.15; white-space: nowrap; }\n.settings-mode-value { display: block; margin: 0.1rem 0 0 0; font-size: 0.7rem; line-height: 1.15; }\n.settings-mode-option { display: block; width: 100%; margin: 0.08rem 0 0 0; padding: 0; font-size: 0.7rem; line-height: 1.1; text-align: left; }\n.settings-mode-option.is-selected { font-weight: 700; outline: 1px solid var(--provident-ink, var(--fg)); }',
+      text: '.astro-row { padding: 0.15rem 0; color: var(--provident-ink, var(--fg)); }\n.astro-row.is-current { font-weight: 700; color: var(--provident-ink, var(--fg)); }\n.astro-folder { margin-top: 0.5rem; font-weight: 700; }\n.settings-mode-head { display: block; margin: 0; font-size: 0.8rem; line-height: 1.15; }\n.settings-mode-value { display: block; margin: 0.1rem 0 0 0; font-size: 0.8rem; line-height: 1.15; }\n.settings-mode-option { display: block; width: 100%; margin: 0.08rem 0 0 0; padding: 0; font-size: 0.8rem; line-height: 1.1; text-align: left; }\n.settings-mode-option.is-selected { font-weight: 700; outline: 1px solid var(--provident-ink, var(--fg)); }',
     }],
     // THE OPERATOR SECTION: the frame is the host's, the fill is the module's ('settings-astrographer-shell-search').
     settings: [{ id: 'search', label: 'Search' }],
@@ -1666,11 +1669,20 @@ const manifest: AppModuleManifest = {
     // panes (`pane-doc-nav`/`pane-crosslinks`/`pane-history`) are GONE, with their forests, paints and actions: they stood in
     // the same zones as `astrographer-corpus`'s own three panes painting the same rows from this module's mirror.
     // NO GNOSIS PANE HERE (U6a): astrographer-gnosis declares the four engine panes and authors their bodies.
-    // NO DECLARED `height` HERE: `PaneDeclaration.height` is documented as the creation default but `0.1.10` creates every
-    // pane at the foundation's own figure (measured: 100 px on a fresh profile), so a declaration cannot size its pane.
+    // `height`/`order` ARE DECLARED BELOW (A1): `0.1.10` created every pane at the foundation's own 100 px however it was
+    // declared (D-66/D-67); `0.1.11` honours both members at the mint, and this module states them.
     panes: [
-      { paneId: paneNodeId('search'), zone: 'right', head: paneHeadId('search'), body: paneBodyId('search') },
-      { paneId: paneNodeId('settings'), zone: 'right', head: paneHeadId('settings'), body: paneBodyId('settings') },
+      // **A1: THE SHELL'S PANES STATE THEIR PLACE AND THEIR SIZE** (`provident-electron@0.1.11`, `CH-297`/`D-561`; the app's
+      // D-66/D-67). The declaration's `order` is written as the record's creation `index` and its `height` as the record's
+      // creation figure; the stored `index`/figures remain the OPERATOR's after that (a drag rewrites them and wins — nothing
+      // in this module reads or rewrites the record). Order 0/1 puts the settings pane FIRST in the right rail and the search
+      // pane second, so the stage-mode control (S1) is reachable at the rail's `scrollTop 0` instead of at the rail's whole
+      // 244 px of scroll (the pre-A1 measurement: 6th of 7 panes, y=690 in a 456 px viewport).
+      // **THE HEIGHT IS 160 BECAUSE THE GROUP NEEDS IT**: the pane's head row takes 28 px, so the body is 132 px, which holds
+      // the mode group at the size the sheet authors (label 29 + three options 18 each + value 29 = 118 px, measured live).
+      // At the family's 100 px the body is 72 px and the group cannot fit — which is why the sheet was compacted to 0.7rem.
+      { paneId: paneNodeId('search'), zone: 'right', order: 1, head: paneHeadId('search'), body: paneBodyId('search') },
+      { paneId: paneNodeId('settings'), zone: 'right', order: 0, height: 160, head: paneHeadId('settings'), body: paneBodyId('settings') },
       // NO 'editor' PANE (U7a): its body was the retired document surface's controls.
       // NO corpus-content PANE (U7b): the tree, the cross-links and the history are the corpus module's three.
     ],

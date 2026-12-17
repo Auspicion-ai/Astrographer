@@ -944,6 +944,69 @@ async function main() {
     const paneLeft = await waitFor('pane-left', (html) => /<[^>]*id="pane-corpus-doc-nav"[^>]*class="[^"]*pane-in-left/.test(html))
     check('the pane returns to its zone', /<[^>]*id="pane-corpus-doc-nav"[^>]*class="[^"]*pane-in-left/.test(paneLeft), paneLeft.slice(0, 220))
 
+    // ---- A1 (FR-21 / D-561 → the app's D-66 + D-67): A DECLARATION STATES ITS PLACE AND ITS SIZE, AND THE MINT HONOURS
+    // BOTH. The three layers this block can see without a CDP session: the DEPLOYED ARTIFACT's declarations (node), the
+    // RECORD the mint wrote (the assembled app, read through `provident.data.read`), and the COMPOSED ORDER in the rendered
+    // html. The DOM geometry (the rail's `scrollTop`, the pane's measured `clientHeight`, the press) is `verify:rich`'s S1
+    // block — a node suite has no layout (RCA-12).
+    const shellDeployed = JSON.parse(readFileSync(join(RUNTIME, 'modules', 'astrographer-shell.json'), 'utf8'))
+    const declaredPane = (paneId) => (shellDeployed.capabilities?.panes ?? []).find((entry) => entry.paneId === paneId) ?? {}
+    const settingsDeclared = declaredPane('pane-settings')
+    const searchDeclared = declaredPane('pane-search')
+    console.log(`[verify] A1 declarations: ${JSON.stringify({ settings: { order: settingsDeclared.order, height: settingsDeclared.height, width: settingsDeclared.width }, search: { order: searchDeclared.order } })}`)
+    check('A1 (D-67): the shell DECLARES the place of both its panes (pane-settings order 0, pane-search order 1 — the rail\'s front two, stated rather than inherited)',
+      settingsDeclared.order === 0 && searchDeclared.order === 1,
+      JSON.stringify({ settings: settingsDeclared.order, search: searchDeclared.order }))
+    check('A1 (D-66): the shell DECLARES pane-settings\' height (160 px: the settings group at its restored size plus the pane head)',
+      settingsDeclared.height === 160,
+      JSON.stringify({ height: settingsDeclared.height, width: settingsDeclared.width }))
+    // THE RECORD THE MINT WROTE — a fresh profile (this suite deletes it), so `index`/`height` are the CREATION figures.
+    const readPanes = async () => {
+      let held = textOf(await client.callTool({ name: 'provident.data.read', arguments: { path: ['panes'] } }))
+      for (let attempt = 0; attempt < 3 && held.status !== 'read'; attempt += 1) {
+        await sleep(800)
+        held = textOf(await client.callTool({ name: 'provident.data.read', arguments: { path: ['panes'] } }))
+      }
+      return held.value ?? {}
+    }
+    const a1Held = await readPanes()
+    const figure = (paneId, member) => {
+      const row = a1Held[paneId] ?? {}
+      const held = row[member]
+      return held !== null && typeof held === 'object' && 'value' in held ? held.value : held
+    }
+    check('A1 (D-67): the mint writes the DECLARED order as the record\'s index (pane-settings 0, pane-search 1) — the stored index stays the operator\'s after creation',
+      figure('pane-settings', 'index') === 0 && figure('pane-search', 'index') === 1,
+      JSON.stringify({ settings: figure('pane-settings', 'index'), search: figure('pane-search', 'index') }))
+    check('A1 (D-66): the mint applies the DECLARED height at creation (160, not the family\'s 100)',
+      figure('pane-settings', 'height') === 160 && figure('pane-settings', 'width') === 100,
+      JSON.stringify({ height: figure('pane-settings', 'height'), width: figure('pane-settings', 'width') }))
+    // **THE RECORDS ARE NOT REWRITTEN** — the change is two declarations, not a re-figuring of the operator's panes: every
+    // other pane keeps the family's figure, and the set is still the eleven panes the composition stands.
+    const untouchedPanes = ['pane-gnosis-engine-query', 'pane-gnosis-engine-status', 'pane-gnosis-engine-documents', 'pane-gnosis-engine-wikis', 'pane-template-editor', 'pane-corpus-doc-nav', 'pane-corpus-crosslinks', 'pane-corpus-history', 'pane-menus']
+    const heldPaneIds = Object.keys(a1Held).filter((key) => key.startsWith('pane-'))
+    check('A1: every pane that declares no figure keeps the family default (the declaration, not a record rewrite, is what changed)',
+      heldPaneIds.length === 11 && untouchedPanes.every((paneId) => figure(paneId, 'width') === 100 && figure(paneId, 'height') === 100),
+      JSON.stringify({ panes: heldPaneIds.length, figures: untouchedPanes.map((paneId) => [paneId, figure(paneId, 'width'), figure(paneId, 'height')]) }).slice(0, 400))
+    // THE COMPOSED ORDER (the zone filter over the record's flat order): the declaration promotes both shell panes to the
+    // FRONT of the right rail; the gnosis module's four and the template module's one follow in their activation order.
+    const rightRail = [...paneLeft.matchAll(/<[^>]*id="(pane-[^"]+)"[^>]*class="[^"]*pane-in-right[^"]*"/g)].map((match) => match[1])
+    check('A1 (D-67): the composed right rail stands pane-settings FIRST and pane-search second (the declaration, not the activation order)',
+      rightRail[0] === 'pane-settings' && rightRail[1] === 'pane-search' && rightRail.length === 7,
+      rightRail.join(' > '))
+    // THE SHEET'S OWN FIGURES: the settings group is authored at its RESTORED size (0.8rem — the largest that fits the
+    // 60 px-wide rail body: "Markdown" measures 59 px at it) and the label is allowed to WRAP instead of overflowing the
+    // body as a `nowrap` line (both measured in verify:rich, which owns the geometry).
+    const a1Sheet = (String(paneLeft).match(/\.settings-mode-head[^}]*\}/) ?? [''])[0]
+      + (String(paneLeft).match(/\.settings-mode-value[^}]*\}/) ?? [''])[0]
+      + (String(paneLeft).match(/\.settings-mode-option[^}]*\}/) ?? [''])[0]
+    check('A1: the settings group is authored at the restored size (head, value and options at 0.8rem; no `nowrap`)',
+      /\.settings-mode-head\s*\{[^}]*font-size:\s*0\.8rem/.test(a1Sheet)
+        && /\.settings-mode-value\s*\{[^}]*font-size:\s*0\.8rem/.test(a1Sheet)
+        && /\.settings-mode-option\s*\{[^}]*font-size:\s*0\.8rem/.test(a1Sheet)
+        && !/white-space:\s*nowrap/.test(a1Sheet),
+      a1Sheet.slice(0, 400))
+
     // The old authored pool had 24 rows; the runtime forest has no ceiling. Create past 24 and
     // assert the last row is a real rendered node (the event repaint carries each one).
     const bulk = []

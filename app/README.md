@@ -2,9 +2,10 @@
 
 This project is an **attempt to replicate the Astrographer app as modules** loaded onto
 the adjacent `../Provident-Electron` foundation **unchanged**. The deployed artifact source is the **published
-`provident-electron@0.1.10`** (`node_modules/provident-electron`, whose `dist` is byte-identical to the source tree at
-`7863a53` — FOUNDATION-UPDATE HUNDRED-AND-TWENTIETH), a production build that excludes the sample module and ships the
-foundation's `menus` + `workspace` set. (The earlier `d16ae12`/CH-240 tree is historical.)
+`provident-electron@0.1.11`** (`node_modules/provident-electron`, whose `dist` is byte-identical to the source tree at
+`7d68d83` — FOUNDATION-UPDATE HUNDRED-AND-THIRTY-NINTH / `CH-299`), a production build that excludes the sample module and
+ships the foundation's `menus` + `workspace` set. (The earlier `d16ae12`/CH-240 tree and the `0.1.10` deployment —
+`7863a53` — are historical.)
 No file under the foundation's git tree is edited: its own `npm run build:foundation` is
 invoked, its `dist/` is copied into `runtime/`, and this project's module manifests are
 added to the directory the boot seeds.
@@ -155,13 +156,14 @@ switch a branch out from under a working copy or strand a stash (which is exactl
 ## Live acceptance
 
 `npm run check` boots the assembled app over stdio and drives only the public MCP surface.
-It passes **832 checks**; `npm run verify:event` adds **15 event checks**; `npm run verify:panes` adds the
-**4 live pointer checks**, `npm run verify:template` the **12 third-boot durable-record checks** (the two rows D-70
+It passes **845 checks**; `npm run verify:event` adds **15 event checks**; `npm run verify:panes` adds the
+**4 live pointer checks**, `npm run verify:template` the **14 third-boot durable-record checks** (the two rows D-70
 made red are green since U7a closed it, and U7b added the fold/restore rows), `npm run verify:display` the **7
-display-state checks**, `npm run verify:rich` the **156 live UI checks**
+display-state checks**, `npm run verify:rich` the **195 live UI checks**
 (the W1/W2 rendered-and-source arms, the rich caret loop, the graph's pointer/keyboard map, the G2 HUD geometry and
-ownership, the 0.1.10 zone-collapse lanes/body-scroll/window-resize rows, the S1 settings-mode presses), and
-`npm run verify:gnosis` the **50 live engine checks** (READY, a query, the stream's chunks, the mirrored corpus
+ownership, the 0.1.10 zone-collapse lanes/body-scroll/window-resize rows, the S1 settings-mode presses, and A1's rail-at-rest
+and declared-pane-height rows), and
+`npm run verify:gnosis` the **105 live engine checks** (READY, a query, the stream's chunks, the mirrored corpus
 answering with a snippet, the pane's painted answer, the audit rows, the wiki/document CRUD family, the three
 engine panes and a UI create→select→delete round trip — each a **single settled answer**, because the tool door
 awaits an async handler):
@@ -204,8 +206,9 @@ PASS  the stage reaches get_markdown
 ```
 
 *(The excerpt above is abridged and keeps an earlier run's wording; the authoritative figures are the ones stated
-above — re-measured `2026-12-15`, sequentially: main 729 · event 15 · panes 4 · template 12 · display 7 · rich 156 ·
-gnosis 50.)*
+above — re-measured `2026-12-17`, sequentially, on `provident-electron@0.1.11`: main 845 · paths 19 · corpus-unit 87 ·
+cascade-persist 10 · event 15 · panes 4 · template 14 · display 7 · rich 195 · gnosis 105 · `npm run check` exit 0 with
+966 PASS rows.)*
 
 Event battery (`npm run verify:event`):
 

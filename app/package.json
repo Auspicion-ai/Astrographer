@@ -34,7 +34,7 @@
     "verify:paths": "node scripts/verify-repo-paths.mjs"
   },
   "dependencies": {
-    "provident-electron": "^0.1.10",
+    "provident-electron": "^0.1.11",
     "provident-storeroom": "^2.2.1"
   },
   "devDependencies": {

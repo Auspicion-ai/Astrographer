@@ -1,5 +1,68 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-THIRTY-NINTH UPDATE — A1: the pane declaration states its PLACE and its SIZE, and `provident-electron@0.1.11` is adopted (2026-12-17)
+
+**The unit.** ONE adoption plus the two declarations it buys: the deployment moves from the published `provident-electron@0.1.10` to the
+published **`0.1.11`** (`^0.1.11`), and `astrographer-shell` declares `order: 0` + `height: 160` on `pane-settings` and `order: 1` on
+`pane-search`. **D-66 and D-67 are CLOSED** (both were "fixed in the tree, not in the published package" until this release), and
+**FR-21 is ANSWERED in the published package**. No tool, no event, no family, no pane id changed; the two declarations are creation values
+— the operator's stored `index`/figures still win and no record is rewritten.
+
+**1 — THE BUMP, VERIFIED FROM THE ARTIFACT.** `npm view provident-electron dist-tags` → `{ latest: '0.1.11' }`; the packed tarball is
+`provident-electron-0.1.11.tgz`, `shasum 033631ac08ea8269debd633aa0affe36a7ad298b`, **20 files / 7,435,462 B unpacked**. Extracted into a
+temp dir, its `dist` is **byte-identical** to the foundation's build tree at **`7d68d83`** (`CH-299`) — `diff -r package/dist
+../Provident-Electron/dist` prints nothing — and identical to the installed `node_modules/provident-electron/dist`. The declaration is in
+the artifact: `dist/types/types.d.ts` **line 514** carries `readonly order?: number` (`0.1.10`'s types do not). The composed renderer
+resolves it at the mint: `renderer.js`'s realm view plan feeds `paneSizeOf` (the declaration's `width`/`height`) and `paneOrderOf` (the
+declared `order`, else the declaration's own position) into `viewPanesPlaceholder`, which writes `width`/`height` and the creation `index`
+— the same three names the live DOM then shows. `npm run deploy` prints `[deploy] artifact source: the published package
+(.../node_modules/provident-electron/dist)`.
+
+**2 — WHAT ELSE `CH-299` CHANGED (read in `../Provident-Electron`; nothing there was edited).** Beyond moving the version and correcting
+`0.1.10`'s tag, the commit **corrects the record that had claimed FR-21 shipped in `0.1.10`**: `0.1.10` was published
+`2026-12-15T21:25:28Z` from `7863a53`, five hours *before* `CH-297` (`1f4ba19`, `2026-12-16T02:45:43Z`), the published
+`types.d.ts` has no `order`, and the `paneSizeOf`/`paneOrderOf` names the first verification cited are the pre-existing view-client and
+drag lookups. So the tag `v0.1.10` was moved from `1f4ba19` to `7863a53`, `strata/records/foundation-010-publication.md` was rewritten
+(title, tag, a "what it carries — and what it does NOT" section, why the first tag was wrong), a new
+`strata/records/foundation-011-prepublish.md` was written, `strata/decisions.md` gained `D-563` (0.1.11 is prepared for FR-21 only) and the
+corrected reading above, `strata/records/foundation-release.md`'s superseded pointer was narrowed to D-557 + D-560, `README.md` was
+corrected — **and gained a paragraph answering FR-21's neighbour D-65**: the contract docs are in the source repository, not the tarball,
+with a link to the tag's `docs/`. `demo/pane-drag-demo/demo.mjs` was rebuilt (its `package.json` `@source` hash only; D-118). **No code
+changed**: the packaged tree is `CH-297`'s.
+
+**3 — THE BUMP IS GREEN ON ITS OWN (the required standalone pass, before any module change).** `verify:paths` **19/19** (including "the
+installed provident-electron satisfies the declared range — ^0.1.11 → 0.1.11"), `typecheck` clean, `preflight` **GREEN** (boot reached
+readiness via `[provident-census]` in 1.6 s). *One harness note, not a finding:* `preflight` must run after `deploy` — the first attempt
+here ran it concurrently with `deploy`'s `rm -rf runtime` and failed by name (`provident-electron does not resolve from the
+deployment`). The gate is sequential for exactly this reason.
+
+**4 — THE PAYOFF, MEASURED BEFORE AND AFTER (980×720, fresh profile, live CDP).** *Before* (the adopted `0.1.11` with no declarations —
+the figures the `0.1.10` rows carry): the right rail composed `pane-settings` **6th of 7** at y=690 in a 456 px viewport, rail
+`scrollHeight - clientHeight = 244`; the pane minted at the family's **100 px** (body 72) and the settings group was compacted to
+**0.7rem** (93 px) to fit; at rail `scrollTop 0` the HTML option's centre (920,744) was **below the window** — `elementFromPoint` → `null`.
+*After*: the rail composes `pane-settings` (y 190, **160 px**, body 132), `pane-search`, then the gnosis four and the template pane; the
+group is authored at **0.8rem** (118 px: label 29 wrapping in the 60 px body, three options 18 each, value 29) and stands wholly inside
+the body's first viewport at `bodyScrollTop 0`; **the rail is at `scrollTop 0`**, all three options hit-test to their own ids, and a REAL
+press on `settings-stage-mode-html` at (920,263) flips the stage to the rendered html surface (`htmlHeight 198`) and writes
+`stageMode: 'rich'` at `tier:file`. The rail still scrolls the six panes below it (`scrollHeight - clientHeight = 304`) — no scrollbar
+regression — and every pane that declares no figure still mints at 100 px.
+**0.8rem IS THE WIDTH'S CEILING, NOT A TASTE:** the rail body is 60 px wide, "Markdown" measures 59 px at 12.8 px and 74 px at the
+inherited 16 px (which clipped), so the height bought the group's vertical fit and the width still bounds its type size. The label's
+`white-space: nowrap` is gone (a nowrap line measured 72–90 px in that body).
+
+**5 — THE ROWS.** `verify` (+7): the deployed artifact DECLARES order 0/1 and height 160; the mint writes them as the record's `index`/figure
+(0, 1, 160 — not the family's 100); every pane that declares no figure keeps 100 and the record set is still eleven; the composed right
+rail stands `pane-settings` first and `pane-search` second; the sheet authors the group at 0.8rem with no `nowrap`. `verify:rich` (+2, and 5
+rows re-stated): the rail at `scrollTop 0` with the pane FIRST and wholly in view; the pane's measured `clientHeight` **is** the declared
+figure (160, not 100); no scrollbar regression; the three options hit-testable at rest; the HTML press carries `railScrollTop: 0` and
+`hit: settings-stage-mode-html`; the S2/S2b/S2c chip rows unchanged and green.
+
+**6 — THE GATE (sequential, one instance at a time, every instance shut down).** `typecheck` clean, `verify:paths` **19**, `verify`
+**845** (+7), `verify:corpus-unit` **87**, `verify:cascade-persist` **10**, `verify:event` **15**, `verify:panes` **4**, `verify:display`
+**7**, `verify:rich` **195** (+2), `verify:gnosis` **105**, `verify:template` **14**, `rm -rf profile && npm run check` **exit 0 (966 PASS
+rows** = paths 19 + verify 845 + corpus-unit 87 + event 15). **Layer (RCA-12):** the node rows are ENVELOPE + assembled-app reads through
+MCP; the geometry/press rows are ASSEMBLED/renderer (CDP) — the node suite alone cannot see a rail's scroll or a pane's `clientHeight`.
+
 ## HUNDRED-AND-THIRTY-EIGHTH UPDATE — E1c: the FACT WRITE lands on the wire and the reverse filters finally SELECT (2026-12-17)
 
 **The unit.** ONE tool, `gnosis_fact_create`, consuming ER-01W W1's `POST /graph/facts` on `origin/main` **`13f9fda`** — CREATE only,

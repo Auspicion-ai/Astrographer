@@ -8,9 +8,10 @@
 // The scenario is the operator's: place the caret MID-TEXT, type one character, and require that the character lands at
 // the caret, the caret follows it, the editor keeps its content (never the blank-over-model regression), and the model
 // stores the typed change.
-import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, RUNTIME, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation } from './lib.mjs'
 import { spawn } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 
 const CAPS = declareCapabilities('verify-rich', { transport: 'http', dom: 'cdp', guard: 'child' })
 void CAPS
@@ -1833,15 +1834,25 @@ try {
   // pointer press lands on it — G2's lesson: a control the operator cannot reach is not a control), does the press switch the
   // stage's surface WITHOUT a reload, does the pane's value row name the standing value, and did the choice reach the DURABLE
   // tier so a boot comes back to it?
-  // **TWO SCROLLPORTS, MEASURED SEPARATELY**: the settings pane stands in the RIGHT RAIL, which scrolls (CH-293), and the
-  // pane's own BODY is a 72 px scrollport at the foundation's figure (`0.1.10` ignores a declaration's `height`, so a module
-  // cannot size its pane — DEFECTS D-66). The rows therefore prove BOTH halves honestly: the mode group stands in the pane
-  // body's FIRST viewport at `bodyScrollTop 0` (the pane's own scroll never hides it), and the pane is brought into view by
-  // the rail's own scroll before the press (the composed right-rail order is the modules' activation order — gnosis, shell,
-  // template — so the settings pane is 6th of 7 and cannot be promoted by any declaration this repo can write).
+  // **TWO SCROLLPORTS, MEASURED SEPARATELY — AND SINCE A1 NEITHER OF THEM HAS TO BE SCROLLED TO REACH THE CONTROL.** The settings
+  // pane stands in the RIGHT RAIL, which still scrolls its OTHER panes (CH-293), and the pane's own BODY is its own scrollport.
+  // `provident-electron@0.1.11` honours a declaration's `order` and `height` (`CH-297`/`D-561`, adopted here as A1), so the shell
+  // DECLARES `pane-settings` at the FRONT of the rail with a height that holds the mode group at its restored size — the rows
+  // below therefore prove the payoff, not a workaround: the rail is at `scrollTop 0`, the pane's measured `clientHeight` IS the
+  // declared figure, the whole group stands in the body's first viewport at `bodyScrollTop 0`, and the three options answer
+  // their OWN ids to `elementFromPoint` (G2's lesson: a control the operator cannot reach is not a control).
+  // **THE BEFORE FIGURES THIS BLOCK REPLACES** (measured 2026-12-17 on the adopted `0.1.11` BEFORE the two declarations were added —
+  // the identical figures the `0.1.10` rows carry — 980×720, fresh profile): the rail composed the
+  // settings pane 6th of 7 at y=690 in a 456 px viewport, `rail.scrollHeight - clientHeight = 244`, and the press needed that
+  // WHOLE 244 px of rail scroll; the pane minted at the family's 100 px (body 72) and the group was compacted to 0.7rem to fit.
   // Every write is POLLED to its answer (D-61) and the stage page is re-asserted NON-DESTRUCTIVELY through
   // `stage_show {page:'document'}` (D-60) — never a `stage_set`, which would clobber the operator's document.
   {
+    // THE DECLARED FIGURE, from the DEPLOYED artifact (the same bytes the app loaded) — the row compares the DECLARATION with
+    // the measured DOM, so a stale deployment fails here instead of being read as a pass.
+    const shellArtifact = JSON.parse(readFileSync(join(RUNTIME, 'modules', 'astrographer-shell.json'), 'utf8'))
+    const settingsDeclaration = (shellArtifact.capabilities?.panes ?? []).find((entry) => entry.paneId === 'pane-settings') ?? {}
+    const declaredHeight = settingsDeclaration.height
     const s1State = () => evaluate(`(() => {
       const right = document.getElementById('right')
       const pane = document.getElementById('pane-settings')
@@ -1871,6 +1882,9 @@ try {
       return {
         rightScrollTop: right ? right.scrollTop : null,
         rightScrollMax: right ? Math.round(right.scrollHeight - right.clientHeight) : null,
+        rightOverflowY: right ? getComputedStyle(right).overflowY : null,
+        rightPaneOrder: right ? [...right.querySelectorAll('[id^="pane-"]')].map((el) => el.id).filter((id) => !id.startsWith('pane-head-')) : [],
+        paneClient: pane ? pane.clientHeight : null,
         bodyScrollTop: body ? body.scrollTop : null,
         bodyBox: bodyBox,
         paneBox: paneBox,
@@ -1889,45 +1903,56 @@ try {
     check('S1 live: the settings pane stands with the mode group (label + value row + the three options)',
       s1?.paneVisible === true && ['label', 'value', 'markdown', 'html', 'read'].every((key) => s1?.[key]?.present === true),
       JSON.stringify({ pane: s1?.paneVisible, value: s1?.value?.text ?? null, options: ['markdown', 'html', 'read'].map((key) => [key, s1?.[key]?.present ?? false]) }).slice(0, 280))
-    // (i) THE GROUP FITS ITS PANE: the pane body is a 72 px scrollport at the foundation's figure, and the control is the
-    // FIRST content in it — at `bodyScrollTop 0` all three options stand WHOLLY inside the body's client rect.
+    // (i) THE GROUP FITS ITS PANE: the pane body is now a TALLER scrollport (the declared height, not the family's 100 px),
+    // and the control is the FIRST content in it — at `bodyScrollTop 0` all three options stand WHOLLY inside the body's
+    // client rect, at the RESTORED type size.
     check('S1 live: the three options stand in the pane body\'s FIRST viewport at bodyScrollTop 0 (the pane\'s own scroll hides nothing)',
       s1?.bodyScrollTop === 0 && ['markdown', 'html', 'read'].every((key) => s1?.[key]?.inBody === true && (s1?.[key]?.box?.w ?? 0) > 0 && (s1?.[key]?.box?.h ?? 0) > 0),
       JSON.stringify({ bodyScrollTop: s1?.bodyScrollTop, body: s1?.bodyBox, options: ['markdown', 'html', 'read'].map((key) => ({ key, box: s1?.[key]?.box, inBody: s1?.[key]?.inBody })) }).slice(0, 520))
-    // (ii) THE RAIL BRINGS THE PANE INTO VIEW (the operator's gesture): the right rail scrolls, and the settings pane is its
-    // 6th pane in the composed order, so the row states the scroll the reach costs instead of pretending it is free.
-    const s1BringIntoView = async () => {
+    // (ii) **THE PAYOFF, MEASURED: THE PANE'S PLACE AND FIGURE ARE THE DECLARATION'S.** The rail is taken to `scrollTop 0` (the
+    // operator's own at-rest position — NOT scrolled to the pane), and the pane must ALREADY stand FIRST in it and WHOLLY
+    // inside its viewport. Before A1 this cost the rail's whole 244 px; the row states the scroll it cost as a number.
+    const s1AtRest = async () => {
       const scrolled = await evaluate(`(() => {
         const zone = document.getElementById('right')
         const pane = document.getElementById('pane-settings')
         if (!zone || !pane) return null
-        const zr = zone.getBoundingClientRect()
-        const pr = pane.getBoundingClientRect()
-        const wanted = Math.max(0, zone.scrollTop + Math.round(pr.top - zr.top) - 2)
-        zone.scrollTop = wanted
-        return { wanted, actual: Math.round(zone.scrollTop), max: Math.round(zone.scrollHeight - zone.clientHeight) }
+        zone.scrollTop = 0
+        return { actual: Math.round(zone.scrollTop), max: Math.round(zone.scrollHeight - zone.clientHeight), before: null }
       })()`)
       let held = await s1State()
-      for (let attempt = 0; attempt < 20 && held?.paneInView !== true; attempt += 1) { await sleep(200); held = await s1State() }
+      for (let attempt = 0; attempt < 20 && held?.rightScrollTop !== 0; attempt += 1) { await sleep(200); held = await s1State() }
       return { held, scrolled }
     }
-    const s1InView = await s1BringIntoView()
-    s1 = s1InView.held
-    console.log(`[verify-rich-caret] S1 settings pane reach: ${JSON.stringify({ railScroll: s1InView.scrolled, rightScrollTop: s1?.rightScrollTop, rightScrollMax: s1?.rightScrollMax, paneInView: s1?.paneInView, pane: s1?.paneBox, body: s1?.bodyBox, bodyScrollTop: s1?.bodyScrollTop, label: s1?.label, value: s1?.value, markdown: s1?.markdown, html: s1?.html, read: s1?.read, modeButton: s1?.modeButton }).slice(0, 1200)}`)
-    check('S1 live: the settings pane is brought into view by the rail\'s own scroll (its composed place is the right rail\'s 6th)',
-      s1?.paneInView === true && (s1InView.scrolled?.actual ?? 0) > 0 && (s1InView.scrolled?.actual ?? -1) <= (s1InView.scrolled?.max ?? -1),
-      JSON.stringify({ scroll: s1InView.scrolled, paneInView: s1?.paneInView, pane: s1?.paneBox }).slice(0, 340))
-    // (iii) G2'S LESSON AS A ROW: with the pane in view, each option answers its OWN id to `elementFromPoint` and sits inside
-    // the window — "on screen" is a geometry fact, not a presence fact.
-    check('S1 live: the three options are HIT-TESTABLE where they stand (each answers its own id, inside the window)',
-      ['markdown', 'html', 'read'].every((key) => s1?.[key]?.hit === 'settings-stage-mode-' + key && s1?.[key]?.inWindow === true && s1?.[key]?.inBody === true),
+    const s1Rest = await s1AtRest()
+    s1 = s1Rest.held
+    console.log(`[verify-rich-caret] S1 settings pane reach (A1: rail at rest): ${JSON.stringify({ rail: s1Rest.scrolled, rightScrollTop: s1?.rightScrollTop, rightScrollMax: s1?.rightScrollMax, rightOverflowY: s1?.rightOverflowY, rightPaneOrder: s1?.rightPaneOrder, paneInView: s1?.paneInView, paneClient: s1?.paneClient, declaredHeight, pane: s1?.paneBox, body: s1?.bodyBox, bodyScrollTop: s1?.bodyScrollTop, value: s1?.value, markdown: s1?.markdown, html: s1?.html, read: s1?.read, modeButton: s1?.modeButton }).slice(0, 1400)}`)
+    check('S1 live (A1/D-67): the rail stands at scrollTop 0 and the settings pane is FIRST in it and WHOLLY in view (no scroll to reach it: today\'s reach cost 244 px)',
+      s1?.rightScrollTop === 0 && s1?.paneInView === true && s1?.rightPaneOrder?.[0] === 'pane-settings' && s1?.rightPaneOrder?.[1] === 'pane-search',
+      JSON.stringify({ rightScrollTop: s1?.rightScrollTop, paneInView: s1?.paneInView, order: s1?.rightPaneOrder, pane: s1?.paneBox }).slice(0, 400))
+    check('S1 live (A1/D-66): the pane\'s measured clientHeight IS the declared figure (not the family\'s 100)',
+      typeof declaredHeight === 'number' && s1?.paneClient === declaredHeight && s1?.paneClient !== 100,
+      JSON.stringify({ declaredHeight, measured: s1?.paneClient, pane: s1?.paneBox }).slice(0, 240))
+    // NO SCROLLBAR REGRESSION: the rail still scrolls its OTHER panes (the six below it overflow the 456 px viewport), and the
+    // pane's own body is still the scrollport for the settings BELOW the group — the declared height must not turn either into
+    // a clipped box. The group itself must not overflow the body's WIDTH (a restored size that clips "Markdown" is not restored).
+    check('S1 live (A1): no scrollbar regression — the rail still scrolls the panes below it, the body still scrolls the settings below the group, and the group fits the body\'s width',
+      s1?.rightOverflowY === 'auto' && (s1?.rightScrollMax ?? 0) > 0
+        && (s1?.bodyBox?.w ?? 0) > 0 && ['markdown', 'html', 'read'].every((key) => (s1?.[key]?.box?.w ?? 0) <= (s1?.bodyBox?.w ?? 0)),
+      JSON.stringify({ rightOverflowY: s1?.rightOverflowY, rightScrollMax: s1?.rightScrollMax, body: s1?.bodyBox, widths: ['markdown', 'html', 'read'].map((key) => s1?.[key]?.box?.w) }).slice(0, 360))
+    // (iii) G2'S LESSON AS A ROW: at the rail's rest position each option answers its OWN id to `elementFromPoint` and sits
+    // inside the window — "on screen" is a geometry fact, not a presence fact.
+    check('S1 live: the three options are HIT-TESTABLE where they stand (each answers its own id, inside the window, with the rail at rest)',
+      s1?.rightScrollTop === 0 && ['markdown', 'html', 'read'].every((key) => s1?.[key]?.hit === 'settings-stage-mode-' + key && s1?.[key]?.inWindow === true && s1?.[key]?.inBody === true),
       JSON.stringify({ rightScrollTop: s1?.rightScrollTop, bodyScrollTop: s1?.bodyScrollTop, hits: Object.fromEntries(['markdown', 'html', 'read'].map((key) => [key, { hit: s1?.[key]?.hit, box: s1?.[key]?.box, inWindow: s1?.[key]?.inWindow, inBody: s1?.[key]?.inBody }])) }).slice(0, 700))
     check('S1 live: the stage page carries NO mode button (the page control is retired from the assembled DOM too)',
       s1?.modeButton === false, JSON.stringify({ modeButton: s1?.modeButton }).slice(0, 120))
+    // THE PRESS REPORTS THE RAIL'S POSITION IT WAS MADE AT: the payoff row is that it is `0`, i.e. the operator never scrolls.
     const s1Press = async (key) => {
-      const held = (await s1State())?.[key]?.box
-      if (held === null || held === undefined || held.w <= 0 || held.h <= 0) return null
-      const at = { x: held.x + Math.round(held.w / 2), y: held.y + Math.round(held.h / 2) }
+      const held = await s1State()
+      const box = held?.[key]?.box
+      if (box === null || box === undefined || box.w <= 0 || box.h <= 0) return null
+      const at = { x: box.x + Math.round(box.w / 2), y: box.y + Math.round(box.h / 2), railScrollTop: held?.rightScrollTop, bodyScrollTop: held?.bodyScrollTop, hit: held?.[key]?.hit }
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
       await sleep(60)
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 })
@@ -1990,8 +2015,9 @@ try {
     const s1HtmlSurface = await s1Reassert((held) => held?.html === 'block' && (held?.htmlHeight ?? 0) > 0 && held?.md === 'none')
     const s1HtmlRecord = await s1PollRecord('rich')
     const s1HtmlRead = await s1StageRead()
-    check('S1 live: a REAL press on the settings pane\'s HTML option switches the stage to the rendered html surface (no reload, D-60 re-assembled)',
-      s1HtmlPress !== null && s1HtmlSurface?.html === 'block' && (s1HtmlSurface?.htmlHeight ?? 0) > 0 && s1HtmlSurface?.md === 'none'
+    check('S1 live: a REAL press on the settings pane\'s HTML option switches the stage to the rendered html surface (no reload, D-60 re-assembled) — WITH THE RAIL AT scrollTop 0',
+      s1HtmlPress !== null && s1HtmlPress.railScrollTop === 0 && s1HtmlPress.hit === 'settings-stage-mode-html'
+        && s1HtmlSurface?.html === 'block' && (s1HtmlSurface?.htmlHeight ?? 0) > 0 && s1HtmlSurface?.md === 'none'
         && /W2 Live HTML/.test(String(s1HtmlSurface?.title ?? '')),
       JSON.stringify({ pressed: s1HtmlPress, html: s1HtmlSurface?.html, htmlHeight: s1HtmlSurface?.htmlHeight, md: s1HtmlSurface?.md, title: s1HtmlSurface?.title }).slice(0, 340))
     check('S1 live: the press writes the DURABLE workspace record (stageMode=rich at tier:file) and stage_read agrees',
