@@ -1,7 +1,7 @@
 // scripts/profile-click.mjs — precise UI timing for a REAL click: a page-side MutationObserver
 // timestamps when the stage title actually changes (the paint a person sees), not an MCP read.
 // It measures the first click, a click after an 11 s idle, and an immediate click.
-import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild } from '/var/home/rarasey/Projects/Provident-Demo/scripts/lib.mjs'
+import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 

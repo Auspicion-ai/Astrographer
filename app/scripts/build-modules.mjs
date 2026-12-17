@@ -8,9 +8,9 @@
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { MODULES_SRC, MODULES_OUT, ROOT, requireFromFoundation } from './lib.mjs'
+import { MODULES_SRC, MODULES_OUT, ROOT, requireFromApp } from './lib.mjs'
 
-const { build } = requireFromFoundation('esbuild')
+const { build } = requireFromApp('esbuild')
 
 export async function buildModules() {
   const tmp = join(MODULES_OUT, '.build')

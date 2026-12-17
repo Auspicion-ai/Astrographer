@@ -13,14 +13,18 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { FOUNDATION, FOUNDATION_PACKAGE_DIST, MODULES_OUT, ROOT, RUNTIME } from './lib.mjs'
+import { FOUNDATION, FOUNDATION_PACKAGE_DIST, MODULES_OUT, NODE_MODULES, ROOT, RUNTIME } from './lib.mjs'
 import { buildModules } from './build-modules.mjs'
 
 const skipBuild = process.argv.includes('--no-build')
 const sampleBuild = process.argv.includes('--sample')
-// **THE ARTIFACT SOURCE** (Q1's package release): the npm package's `dist` by default; the sibling source tree with
-// `--source-tree` (the development path, which rebuilds it). A package is prebuilt, so the build step is skipped for it.
+// **THE ARTIFACT SOURCE** (Q1's package release): the npm package's `dist` by default; a configured foundation SOURCE TREE
+// with `--source-tree` (the development path, which rebuilds it). A package is prebuilt, so the build step is skipped for
+// it. The source tree is OPTIONAL (`PROVIDENT_FOUNDATION`), never a default: this app stands alone.
 const sourceTree = process.argv.includes('--source-tree')
+if (sourceTree && (FOUNDATION === null || !existsSync(join(FOUNDATION, 'package.json')))) {
+  throw new Error(`[deploy] --source-tree needs a foundation checkout — set PROVIDENT_FOUNDATION=<path> (currently ${FOUNDATION === null ? 'unset' : FOUNDATION}), or deploy from the package (the default)`)
+}
 const ARTIFACTS = sourceTree ? join(FOUNDATION, 'dist') : FOUNDATION_PACKAGE_DIST
 
 /** The artifact set the foundation's own build verdict requires (D-439, D-474): the operator
@@ -41,9 +45,6 @@ function foundationBuild() {
   if (answer.status !== 0) throw new Error(`[deploy] the foundation build failed (exit ${answer.status})`)
 }
 
-if (sourceTree && !existsSync(join(FOUNDATION, 'package.json'))) {
-  throw new Error(`[deploy] no foundation source tree at ${FOUNDATION} — set PROVIDENT_FOUNDATION, or deploy from the package (default)`)
-}
 foundationBuild()
 
 if (!existsSync(join(ARTIFACTS, 'main', 'main.mjs'))) {
@@ -106,10 +107,10 @@ const runtimeModules = join(RUNTIME, 'node_modules')
 mkdirSync(runtimeModules, { recursive: true })
 let materialized = 0
 for (const name of externals) {
-  const fromApp = join(ROOT, 'node_modules', name)
-  const fromFoundation = join(FOUNDATION, 'node_modules', name)
-  const source = existsSync(fromApp) ? fromApp : (existsSync(fromFoundation) ? fromFoundation : null)
-  if (source === null) throw new Error(`[deploy] runtime dependency '${name}' resolves nowhere (app or foundation) — the deployment would not boot`)
+  const fromApp = join(NODE_MODULES, name)
+  const fromFoundation = FOUNDATION === null ? null : join(FOUNDATION, 'node_modules', name)
+  const source = existsSync(fromApp) ? fromApp : (fromFoundation !== null && existsSync(fromFoundation) ? fromFoundation : null)
+  if (source === null) throw new Error(`[deploy] runtime dependency '${name}' resolves nowhere (${NODE_MODULES}${FOUNDATION === null ? '' : ` or ${FOUNDATION}`}) — the deployment would not boot`)
   cpSync(source, join(runtimeModules, name), { recursive: true })
   materialized += 1
 }

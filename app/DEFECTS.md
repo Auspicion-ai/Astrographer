@@ -440,6 +440,23 @@ contention is between an AGENT mutation and the SHELL's coalesced trailing conte
 (host-side):** shorten the shell's coalescing window, or have the corpus gate **retry a `corpus-busy` write once** before refusing. Recorded
 because two handovers named it and `DEFECTS.md` carried no row.
 
+**D-82 EXTENDED `2026-12-16` (P1) — it reproduces DETERMINISTICALLY on a fresh profile, and the third row is `create_document`.** With no
+profile, `verify` died at check 183 with `TypeError … reading 'id'` (`verify.mjs:634`) because the gate refused the agent's create:
+`corpus gate: corpus-busy on create_document — the write started by edit_set_content has been pending 1ms`. That `edit_set_content` is the
+SHELL's coalesced trailing save (`scheduleContentSave`, 250 ms, emits `module:astrographer-shell.save` → the corpus's `app.call`), which the
+boot-open paint schedules and every `corpus-changed` repaint re-schedules. Measured 2 of 7 runs red at ~183, the other 5 green at 832;
+`verify.mjs` and the corpus module are byte-identical to the demo's, so it is **inherited**. **Fix shape (one unit):** the corpus gate
+**retries a `corpus-busy` write once** (a short backoff) before refusing, and the battery tolerates a single refusal; optionally shorten the
+shell's coalescing window.
+
+## D-83 — LOW (HOST-SIDE, live battery): the cluster channel's timeout row starts its clock AFTER a 250 ms poll, so a loaded machine reads 2,831 ms against a `>= 2,900` floor
+
+**STATUS `2026-12-16` — OBSERVED (P1 and earlier passes), NOT patched.** `verify.mjs:4735` asserts `silentElapsed >= 2_900` for the "no reply
+inside ~3000 ms" arm, but `silentStarted` is taken **after** `waitRows` observed the request row (poll every 250 ms), so a ~170 ms observation
+latency yields **2,831 ms** and a red row while the app behaved exactly as contracted (`engineState:'unavailable'`, `engineReason:'no-reply'`).
+Seen at 2,785 / 2,823 / 2,831 ms across passes. **Fix shape:** start the clock before `mark()`/`showGraph()`, or lower the floor to ~2,500 ms
+(the contract is "the consumer owns absence", not a millisecond budget).
+
 ## D-81 — MED (FOUNDATION, stage landing settle): the host settles its landing row ~2.3 s AFTER the modules load, hiding a page a module opened before it
 
 **STATUS `2026-12-16` — OBSERVED while fixing D-77, workaround in our stage, NOT patched (foundation-owned).** Measured in **every** boot of a

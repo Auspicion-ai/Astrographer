@@ -48,6 +48,7 @@ modules above. The paragraphs below explain the pre-split rationale and no longe
 ```sh
 npm run deploy      # npm run build:foundation + app modules + runtime assembly
 npm run preflight   # the boot gate: bare-import resolution + a 15s live boot (runs before every battery)
+npm run verify:paths  # the app resolves every path inside the repo
 npm run check       # typecheck + the main suite (832) + the event battery (15)
 npm run verify:panes # the LIVE pointer check: grip drag + zone-strip drag (needs a display)
 npm run verify:gnosis # the LIVE engine check: bridge + status + query + mirrored corpus + the three engine panes + the CRUD family (needs ../Gnosis built)
@@ -127,11 +128,11 @@ enforces it.
 ## Engine workspace rule (binding)
 
 **This project does not modify the engine repository.** `../Gnosis` and its worktrees are READ-ONLY to this repo: no checkout,
-stash, reset, edit, or build inside them. Experimentation happens on a **local copy** (`cp -a ../Gnosis /tmp/opencode/gnosis-local`
+stash, reset, edit, or build inside them. Experimentation happens on a **local copy** (`cp -a ../Gnosis ~/.cache/gnosis-local`
 — build there and point the bridge at it with `--engine=<path>` or `PROVIDENT_ENGINE_BIN`), and a change the engine needs is a
 **defect report / feature request** (`engine-requests/`), never an edit.
 
-**Keeping the copy current.** `node scripts/sync-engine.mjs` maintains `/tmp/opencode/gnosis-local` (override with
+**Keeping the copy current.** `node scripts/sync-engine.mjs` maintains `~/.cache/gnosis-local` (override with
 `PROVIDENT_ENGINE_COPY`): it clones from the read-only tree the first time, points the COPY's own `origin` at the upstream
 repository, fetches `origin/main`, checks that out and — when the copy's filesystem has room (~4 GB for a debug target) — builds
 `gnosis-server` there. `--check` reports the state without changing anything. The bridge prefers the copy's binary when it exists

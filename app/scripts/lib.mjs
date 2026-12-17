@@ -1,23 +1,31 @@
-// scripts/lib.mjs — shared paths and process helpers for the demo's deploy/start/verify.
+// scripts/lib.mjs — shared paths and process helpers for the app's deploy/start/verify.
 //
-// NOTHING in this file is app behaviour. It is the consumer's tooling: it locates the
-// foundation, deploys its built artifacts, and talks to the running app over MCP.
+// NOTHING in this file is app behaviour. It is the consumer's tooling: it locates the foundation's artifacts, composes
+// them, and talks to the running app over MCP.
+//
+// **EVERY PATH RESOLVES FROM THIS TREE OR FROM A DOCUMENTED ABSOLUTE LOCATION** (P1). The app composes from the PUBLISHED
+// `provident-electron` package installed in its own `node_modules`; the foundation's SOURCE TREE is an OPTIONAL development
+// override (`PROVIDENT_FOUNDATION`), never a default — nothing here may assume a sibling directory that a fresh checkout
+// does not have. The one outside-the-repo path is the engine build cache (`~/.cache/gnosis-local`), which the engine owns
+// and both trees share (see ENGINE_COPY). `npm run verify:paths` asserts all of it.
 import { createRequire } from 'node:module'
 import { spawn } from 'node:child_process'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+export const NODE_MODULES = join(ROOT, 'node_modules')
 
-/** The untouched foundation. Override with PROVIDENT_FOUNDATION=<path>. */
-export const FOUNDATION = resolve(ROOT, process.env.PROVIDENT_FOUNDATION ?? '../Provident-Electron')
-/** **THE PUBLISHED FOUNDATION** (`provident-electron@0.1.1` on npm): the deployment's ARTIFACT source now that a package
- *  exists (Q1's "eventually" arrived). It ships `dist/main`, `dist/modules` (menus + tiles + workspace, the sample excluded)
- *  and `dist/renderer` — and NO `types`/`exports`, so the manifest declarations stay vendored (FR-20 P0 open, evidence: the
- *  package.json carries `main` and `files` only). `FOUNDATION` (the sibling source tree) remains the provenance of the
- *  generated vendor copy. */
-export const FOUNDATION_PACKAGE = resolve(ROOT, 'node_modules', 'provident-electron')
+/** **THE FOUNDATION'S SOURCE TREE — OPTIONAL, NOT A DEFAULT.** `PROVIDENT_FOUNDATION=<path>` (relative to this app or
+ *  absolute) enables the development path: `deploy --source-tree` rebuilds the foundation from its own tree. Unset — the
+ *  normal case — it is `null`, and every consumer either uses the app's own install or names the override. */
+export const FOUNDATION = process.env.PROVIDENT_FOUNDATION ? resolve(ROOT, process.env.PROVIDENT_FOUNDATION) : null
+/** **THE PUBLISHED FOUNDATION** (`provident-electron` on npm, installed here): the deployment's ARTIFACT source. It ships
+ *  `dist/main`, `dist/modules` (menus + tiles + workspace, the sample excluded), `dist/renderer` and `dist/types`, plus the
+ *  `build`/`preflight`/`reset` bins a host drives (`provident-preflight` is what `npm run preflight` runs). */
+export const FOUNDATION_PACKAGE = join(NODE_MODULES, 'provident-electron')
 export const FOUNDATION_PACKAGE_DIST = join(FOUNDATION_PACKAGE, 'dist')
 
 export const MODULES_SRC = join(ROOT, 'modules')
@@ -25,23 +33,58 @@ export const MODULES_OUT = join(ROOT, 'dist', 'modules')
 export const RUNTIME = join(ROOT, 'runtime')
 export const PROFILE = join(ROOT, 'profile')
 
+/** **THE ENGINE'S PATHS.** `~/.cache/gnosis-local` is the ONE documented outside-the-repo location: the engine's own build
+ *  cache, cloned from the read-only checkout and shared by both trees (the demo's copy is retired; the cache is not demo
+ *  state). `ENGINE_REPO` is the engine's checkout beside this repo — read-only, never written. */
+export const ENGINE_COPY = resolve(process.env.PROVIDENT_ENGINE_COPY ?? join(homedir(), '.cache', 'gnosis-local'))
+export const ENGINE_COPY_BIN = join(ENGINE_COPY, 'target', 'debug', 'gnosis-server')
+export const ENGINE_REPO = resolve(process.env.PROVIDENT_ENGINE_REPO ?? join(ROOT, '..', '..', 'Gnosis'))
+export const ENGINE_REPO_BIN = join(ENGINE_REPO, 'target', 'debug', 'gnosis-server')
+
 export const DEFAULT_PORT = Number(process.env.PROVIDENT_DEMO_PORT ?? 3799)
 
-/** Resolve a package from the foundation's install — the consumer never installs its own copy. */
-export const requireFromFoundation = createRequire(join(FOUNDATION, 'package.json'))
-
-/** Import a file from the foundation's installed MCP SDK (its exports map is bypassed
- *  deliberately: a consumer's tooling reads the installed file, not a private path). */
-export function sdkImport(relative) {
-  return import(pathToFileURL(join(FOUNDATION, 'node_modules', '@modelcontextprotocol', 'sdk', 'dist', 'esm', relative)).href)
+/** Resolve from THIS app's install: `provident-electron` and its dependency `@modelcontextprotocol/sdk` are here, and
+ *  `esbuild`/`typescript`/`electron` are the app's own devDependencies (the foundation declares esbuild as an OPTIONAL
+ *  PEER — the consumer installs it). */
+export const requireFromApp = createRequire(join(ROOT, 'package.json'))
+/** The RESOLVED FILE of a specifier from this app's install — the path-shaped half of `requireFromApp`, for checks. */
+export function resolveFromApp(specifier) {
+  return requireFromApp.resolve(specifier)
 }
 
-export function electronBinary() {
-  const path = join(FOUNDATION, 'node_modules', '.bin', 'electron')
-  if (!existsSync(path)) {
-    throw new Error(`electron not found at ${path} — run "npm install" in ${FOUNDATION}`)
+/** The install ROOT of a package resolved from this app (handles a nested `node_modules`, which a hoist does not). */
+function packageRoot(name) {
+  let dir = dirname(requireFromApp.resolve(`${name}/package.json`))
+  while (dir !== dirname(dir)) {
+    const manifest = join(dir, 'package.json')
+    if (existsSync(manifest)) {
+      try {
+        if (JSON.parse(readFileSync(manifest, 'utf8')).name === name) return dir
+      } catch { /* a malformed manifest is not this package's root */ }
+    }
+    dir = dirname(dir)
   }
+  throw new Error(`[lib] the root of '${name}' was not found from ${ROOT} — run "npm ci" in ${ROOT}`)
+}
+
+/** The installed MCP SDK's ESM file. The exports map is bypassed deliberately (the tooling imports the INSTALLED file). */
+export function sdkPath(relative) {
+  const path = join(packageRoot('@modelcontextprotocol/sdk'), 'dist', 'esm', relative)
+  if (!existsSync(path)) throw new Error(`[lib] the installed MCP SDK has no dist/esm/${relative} — run "npm ci" in ${ROOT}`)
   return path
+}
+
+export function sdkImport(relative) {
+  return import(pathToFileURL(sdkPath(relative)).href)
+}
+
+/** The Electron binary the app runs on: THIS app's install (the binary is downloaded by `npm ci`'s postinstall — see
+ *  scripts/install-electron.mjs), with the foundation source tree as the development fallback when it is configured. */
+export function electronBinary() {
+  const candidates = [join(NODE_MODULES, '.bin', 'electron')]
+  if (FOUNDATION !== null) candidates.push(join(FOUNDATION, 'node_modules', '.bin', 'electron'))
+  for (const path of candidates) if (existsSync(path)) return path
+  throw new Error(`electron not found at ${candidates[0]} — run "npm ci" in ${ROOT}${FOUNDATION === null ? '' : ` (or "npm install" in ${FOUNDATION})`}`)
 }
 
 /**

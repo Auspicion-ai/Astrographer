@@ -15,6 +15,7 @@ import { createServer } from 'node:http'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ENGINE_COPY_BIN, ENGINE_REPO, ENGINE_REPO_BIN } from './lib.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const argOf = (name, fallback) => {
@@ -45,15 +46,14 @@ const NO_PROVIDER = process.argv.includes('--no-stub')
 // the engine emits the token first; `PROVIDENT_EMBEDDINGS=ollama` opts in deliberately.
 const USE_OLLAMA = !FORCED_STUB && !NO_PROVIDER && EMBEDDINGS === 'ollama' && (await ollamaReady())
 const USE_STUB = !NO_PROVIDER && !USE_OLLAMA
-// THE ENGINE BINARY: the flag/env override wins; then the LOCAL COPY's build (scripts/sync-engine.mjs); then the engine tree's
-// ALREADY-BUILT binary, read-only (this project never builds inside the engine repo).
-const ENGINE_COPY_BIN = join(process.env.PROVIDENT_ENGINE_COPY ?? '/var/home/rarasey/.cache/gnosis-local', 'target', 'debug', 'gnosis-server')
-const ENGINE_BIN = resolve(argOf('engine', process.env.PROVIDENT_ENGINE_BIN ?? (existsSync(ENGINE_COPY_BIN) ? ENGINE_COPY_BIN : join(ROOT, '..', 'Gnosis', 'target', 'debug', 'gnosis-server'))))
+// THE ENGINE BINARY: the flag/env override wins; then the LOCAL COPY's build (scripts/sync-engine.mjs); then the engine
+// tree's ALREADY-BUILT binary, read-only (this project never builds inside the engine repo).
+const ENGINE_BIN = resolve(argOf('engine', process.env.PROVIDENT_ENGINE_BIN ?? (existsSync(ENGINE_COPY_BIN) ? ENGINE_COPY_BIN : ENGINE_REPO_BIN)))
 const FRAME = 'gnosis-server: transport token: '
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 if (!existsSync(ENGINE_BIN)) {
-  console.error(`[gnosis-bridge] no engine binary at ${ENGINE_BIN} — run "cargo build --bin gnosis-server" in ../Gnosis`)
+  console.error(`[gnosis-bridge] no engine binary at ${ENGINE_BIN} — run "node scripts/sync-engine.mjs" (its build lands in ${ENGINE_COPY_BIN}), or build the read-only checkout ${ENGINE_REPO} ("cargo build --bin gnosis-server")`)
   process.exit(1)
 }
 

@@ -1,5 +1,45 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-THIRTY-SIXTH UPDATE — P1: the app RUNS FROM THE REPO, and the demo is sunset (2026-12-16)
+
+**The unit.** `app/` was copied out of the retired `Provident-Demo` at `cbe13ef` with 93 files and **no** `node_modules`, `runtime/`, `dist/`
+or profiles. It now installs and runs **in place**: `cd app && npm ci` (114 packages, 3.5 s, 0 vulnerabilities) installs the published
+**`provident-electron@0.1.10`** plus the app's own toolchain (`electron@44.13.1`, `esbuild@0.28.2`, `typescript@5.9.3` — the foundation
+declares esbuild as an **optional peer** and ships no electron, and the demo used to reach both through `../Provident-Electron`), then
+`npm run deploy` composes `runtime/` from the package's `dist` (9 app modules + `menus`/`tiles`/`workspace`; 5 dependency trees).
+
+**The path audit — ten assumptions were resolved against the demo's neighbours.** `FOUNDATION = ../Provident-Electron` (`lib.mjs:14`),
+`requireFromFoundation` (`:31`), `sdkImport` (`:36`), `electronBinary` (`:40`), `deploy`'s artifact source and fallbacks
+(`deploy.mjs:24/37/40/111`), `typecheck`'s `tsc` (`:7`), the engine's copy/checkout fallbacks (`gnosis-bridge.mjs:50/51` →
+`ROOT/../Gnosis`), the three `profile-*` scripts importing `/var/home/rarasey/Projects/Provident-Demo/scripts/lib.mjs` **absolutely** (and one
+frame-label `replace()` naming it), and `verify:panes`' `profile-live/`, which was not gitignored. `lib.mjs` now exposes `NODE_MODULES`,
+`requireFromApp`, `sdkPath`, `ENGINE_COPY`/`ENGINE_REPO`, and an **optional** `FOUNDATION` (`PROVIDENT_FOUNDATION`, needed only by
+`deploy --source-tree`). Everything resolves **inside the repo** or at one documented absolute location: `~/.cache/gnosis-local` (the engine's
+build cache) and the read-only `../../Gnosis` checkout.
+
+**Red → green (recorded).** Red first: the new `scripts/verify-repo-paths.mjs` reported **10 FAIL of 17** before any fix (three demo imports, a
+home-directory literal, the `FOUNDATION` sibling, `electronBinary`, the un-downloaded binary, `sdkPath`, `sdkImport`, `esbuild`, `ENGINE_COPY`,
+and a crash on `ENGINE_REPO`). Green **18/18**, and from `app/`: typecheck clean, preflight GREEN (live boot **676 ms**), `verify` **832**,
+corpus-unit **84**, cascade-persist 10, event 15, template 14, panes 4, display 7, gnosis **91**, rich **193**, boot-open 9, boot-open-unit 19.
+Boot proof: a fresh `/tmp/opencode/repo-boot` profile, MCP ready **4,241 ms**, 10 public tools, `get_rendered_html` **139,371 B**. Payload:
+boot `46,939 / 83,837 / 139,325`; W1 `68,184 / 479,329 / 583,856`; merged cluster `100,546 / 96,687 / 209,014`.
+
+**Two corrections the port forced.** `corpus-unit` is **84** checks and `rich` is **193** — the 135th entry says 64 and 182; the scripts are
+byte-identical to the demo's, so **those two claims were stale, not new**. And `npm ci` gained a `postinstall`
+(`scripts/install-electron.mjs`): electron 44 ships **no** install script and silently downloads 120 MB on first `require`, which inside a 15 s
+preflight boot reads as "the app never reached readiness".
+
+**Filed / still open (inherited, not introduced).** **D-82 extended**: the `corpus-busy` race now reproduces **deterministically on a first boot**
+— 2 of 7 `verify` runs die at check 183 (`create_document`) because the shell's 250 ms coalesced trailing save is 1 ms old when the agent's create
+arrives; `verify.mjs` and the corpus are byte-identical to the demo's, so it is inherited. Fix shape: **retry a `corpus-busy` mutation once**
+before refusing, and let the battery tolerate one. **D-83 (new)**: the cluster channel's timeout row asserts `>= 2,900 ms` but starts its clock
+**after** a 250 ms poll observed the request row, so a 170 ms observation latency yields 2,831 ms and a red row with the app behaving correctly —
+start the clock before `mark()`/`showGraph()`, or lower the floor to ~2,500 ms.
+
+**Also.** `app/README.md` drift is recorded: the engine copy's path is `~/.cache/gnosis-local` (not `/tmp/opencode/…`), and its counts
+(template 14, rich 193, gnosis 91) are corrected in the same pass; `npm ci` (not `npm install`), `npm run verify:paths`, and the "a fresh
+profile needs one settling boot" rule are now documented. The demo tree is marked **SUNSET** with its successor and its regenerable paths named.
+
 ## HUNDRED-AND-THIRTY-FIFTH UPDATE — E1a: the FACT reads, consuming ER-01's served fact surface (2026-12-16)
 
 **The unit.** `astrographer-gnosis` 1.3.0 → **1.4.0** (artifact 98,764 → **110,811 B**, +12.2 %). ER-01's E1 landed

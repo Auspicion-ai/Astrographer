@@ -1,21 +1,18 @@
 // scripts/sync-engine.mjs — KEEP THE LOCAL ENGINE COPY ON UPSTREAM MAIN, WITHOUT TOUCHING THE ENGINE REPO.
 //
-// `../Gnosis` is READ-ONLY to this project (README's Engine workspace rule): this script never writes to it. It maintains a
-// LOCAL COPY at /tmp/opencode/gnosis-local (override with PROVIDENT_ENGINE_COPY) whose own `.git` fetches the upstream
-// repository, so the copy tracks `origin/main` exactly, and rebuilds the server binary there. The bridge then points at the
-// copy's binary by default (see ENGINE_BIN in scripts/gnosis-bridge.mjs), so a battery always runs a fresh, revision-named
-// engine rather than whatever happened to be built in the engine tree.
+// `../../Gnosis` (the checkout beside this repo) is READ-ONLY to this project (README's Engine workspace rule): this
+// script never writes to it. It maintains a LOCAL COPY at `~/.cache/gnosis-local` (override with PROVIDENT_ENGINE_COPY)
+// whose own `.git` fetches the upstream repository, so the copy tracks `origin/main` exactly, and rebuilds the server
+// binary there. The bridge then points at the copy's binary by default (ENGINE_COPY_BIN in scripts/lib.mjs), so a battery
+// always runs a fresh, revision-named engine rather than whatever happened to be built in the engine tree.
 //
 //   node scripts/sync-engine.mjs            # clone if absent, fetch main, check out origin/main, build
 //   node scripts/sync-engine.mjs --check    # report whether the copy is at upstream main + built (no changes)
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { FOUNDATION, ROOT } from './lib.mjs'
+import { ENGINE_COPY as COPY, ENGINE_COPY_BIN as BINARY, ENGINE_REPO } from './lib.mjs'
 
-const ENGINE_REPO = process.env.PROVIDENT_ENGINE_REPO ?? join(ROOT, '..', 'Gnosis')
-const COPY = process.env.PROVIDENT_ENGINE_COPY ?? '/var/home/rarasey/.cache/gnosis-local'
-const BINARY = join(COPY, 'target', 'debug', 'gnosis-server')
 const RECORD = join(COPY, '..', 'gnosis-local.engine.json')
 const checkOnly = process.argv.includes('--check')
 const failures = []

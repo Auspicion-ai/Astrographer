@@ -1,7 +1,7 @@
 // scripts/profile-open.mjs — the document-open profiler: a real dispatch → stage title, with the app's
 // own open-profile timings (get / paint / session-write / tab-focus). Run it while investigating an
 // interaction delay; it launches its own profile and instance, so the demo is untouched.
-import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild } from '/var/home/rarasey/Projects/Provident-Demo/scripts/lib.mjs'
+import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 

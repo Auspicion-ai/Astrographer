@@ -1,6 +1,6 @@
 // scripts/profile-dispatch-cpu.mjs — CPU-profile the FIRST dispatch after boot and aggregate self time by
 // frame. The answer to "what part of the resolution costs ~800 ms": the runtime's full first render.
-import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild } from '/var/home/rarasey/Projects/Provident-Demo/scripts/lib.mjs'
+import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 
@@ -65,7 +65,7 @@ try {
     const node = byId.get(samples[i])
     if (!node) continue
     const frame = node.callFrame
-    const key = `${frame.functionName || '(anonymous)'} @ ${String(frame.url || '').replace('file:///var/home/rarasey/Projects/Provident-Demo/', '')}:${frame.lineNumber}`
+    const key = `${frame.functionName || '(anonymous)'} @ ${String(frame.url || '').replace(`file://${ROOT}/`, '')}:${frame.lineNumber}`
     self.set(key, (self.get(key) ?? 0) + Math.max(0, timeDeltas[i] ?? 0))
   }
   const total = [...self.values()].reduce((sum, value) => sum + value, 0)
