@@ -1,0 +1,938 @@
+// scripts/verify-gnosis-live.mjs — the LIVE Gnosis integration check.
+//
+// Boots the engine bridge (which spawns ../Gnosis's `gnosis-server`, reads its one framed token
+// line and serves the two routes), then drives the assembled app over stdio MCP:
+//   · the declared service's status tool reports the engine and its READY state;
+//   · a query answers through the bridge with the engine's result envelope;
+//   · the gnosis pane paints the result count for a person's query.
+// Needs `cargo build --bin gnosis-server` in ../Gnosis (the bridge says so by name if not).
+import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, spawnApp, declareCapabilities } from './lib.mjs'
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
+
+const CAPS = declareCapabilities('verify-gnosis', { transport: 'stdio', dom: 'none', guard: 'none' })
+void CAPS
+
+
+// Q5=C: DECLARED, not defaulted. The foundation's invocation two-gate requires BOTH `module` and `code` to call
+// any module tool, so a tool-calling battery states that explicitly; a boot-only gate (preflight) declares the minimum.
+const GRANT = ['read', 'dispatch', 'data', 'module', 'code']
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const failures = []
+const pass = (label, extra = '') => console.log(`  PASS  ${label}${extra === '' ? '' : ` — ${extra}`}`)
+const fail = (label, extra = '') => { failures.push(label); console.log(`  FAIL  ${label}${extra === '' ? '' : ` — ${extra}`}`) }
+const check = (label, ok, extra = '') => (ok ? pass(label, extra) : fail(label, extra))
+
+const bridgeScript = join(ROOT, 'scripts', 'gnosis-bridge.mjs')
+const bridge = spawn(process.execPath, [bridgeScript], { cwd: ROOT, stdio: 'ignore' })
+
+// **A FRESH PROFILE, LIKE EVERY OTHER BATTERY** (the panes/display/rich batteries own a temp profile and wipe it; this one
+// shares the demo profile). The gap was MEASURED: `verify.mjs` leaves ~55 corpus documents in the shared profile, the module
+// syncs them into the engine, and the documents pane's rows below ("the documents pane creates a document from the UI") look
+// for the row they just created in the engine's FIRST PAGE of 50 — so with a dirty profile those two rows fail for a reason
+// that has nothing to do with the engine. A battery must not inherit another battery's corpus.
+rmSync(PROFILE, { recursive: true, force: true })
+
+async function bridgeReady() {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    try {
+      const answer = await fetch('http://127.0.0.1:3788/bridge/health')
+      if (answer.ok) return true
+    } catch { /* not bound yet */ }
+    await sleep(250)
+  }
+  return false
+}
+
+// The profile grant is the consumer's ONE seed file; a battery must not depend on a prior run's profile.
+ensureProfileGrant(undefined, GRANT)
+
+let client = null
+try {
+  const ready = await bridgeReady()
+  if (!ready) {
+    fail('the gnosis bridge is ready (engine token read, proxy listening)')
+  } else {
+    pass('the gnosis bridge is ready (engine token read, proxy listening)')
+    const { Client } = await sdkImport('client/index.js')
+    const { StdioClientTransport } = await sdkImport('client/stdio.js')
+    const transport = new StdioClientTransport({
+      command: electronBinary(),
+      args: [ROOT, `--provident-user-data=${PROFILE}`, '--app-namespace=rag', '--mcp-transport=stdio'],
+      cwd: ROOT,
+      env: { ...process.env },
+      stderr: 'ignore',
+    })
+    client = new Client({ name: 'astrographer-gnosis-live', version: '0.1.0' })
+    await client.connect(transport)
+    const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text)
+    const view = async () => (await call('provident.get_rendered_html', {})).renderedHtml
+    const dispatch = async (cssId, event, args) => call('provident.dispatch', { target: { kind: 'cssId', cssId }, event, ...(args === undefined ? {} : { args }) })
+    // A control this battery drives that is not in the graph is an MCP "unresolved target" ERROR, not an answer: caught so a
+    // red run reports every row instead of aborting the block on the first absent cssId (the U5 block below does the same).
+    const tryDispatch = async (cssId, event, args) => {
+      try { return await dispatch(cssId, event, args) } catch (error) { return { status: 'unavailable', reason: String(error?.message ?? error) } }
+    }
+    await sleep(9000)
+
+    // CH-231 (`D-493`): the door awaits a module tool's thenable, so ONE call answers the settled
+    // value — a `pending` marker here is the regression this battery hunts.
+    const firstStatus = await call('module:astrographer-gnosis.gnosis_status', {})
+    check('the status tool settles on its first call (no pending marker)', firstStatus.status === 'answered', JSON.stringify(firstStatus).slice(0, 240))
+    let status = firstStatus
+    // BOOT + PROVIDER (D-43): with a provider configured the engine's boot probe is bounded (5 s, set by the bridge) and the
+    // engine settles READY after it — give the readiness wait 20 s rather than 9 s.
+    for (let attempt = 0; attempt < 40 && !(status.engine && status.engine.state === 'Ready'); attempt += 1) {
+      await sleep(500)
+      status = await call('module:astrographer-gnosis.gnosis_status', {})
+    }
+    check('the engine status tool reports READY', status.status === 'answered' && status.engine?.state === 'Ready' && status.engine?.subsystems?.vector === true, JSON.stringify(status).slice(0, 240))
+
+    const query = await call('module:astrographer-gnosis.gnosis_query', { query: 'architecture', topK: 3, fresh: true })
+    check('the query answers through the declared service', query.status === 'answered' && query.code === 200 && Array.isArray(query.engine?.payload?.results), JSON.stringify(query).slice(0, 260))
+    const results = query.engine?.payload?.results ?? []
+    check('the query answers over the MIRRORED corpus', results.length > 0 && typeof results[0]?.snippet === 'string' && results[0].snippet !== '', JSON.stringify(results.slice(0, 2)).slice(0, 260))
+
+    // THE ENGINE AS A REGISTERED STORE: `stores:'all'` merges the corpus and the engine (default-first, the engine's
+    // items stamped with their store), and `store:'gnosis'` addresses the engine alone.
+    const fanout = await call('module:astrographer-retrieval.rag_query', { query: 'architecture', stores: 'all' })
+    const gnosisContext = (fanout.storeContexts ?? []).find((row) => row.store === 'gnosis')
+    check('the live fan-out merges the engine store', fanout.qualified === true && (fanout.stores ?? []).includes('gnosis') && gnosisContext !== undefined && gnosisContext.results > 0, JSON.stringify(fanout.storeContexts ?? []).slice(0, 260))
+    check('the engine items carry their store', (fanout.results ?? []).some((row) => row.store === 'gnosis'), JSON.stringify((fanout.results ?? []).map((row) => row.store)).slice(0, 200))
+    // A RESULT filter names the corpus's vocabulary (folders, tags, node kinds); the engine store cannot be checked
+    // against it, so the fan-out leaves the engine half out rather than merging unfiltered items into a filtered set.
+    const filteredFanout = await call('module:astrographer-retrieval.rag_query', { query: 'architecture', stores: 'all', filters: { tags: ['guide'] } })
+    check('a result filter keeps the engine store out', (filteredFanout.storeContexts ?? []).every((row) => row.store !== 'gnosis') && (filteredFanout.results ?? []).every((row) => row.store !== 'gnosis'), JSON.stringify((filteredFanout.storeContexts ?? []).map((row) => row.store)).slice(0, 200))
+    // THE PANE'S STORE ADDRESSING WITH THE LIVE ENGINE: the UI asks the default store, ALL stores, or the engine alone;
+    // a qualified answer's per-store contexts land on the pane. Read from the rendered HTML the app produced.
+    await dispatch('search-store', 'click')
+    await sleep(600)
+    await dispatch('search-input', 'input', ['architecture'])
+    let paneHtml = await view()
+    for (let attempt = 0; attempt < 40 && !/id="search-store-1"[^>]*>[^<]*gnosis/.test(paneHtml); attempt += 1) {
+      await sleep(300)
+      paneHtml = await view()
+    }
+    check('the live pane shows the engine store context', /id="search-store-0"[^>]*>[^<]*astrographer-corpus/.test(paneHtml) && /id="search-store-1"[^>]*>[^<]*gnosis/.test(paneHtml), paneHtml.slice(0, 260))
+    const engineOnly = await call('module:astrographer-retrieval.rag_query', { query: 'architecture', store: 'gnosis' })
+    check('the engine store is addressable alone', engineOnly.store === 'gnosis' && engineOnly.qualified === false && (engineOnly.results ?? []).length > 0, JSON.stringify({ store: engineOnly.store, results: (engineOnly.results ?? []).length }).slice(0, 200))
+    // THE ENGINE'S DEPTH, ADOPTED (the replica-side gap): the query forwards the reference's options and surfaces the
+    // engine's provenance in the module's own vocabulary (camelCase), while the raw envelope stays available.
+    const graphQuery = await call('module:astrographer-gnosis.gnosis_query', { query: 'architecture', topK: 3, mode: 'graph', maxHops: 1 })
+    check('the query forwards the engine mode', graphQuery.mode === 'graph' && graphQuery.trace?.mode === 'graph' && Array.isArray(graphQuery.trace?.entries ?? []), JSON.stringify({ mode: graphQuery.mode, trace: graphQuery.trace }).slice(0, 240))
+    check('the raw engine envelope is still available', graphQuery.engine?.payload?.trace?.Graph !== undefined, JSON.stringify(Object.keys(graphQuery.engine?.payload ?? {})).slice(0, 160))
+    // VECTOR / HYBRID LIVE (the local Ollama provision: `embeddinggemma-2:270m`): with a real embedding provider these modes
+    // ANSWER, and §17.2's tagged trace is reachable — the four-variant normaliser is exercised, not merely compiled. On a
+    // stub-only environment the same calls answer `embedding_unavailable` honestly (D-37), which is why the check names both.
+    const vectorQuery = await call('module:astrographer-gnosis.gnosis_query', { query: 'architecture', topK: 3, mode: 'vector' })
+    const vectorAnswered = vectorQuery.status === 'answered' && vectorQuery.trace?.mode === 'vector' && Array.isArray(vectorQuery.results) && typeof vectorQuery.trace?.topK === 'number'
+    const vectorRefused = vectorQuery.status === 'refused' && /unavailable|unsupported|not_/.test(String(vectorQuery.reason))
+    check('the vector mode answers with its trace (or refuses honestly)', vectorAnswered || vectorRefused, JSON.stringify({ status: vectorQuery.status, mode: vectorQuery.mode, trace: vectorQuery.trace, reason: vectorQuery.reason }).slice(0, 260))
+    const hybridQuery = await call('module:astrographer-gnosis.gnosis_query', { query: 'architecture', topK: 3, mode: 'hybrid' })
+    const hybridAnswered = hybridQuery.status === 'answered' && hybridQuery.trace?.mode === 'hybrid' && Array.isArray(hybridQuery.trace?.legs) && Array.isArray(hybridQuery.results)
+    const hybridRefused = hybridQuery.status === 'refused' && hybridQuery.reason === vectorQuery.reason
+    check('the hybrid mode answers with its legs (or refuses honestly)', hybridAnswered || hybridRefused, JSON.stringify({ status: hybridQuery.status, mode: hybridQuery.mode, trace: hybridQuery.trace, reason: hybridQuery.reason }).slice(0, 260))
+    const parentQuery = await call('module:astrographer-gnosis.gnosis_query', { query: 'architecture', topK: 3, expand: 'parent' })
+    check('the query forwards expand:parent', parentQuery.expand === 'parent', JSON.stringify({ expand: parentQuery.expand }).slice(0, 120))
+    check('the engine results are surfaced in camelCase', Array.isArray(parentQuery.results) && parentQuery.results.length > 0 && typeof parentQuery.results[0].documentId === 'string' && typeof parentQuery.results[0].nodeId === 'string' && typeof parentQuery.results[0].snippet === 'string', JSON.stringify(parentQuery.results?.[0] ?? {}).slice(0, 240))
+    const filterQuery = await call('module:astrographer-gnosis.gnosis_query', { query: 'architecture', topK: 3, filters: { nodeKind: 'content' } })
+    check('the query forwards the filters', filterQuery.status === 'answered' && filterQuery.filters?.nodeKind === 'content', JSON.stringify({ filters: filterQuery.filters, mode: filterQuery.mode }).slice(0, 200))
+    check('a null blocked_by is no block', filterQuery.blockedBy === undefined || Array.isArray(filterQuery.blockedBy), String(JSON.stringify(filterQuery.blockedBy)).slice(0, 120))
+    // **U6b: ONE AUDIT RECORD AND ONE WRITER** (the app's `queryAudit` ring died with the app). The engine's own queries are the
+    // GNOSIS module's and write nothing (U5's rule: `query-made`, `audited:false`); the record belongs to the RETRIEVAL module, so
+    // the mode assertion asks the module that owns the record for an entry it wrote.
+    const graphModeQuery = await call('module:astrographer-retrieval.rag_query', { query: 'audit-mode-probe', mode: 'graph', maxHops: 1 })
+    const graphAudit = await call('module:astrographer-retrieval.get_query_audit_log', {})
+    check('the audit records the query mode of the record\'s own writer (a graph query through the retrieval module)',
+      graphModeQuery.status !== 'refused' && (graphAudit.entries ?? []).some((row) => row.query === 'audit-mode-probe' && row.mode === 'graph'),
+      JSON.stringify({ answer: graphModeQuery.status ?? null, entry: (graphAudit.entries ?? []).find((row) => row.query === 'audit-mode-probe') ?? (graphAudit.entries ?? [])[0] ?? {} }).slice(0, 240))
+    const auditBeforeStream = (await call('module:astrographer-retrieval.get_query_audit_log', {})).entries ?? []
+    const streamed = await call('module:astrographer-gnosis.gnosis_stream', { query: 'architecture', topK: 3 })
+    const streamResult = (streamed.chunks ?? []).find((chunk) => chunk.type === 'result')
+    check('the gnosis stream answers its chunks', Array.isArray(streamed.chunks) && streamResult?.result?.results?.length > 0 && (streamed.chunks ?? []).some((chunk) => chunk.type === 'done'), JSON.stringify(streamed).slice(0, 280))
+    const streamAudit = (await call('module:astrographer-retrieval.get_query_audit_log', {})).entries ?? []
+    // INVERTED (U6b): the engine's stream is the GNOSIS module's query and adds NO entry to the record — the duplicate writer the
+    // app provided is retired, so this row fails the moment a second writer comes back.
+    check('the gnosis stream adds NOTHING to the retrieval-audit record (the engine\'s queries are the gnosis module\'s)',
+      streamAudit.length === auditBeforeStream.length && !streamAudit.some((row) => row.query === 'architecture' && row.source === 'gnosis'),
+      JSON.stringify({ before: auditBeforeStream.length, after: streamAudit.length, newest: streamAudit[0] ?? {} }).slice(0, 240))
+
+    // U6a: the query pane this row drives is the MODULE's (`gnosis-engine-query-*`), not the retired app pane.
+    await tryDispatch('gnosis-engine-query-input', 'input', ['architecture'])
+    await tryDispatch('gnosis-engine-query-submit', 'click')
+    let painted = ''
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      painted = await view()
+      if (/result\(s\)|engine: [A-Z]|refused:/.test(painted)) break
+      await sleep(250)
+    }
+    check('the gnosis pane paints the engine answer', /result\(s\)|engine: Ready|refused:/.test(painted), painted.slice(0, 260))
+
+    // The CRUD family is async too: each call below is a single settled answer, no poll.
+    const wikis = await call('module:astrographer-gnosis.gnosis_wiki_list', {})
+    check('the wiki list answers on its first call', wikis.status === 'answered' && Array.isArray(wikis.value?.wikis) && wikis.value.wikis.some((wiki) => wiki.name === 'astrographer'), JSON.stringify(wikis).slice(0, 240))
+    const documents = await call('module:astrographer-gnosis.gnosis_document_list', {})
+    check('the document list answers on its first call', documents.status === 'answered' && (documents.value?.documents ?? []).length >= 5, JSON.stringify(documents).slice(0, 260))
+    const firstDoc = (documents.value?.documents ?? [])[0]
+    const got = firstDoc ? await call('module:astrographer-gnosis.gnosis_document_get', { documentId: firstDoc.id }) : { status: 'refused' }
+    check('the document get answers on its first call', got.status === 'answered' && got.value?.title === firstDoc?.title, JSON.stringify(got).slice(0, 220))
+    const made = await call('module:astrographer-gnosis.gnosis_document_create', { title: 'CRUD Probe' })
+    check('the document create answers on its first call', made.status === 'answered' && made.value?.title === 'CRUD Probe', JSON.stringify(made).slice(0, 220))
+    const updated = made.value ? await call('module:astrographer-gnosis.gnosis_document_update', { documentId: made.value.id, body: 'updated by the replica' }) : { status: 'refused' }
+    check('the document update answers on its first call', updated.status === 'answered' && updated.value?.revision >= 1, JSON.stringify(updated).slice(0, 220))
+    const published = made.value ? await call('module:astrographer-gnosis.gnosis_document_publish', { documentId: made.value.id }) : { status: 'refused' }
+    check('the document publish answers on its first call', published.status === 'answered', JSON.stringify(published).slice(0, 220))
+    const deleted = made.value ? await call('module:astrographer-gnosis.gnosis_document_delete', { documentId: made.value.id }) : { status: 'refused' }
+    check('the document delete answers on its first call', deleted.status === 'answered', JSON.stringify(deleted).slice(0, 220))
+
+    // ---- the gnosis PANES, driven from the UI -------------------------------------------------------
+    // U6a: `astrographer-gnosis` OWNS the four engine panes; the app's duplicates are retired. Every dispatch and every read
+    // below is the MODULE's own element ids (`gnosis-engine-*`), so each row still proves "the pane paints the engine answer"
+    // — on the pane that now exists. The tool calls above stay the app's (its fifteen engine tools are U6b's to move).
+    // **U6b REVERTS THE U6a WORKAROUND**: the module reads its documents and wikis AT BOOT now (`loadEngineDocuments()` /
+    // `loadEngineWikis()` after `paintAll()`), so this block drives NOTHING: the panes must paint the engine's lists from the
+    // boot read alone. A regression here means the read is gone (the panes would stand empty until a control was pressed).
+    let panes = ''
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      panes = await view()
+      if (/id="gnosis-engine-status-line"[^>]*>[^<]*Ready/.test(panes) && /id="gnosis-engine-doc-slot-0"/.test(panes) && /id="gnosis-engine-wiki-slot-0"/.test(panes)) break
+      await sleep(250)
+    }
+    check('the gnosis status pane paints READY', /id="gnosis-engine-status-line"[^>]*>[^<]*Ready/.test(panes), panes.slice(0, 240))
+    check('the gnosis documents pane lists the engine documents', /id="gnosis-engine-doc-slot-0"[^>]*>[^<]*(Home|Architecture)/.test(panes), panes.slice(0, 240))
+    check('the gnosis wikis pane lists the engine wiki', /id="gnosis-engine-wiki-slot-0"[^>]*>[^<]*astrographer/.test(panes), panes.slice(0, 240))
+    // The pane's own create path: title input + Create, then select the row and delete it.
+    await tryDispatch('gnosis-engine-doc-title', 'input', ['UI Probe'])
+    await tryDispatch('gnosis-engine-doc-create', 'click')
+    let createdPane = ''
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      createdPane = await view()
+      if (/id="gnosis-engine-doc-slot-\d+"[^>]*>[^<]*UI Probe/.test(createdPane)) break
+      await sleep(200)
+    }
+    check('the documents pane creates a document from the UI', /id="gnosis-engine-doc-slot-\d+"[^>]*>[^<]*UI Probe/.test(createdPane), createdPane.slice(0, 240))
+    const uiSlot = /id="gnosis-engine-doc-slot-(\d+)"[^>]*>[^<]*UI Probe/.exec(createdPane)
+    if (uiSlot) {
+      await tryDispatch(`gnosis-engine-doc-slot-${uiSlot[1]}`, 'click')
+      await tryDispatch('gnosis-engine-doc-delete', 'click')
+    }
+    let afterPane = ''
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      afterPane = await view()
+      if (!/id="gnosis-engine-doc-slot-\d+"[^>]*>[^<]*UI Probe/.test(afterPane)) break
+      await sleep(200)
+    }
+    check('the documents pane deletes the selected document', uiSlot !== null && !/id="gnosis-engine-doc-slot-\d+"[^>]*>[^<]*UI Probe/.test(afterPane), afterPane.slice(0, 240))
+
+    // ---- U5 (SPEC-modular-split §1; the review's §3 U5 row): `astrographer-gnosis` ---------------------------------
+    // The ENGINE ROUND TRIP through the MODULE's OWN namespace — the part no engine-free battery can measure: its status
+    // tool reports READY from the local copy's engine, its query answers a REAL snippet, and the wiki/document CRUD cycle
+    // (create → get → update → publish → delete) runs through ITS tools on ITS declared service. Then the pane authored by
+    // the module paints from its own tool, and **the audit record stays the retrieval module's alone** (the count is read
+    // back from the `retrieval-audit` family at `tier: 'mem'` and does not move).
+    const engineCall = async (tool, args) => {
+      try { return JSON.parse((await client.callTool({ name: `module:astrographer-gnosis.${tool}`, arguments: args })).content[0].text) } catch (error) { return { status: 'unavailable', reason: String(error?.message ?? error) } }
+    }
+    let moduleStatus = await engineCall('gnosis_status', {})
+    for (let attempt = 0; attempt < 40 && moduleStatus?.engine?.state !== 'Ready'; attempt += 1) {
+      await sleep(500)
+      moduleStatus = await engineCall('gnosis_status', {})
+    }
+    check('the gnosis module answers READY through its OWN namespace (its own service declaration)',
+      moduleStatus.status === 'answered' && moduleStatus.engine?.state === 'Ready', JSON.stringify(moduleStatus).slice(0, 260))
+    const moduleQuery = await engineCall('gnosis_query', { query: 'architecture', topK: 3 })
+    const moduleResults = moduleQuery?.results ?? []
+    check('the module\'s query answers a real snippet over its own mirrored corpus',
+      moduleQuery.status === 'answered' && Array.isArray(moduleQuery.engine?.payload?.results) && moduleResults.length > 0
+        && typeof moduleResults[0]?.snippet === 'string' && moduleResults[0].snippet !== '',
+      JSON.stringify({ status: moduleQuery?.status, results: moduleResults.slice(0, 1) }).slice(0, 300))
+    const moduleWikis = await engineCall('gnosis_wiki_list', {})
+    check('the module\'s wiki list answers on its first call (the engine the module declares)',
+      moduleWikis.status === 'answered' && Array.isArray(moduleWikis.value?.wikis) && moduleWikis.value.wikis.some((wiki) => wiki.name === 'astrographer'),
+      JSON.stringify(moduleWikis).slice(0, 240))
+    // THE CRUD ROUND TRIP, CREATE → GET → UPDATE → PUBLISH → DELETE, each step the module's own tool.
+    const madeModuleDoc = await engineCall('gnosis_document_create', { title: 'U5 Module Probe' })
+    check('the module creates a document on its own service', madeModuleDoc.status === 'answered' && madeModuleDoc.value?.title === 'U5 Module Probe',
+      JSON.stringify(madeModuleDoc).slice(0, 220))
+    const moduleDocId = madeModuleDoc?.value?.id ?? ''
+    const gotModuleDoc = moduleDocId === '' ? { status: 'refused' } : await engineCall('gnosis_document_get', { documentId: moduleDocId })
+    check('the module reads the created document back (create → get)', moduleDocId !== '' && gotModuleDoc.status === 'answered' && gotModuleDoc.value?.title === 'U5 Module Probe',
+      JSON.stringify({ documentId: moduleDocId, got: gotModuleDoc }).slice(0, 240))
+    const updatedModuleDoc = moduleDocId === '' ? { status: 'refused' } : await engineCall('gnosis_document_update', { documentId: moduleDocId, body: 'updated through the gnosis module' })
+    check('the module updates the document (get → update), naming its revision',
+      updatedModuleDoc.status === 'answered' && typeof updatedModuleDoc.value?.revision === 'number' && updatedModuleDoc.value.revision >= 1,
+      JSON.stringify(updatedModuleDoc).slice(0, 220))
+    const publishedModuleDoc = moduleDocId === '' ? { status: 'refused' } : await engineCall('gnosis_document_publish', { documentId: moduleDocId })
+    check('the module publishes the document (update → publish)', publishedModuleDoc.status === 'answered' && publishedModuleDoc.value?.state === 'Published',
+      JSON.stringify(publishedModuleDoc).slice(0, 220))
+    const deletedModuleDoc = moduleDocId === '' ? { status: 'refused' } : await engineCall('gnosis_document_delete', { documentId: moduleDocId })
+    const goneModuleDoc = moduleDocId === '' ? { status: 'refused' } : await engineCall('gnosis_document_get', { documentId: moduleDocId })
+    check('the module deletes the document (publish → delete) and the engine no longer answers it',
+      deletedModuleDoc.status === 'answered' && goneModuleDoc.status === 'refused', JSON.stringify({ deleted: deletedModuleDoc, gone: goneModuleDoc }).slice(0, 260))
+
+    // ---- C2-lite (`SPEC-impact-cascade` §2): THE ENGINE'S GRAPH, READ BACK (live) --------------------------------------
+    // The battery with the engine READY is the only place the two read tools' PAGE arms can be measured: this is the LIVE
+    // proof that the bridge already forwards `GET /wikis/:id/nodes` and `/wikis/:id/edges` (its allowlist is a prefix match
+    // on `/wikis/` — no route is added by this module), that the engine's snake_case page is answered in the module's
+    // camelCase, that `includeValue` defaults FALSE and OMITS the member, and that the refusal names carry the ENGINE's own
+    // messages. It also pins the payload's SHAPE — and **C1b replaced the shape this block was written for**: C2-lite's
+    // baseline was ONE `Content` node per document (`node_id:'body'`) plus exactly one `DocHead`/one `DocEnd`, and the
+    // baseline row below is the row C1b rewrote (the payload is the CHUNK GRAPH now: `<doc>/c<n>` `Content` nodes and no
+    // `body` node at all).
+    const graphNames = (await client.listTools()).tools.map((tool) => tool.name)
+    check('the graph reads are published (rag.gnosis_nodes, rag.gnosis_edges — the contract\'s two leaves)',
+      graphNames.includes('rag.gnosis_nodes') && graphNames.includes('rag.gnosis_edges'),
+      graphNames.filter((name) => /gnosis_(nodes|edges)/.test(name)).join(', ').slice(0, 200))
+    const liveHomeWiki = (((await engineCall('gnosis_wiki_list', {}))?.value?.wikis) ?? []).find((wiki) => wiki.name === 'astrographer')?.id ?? ''
+    const walkLive = async (tool, pageSize, includeValue) => {
+      const items = []
+      let single = null
+      let pages = 0
+      for (let page = 1; page <= 40; page += 1) {
+        const held = await engineCall(tool, { wikiId: liveHomeWiki, page, pageSize, ...(includeValue === true ? { includeValue: true } : {}) })
+        if (held?.status !== 'answered' || !Array.isArray(held.items)) return { refusal: held?.reason ?? 'malformed' }
+        if (single === null) single = held
+        if (held.items.length === 0) break
+        pages += 1
+        items.push(...held.items)
+      }
+      return { refusal: null, items, single, pages }
+    }
+    const liveNodes = await walkLive('gnosis_nodes', 100)
+    check('the bridge already forwards /wikis/:id/nodes — a live read answers the engine\'s page shape in camelCase (no route added)',
+      liveNodes.refusal === null && typeof liveNodes.single.total === 'number' && liveNodes.single.total > 0
+        && liveNodes.single.pageSize === 100 && liveNodes.single.page >= 1 && typeof liveNodes.single.cursor === 'string'
+        && liveNodes.single.watermark !== undefined && !('page_size' in liveNodes.single)
+        && liveNodes.items.every((item) => typeof item.documentId === 'string' && typeof item.nodeId === 'string' && typeof item.kind === 'string'),
+      JSON.stringify({ refusal: liveNodes.refusal, total: liveNodes.single?.total, page: liveNodes.single?.page, pageSize: liveNodes.single?.pageSize, cursor: liveNodes.single?.cursor, watermark: liveNodes.single?.watermark, sample: liveNodes.items?.[0] }).slice(0, 320))
+    // **C1b REPLACES C2-lite's BASELINE, AND THIS ROW SAYS SO.** C2-lite pinned ONE `Content` node per document with
+    // `node_id:'body'`; the engine does NOT chunk (the four section edge kinds are declared and written only by consumers,
+    // `../Gnosis/docs/specs/gnosis.md:279-284`), so the module's payload IS the document's graph — one `Content` node per
+    // LIVE chunk, `node_id` = the corpus-minted `<documentId>/c<n>` chunkId, and **no `body` node at all** (a node nothing
+    // reads is a citation target that silently resolves to nothing). The exact ids per document, the `NextSection` chain,
+    // the `DocChild` nesting, the `Link` target and the retained `value:''` citation target are pinned by the C1b block
+    // below, on documents this battery creates itself; this row is the census over every mirrored document.
+    const nodesByDocument = new Map()
+    for (const item of liveNodes.items ?? []) {
+      const held = nodesByDocument.get(item.documentId) ?? []
+      held.push(item)
+      nodesByDocument.set(item.documentId, held)
+    }
+    const chunkShaped = [...nodesByDocument.values()].every((rows) => rows.length >= 1 && rows.every((row) => row.kind === 'Content' && /\/c[1-9][0-9]*$/.test(row.nodeId)))
+    const noBodyNode = (liveNodes.items ?? []).every((item) => item.nodeId !== 'body')
+    check('the nodes are C1b\'s CHUNK GRAPH: one Content node per chunk, node_id = the corpus-minted <doc>/c<n>, and NO "body" node (this row WAS C2-lite\'s one-body-node baseline)',
+      liveNodes.refusal === null && nodesByDocument.size > 0 && chunkShaped && noBodyNode,
+      JSON.stringify({ documents: nodesByDocument.size, nodes: liveNodes.items?.length ?? 0, bodyNodes: (liveNodes.items ?? []).filter((item) => item.nodeId === 'body').length, shapes: [...nodesByDocument.values()].map((rows) => rows.map((row) => row.nodeId + ':' + row.kind)) }).slice(0, 320))
+    console.log(`[verify-gnosis] graph read: ${liveNodes.items?.length ?? 0} node(s) across ${nodesByDocument.size} document(s) of wiki '${liveHomeWiki}'`)
+    // `includeValue` DEFAULTS FALSE and the member is OMITTED rather than truncated — a 100-node page of chunk text is a
+    // multi-hundred-KB answer, so the default answer's size is the point of the default.
+    const bareNodes = await engineCall('gnosis_nodes', { wikiId: liveHomeWiki, pageSize: 100 })
+    const valuedNodes = await engineCall('gnosis_nodes', { wikiId: liveHomeWiki, pageSize: 100, includeValue: true })
+    const bareSize = JSON.stringify(bareNodes).length
+    const valuedSize = JSON.stringify(valuedNodes).length
+    check('gnosis_nodes omits `value` by default and returns the engine\'s own value (never truncated) only when asked',
+      bareNodes?.status === 'answered' && valuedNodes?.status === 'answered'
+        && bareNodes.items.length === valuedNodes.items.length && bareNodes.items.length > 0
+        && bareNodes.items.every((item) => !Object.prototype.hasOwnProperty.call(item, 'value'))
+        // **A RETAINED CITATION TARGET IS LEGITIMATELY `''`** (C1b: a vanished chunk is sent as a `Content` node with an
+        // empty value so the engine's citation check still RESOLVES it), so the value arm pins the TYPE and the member's
+        // presence, not a non-empty string — pinning `!== ''` here would call the tombstone a regression.
+        && valuedNodes.items.every((item) => Object.prototype.hasOwnProperty.call(item, 'value') && typeof item.value === 'string')
+        && valuedSize > bareSize,
+      JSON.stringify({ bareBytes: bareSize, valuedBytes: valuedSize, bareKeys: Object.keys(bareNodes?.items?.[0] ?? {}).join(','), valuedKeys: Object.keys(valuedNodes?.items?.[0] ?? {}).join(',') }).slice(0, 300))
+    const liveEdges = await walkLive('gnosis_edges', 100)
+    check('the bridge already forwards /wikis/:id/edges — a live read answers the edge page with source/target as [doc,node] pairs',
+      liveEdges.refusal === null && typeof liveEdges.single.total === 'number' && liveEdges.single.total > 0
+        && liveEdges.items.every((item) => Array.isArray(item.source) && item.source.length === 2 && typeof item.source[0] === 'string'
+          && typeof item.source[1] === 'string' && Array.isArray(item.target) && item.target.length === 2
+          && typeof item.kind === 'string' && Object.prototype.hasOwnProperty.call(item, 'state')
+          && typeof item.crossWiki === 'boolean' && Object.prototype.hasOwnProperty.call(item, 'relationType')),
+      JSON.stringify({ refusal: liveEdges.refusal, total: liveEdges.single?.total, sample: liveEdges.items?.[0] }).slice(0, 320))
+    // EVERY mirrored document carries exactly one `DocHead` and one `DocEnd` — the engine refuses to publish a graph without
+    // them (`gnosis-graph` valid-provident-graph rule), so their presence is the sync's own correctness signal.
+    const headCount = new Map()
+    const endCount = new Map()
+    for (const edge of liveEdges.items ?? []) {
+      if (edge.kind === 'DocHead') headCount.set(edge.source?.[0], (headCount.get(edge.source?.[0]) ?? 0) + 1)
+      if (edge.kind === 'DocEnd') endCount.set(edge.source?.[0], (endCount.get(edge.source?.[0]) ?? 0) + 1)
+    }
+    const edgeDocuments = [...new Set([...headCount.keys(), ...endCount.keys()])]
+    check('every document with nodes carries exactly one DocHead and one DocEnd (the engine\'s valid-graph rule, read back)',
+      liveEdges.refusal === null && edgeDocuments.length > 0
+        && [...nodesByDocument.keys()].every((documentId) => headCount.get(documentId) === 1 && endCount.get(documentId) === 1)
+        && edgeDocuments.every((documentId) => headCount.get(documentId) === 1 && endCount.get(documentId) === 1),
+      JSON.stringify({ documentsWithNodes: [...nodesByDocument.keys()].length, heads: headCount.size, ends: endCount.size, edgeDocuments: edgeDocuments.length }).slice(0, 320))
+    console.log(`[verify-gnosis] graph read: ${liveEdges.items?.length ?? 0} edge(s); DocHead/DocEnd for ${edgeDocuments.length} document(s)`)
+    // THE PAGE WALK IS LOSSLESS ON A LIVE STORE, at a page size that actually splits the answer: no duplicate key, and the
+    // union equals the single-page `total`.
+    const splitNodes = await walkLive('gnosis_nodes', 3)
+    const splitEdges = await walkLive('gnosis_edges', 3)
+    const nodeKeys = (splitNodes.items ?? []).map((item) => item.documentId + '/' + item.nodeId)
+    const edgeKeys = (splitEdges.items ?? []).map((item) => JSON.stringify(item.source) + '->' + JSON.stringify(item.target) + ':' + item.kind)
+    check('a second page walk returns no duplicates and the union equals the single-page total (nodes and edges)',
+      splitNodes.refusal === null && splitEdges.refusal === null
+        && splitNodes.pages > 1 && splitEdges.pages > 1
+        && nodeKeys.length === splitNodes.single.total && new Set(nodeKeys).size === nodeKeys.length
+        && edgeKeys.length === splitEdges.single.total && new Set(edgeKeys).size === edgeKeys.length,
+      JSON.stringify({ nodePages: splitNodes.pages, nodes: nodeKeys.length, nodeTotal: splitNodes.single?.total, edgePages: splitEdges.pages, edges: edgeKeys.length, edgeTotal: splitEdges.single?.total }).slice(0, 320))
+    // THE REFUSAL NAMES, live: the engine answers ONE `validation_error` for both bounds ("page must be >= 1 and page_size
+    // must be in 1..=100"), so the specific name comes from inspecting the request and the ENGINE's message is carried.
+    const livePageSizeZero = await engineCall('gnosis_nodes', { wikiId: liveHomeWiki, pageSize: 0 })
+    const livePageSizeOver = await engineCall('gnosis_nodes', { wikiId: liveHomeWiki, pageSize: 101 })
+    const livePageZero = await engineCall('gnosis_edges', { wikiId: liveHomeWiki, page: 0 })
+    check('the bounds refuse by name and carry the engine\'s own message (page-size-invalid for 0 and 101, page-invalid for 0)',
+      livePageSizeZero?.status === 'refused' && livePageSizeZero.reason === 'page-size-invalid'
+        && /page must be >= 1 and page_size must be in 1\.\.=100/.test(String(livePageSizeZero.message))
+        && livePageSizeOver?.status === 'refused' && livePageSizeOver.reason === 'page-size-invalid'
+        && livePageZero?.status === 'refused' && livePageZero.reason === 'page-invalid'
+        && /page must be >= 1 and page_size must be in 1\.\.=100/.test(String(livePageZero.message)),
+      JSON.stringify({ zero: livePageSizeZero, over: livePageSizeOver?.reason ?? null, page: livePageZero }).slice(0, 340))
+    const liveGhostWiki = await engineCall('gnosis_edges', { wikiId: 'no-such-wiki-c2lite', pageSize: 5 })
+    check('a ghost wikiId is refused by name (wiki-unknown, from the engine\'s own wiki_not_found 404)',
+      liveGhostWiki?.status === 'refused' && liveGhostWiki.reason === 'wiki-unknown', JSON.stringify(liveGhostWiki).slice(0, 240))
+    const liveCursor = await engineCall('gnosis_nodes', { wikiId: liveHomeWiki, cursor: 'not-a-cursor' })
+    check('a malformed cursor is refused by name (cursor-invalid): the engine would silently restart at page 1',
+      liveCursor?.status === 'refused' && liveCursor.reason === 'cursor-invalid', JSON.stringify(liveCursor).slice(0, 240))
+    // **THE `resync-required` ARM — the one refusal a consumer cannot provoke cheaply.** The engine retains 256 change rows
+    // and trims by retention (`Store::set_change_retention(256)` in the server bin), so a cursor BELOW the trimmed floor earns
+    // its 400 `resync_required`. The window can only be advanced by COMMITS: there is no retention route and no env knob on
+    // `gnosis-server`, so this row pays the arm's one real cost — ~250 small updates on a scratch document — and probes the
+    // cursor `"1"` as it goes. The document is deleted before the row ends, so no later row inherits it, and the row names
+    // the write count in its evidence: a future retention change (or an unbounded window) shows up as the count hitting the
+    // cap rather than as a mystery timeout.
+    const resyncProbe = await engineCall('gnosis_document_create', { title: 'Retention Probe' })
+    const resyncProbeId = resyncProbe?.value?.id ?? ''
+    let resyncRefusal = null
+    let resyncWrites = 0
+    const resyncStarted = Date.now()
+    for (let n = 0; n < 420 && resyncRefusal === null; n += 1) {
+      const written = await engineCall('gnosis_document_update', { documentId: resyncProbeId, body: 'retention probe ' + n })
+      if (written?.status !== 'answered') break
+      resyncWrites += 1
+      if (resyncWrites % 8 === 0) {
+        const probed = await engineCall('gnosis_nodes', { wikiId: liveHomeWiki, pageSize: 1, cursor: '1' })
+        if (probed?.status === 'refused' && probed.reason === 'resync-required') resyncRefusal = probed
+      }
+    }
+    if (resyncProbeId !== '') await engineCall('gnosis_document_delete', { documentId: resyncProbeId })
+    check('a cursor below the engine\'s retained window is refused by name (resync-required, carrying the engine\'s message)',
+      resyncRefusal !== null && /outside the retained window/.test(String(resyncRefusal.message)),
+      JSON.stringify({ writes: resyncWrites, ms: Date.now() - resyncStarted, refusal: resyncRefusal, probe: resyncProbeId }).slice(0, 320))
+
+    // ---- C1b (`SPEC-impact-cascade` §3): THE ENGINE PAYLOAD IS THE CHUNK GRAPH, MEASURED ON A REAL DOCUMENT -------------
+    // C1a made the corpus mint the ids (`<documentId>/c<n>`, `hash:''` retained for a vanished chunk); C1b makes the WIRE
+    // carry them. Everything below is read back out of `gnosis_nodes`/`gnosis_edges` — the engine's own store, not the
+    // module's intent — on a document THIS battery authors with two nested headings and one resolvable link.
+    // What each row pins, in order: the chunk nodes and the absent `body` node; the chunk TEXT (so `includeValue` quotes a
+    // span, not a whole body); exactly one `DocHead` and one `DocEnd` (the engine refuses anything else); the `NextSection`
+    // chain; the `DocChild` where the ledger's `headingPath` NESTS; the `Link` to the target's HEAD CHUNK; a BROKEN link
+    // SKIPPED and reported (a BROKEN edge makes the document UNPUBLISHABLE, `gnosis.md:647`); a vanished chunk retained as
+    // a `Content` node with `value:''` (a citation target that still RESOLVES) and counted in `tombstoned`; an unchanged
+    // corpus sending NOTHING on a re-sync; and both documents still publishing.
+    const corpusCall = async (tool, args) => {
+      try { return JSON.parse((await client.callTool({ name: `module:astrographer-corpus.${tool}`, arguments: args })).content[0].text) } catch (error) { return { status: 'unavailable', reason: String(error?.message ?? error) } }
+    }
+    const c1bMade = await corpusCall('create_document', { title: 'C1b Nested', folder: 'Guides' })
+    const c1bId = c1bMade?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: c1bId, body: '# Alpha\nalpha body\n\n## Alpha Child\nchild body' })
+    const c1bChunkIds = ((await corpusCall('rag_get_document', { documentId: c1bId }))?.document?.chunks ?? [])
+      .filter((chunk) => typeof chunk.hash === 'string' && chunk.hash !== '').map((chunk) => chunk.chunkId)
+    // ONE RESOLVABLE LINK: `home` is a seed document, already mirrored by the earlier query rows, so its head chunk exists.
+    await corpusCall('set_doc_links', { documentId: c1bId, links: ['home'] })
+    // ONE BROKEN LINK on a second document: `set_doc_links` accepts a ghost target (the corpus's `edit_set_edge` refuses
+    // one, so the ghost is written as data — which is exactly the state a real corpus reaches after a delete).
+    const c1bBrokenMade = await corpusCall('create_document', { title: 'C1b Broken', folder: 'Guides' })
+    const c1bBrokenId = c1bBrokenMade?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: c1bBrokenId, body: '# Beta\nbeta body' })
+    await corpusCall('set_doc_links', { documentId: c1bBrokenId, links: ['no-such-document-c1b'] })
+    await sleep(1200)
+    // THE SYNC, RETRIED: the mirror is fed by `module:astrographer-corpus.corpus-changed`, so a pass that runs before the
+    // delta lands builds its plan from the OLD ledger. Retrying is honest (each pass is idempotent: the hash guard makes a
+    // second pass free), and the rows below assert what the ENGINE holds, never what a single call claimed.
+    const syncNow = async () => engineCall('gnosis_sync', {})
+    const engineDocByTitle = async (title) => ((((await engineCall('gnosis_document_list', {}))?.value?.documents) ?? []).find((doc) => doc.title === title)?.id) ?? ''
+    const syncUntil = async (predicate, tries = 10) => {
+      let last = null
+      for (let attempt = 0; attempt < tries; attempt += 1) {
+        last = await syncNow()
+        if (await predicate(last)) return last
+        await sleep(400)
+      }
+      return last
+    }
+    const docNodesOf = async (documentId) => ((await walkLive('gnosis_nodes', 100, true)).items ?? []).filter((item) => item.documentId === documentId)
+    const docEdgesOf = async (documentId) => ((await walkLive('gnosis_edges', 100)).items ?? []).filter((edge) => edge.source?.[0] === documentId || edge.target?.[0] === documentId)
+    let c1bSync = null
+    let c1bEngineId = ''
+    for (let attempt = 0; attempt < 10 && c1bEngineId === ''; attempt += 1) {
+      c1bSync = await syncNow()
+      c1bEngineId = await engineDocByTitle('C1b Nested')
+      if (c1bEngineId === '') await sleep(400)
+    }
+    c1bSync = await syncUntil(async () => (await docNodesOf(c1bEngineId)).length >= 2)
+    const c1bBrokenEngineId = await engineDocByTitle('C1b Broken')
+    const nestedNodes = await docNodesOf(c1bEngineId)
+    const nestedEdges = await docEdgesOf(c1bEngineId)
+    const nestedIds = nestedNodes.map((node) => node.nodeId).sort()
+    check('C1b: a two-heading document is mirrored as its CHUNKS — one Content node per live chunk, node_id = the corpus-minted <doc>/c<n>, and NO "body" node',
+      c1bId !== '' && c1bChunkIds.length === 2 && c1bEngineId !== '' && nestedNodes.length === 2
+        && nestedIds.join(',') === c1bChunkIds.slice().sort().join(',')
+        && nestedNodes.every((node) => node.kind === 'Content')
+        && !nestedNodes.some((node) => node.nodeId === 'body'),
+      JSON.stringify({ corpusId: c1bId, engineId: c1bEngineId, ledgerIds: c1bChunkIds, engineNodeIds: nestedNodes.map((node) => node.nodeId), kinds: nestedNodes.map((node) => node.kind) }).slice(0, 340))
+    const chunkOf = (nodeId) => nestedNodes.find((node) => node.nodeId === nodeId)
+    check('C1b: includeValue returns the CHUNK\'S OWN TEXT (the span a citation would quote), never the whole body',
+      chunkOf(c1bChunkIds[0])?.value === '# Alpha\nalpha body' && chunkOf(c1bChunkIds[1])?.value === '## Alpha Child\nchild body',
+      JSON.stringify({ first: chunkOf(c1bChunkIds[0])?.value ?? null, second: chunkOf(c1bChunkIds[1])?.value ?? null }).slice(0, 300))
+    const nestedHeads = nestedEdges.filter((edge) => edge.kind === 'DocHead')
+    const nestedEnds = nestedEdges.filter((edge) => edge.kind === 'DocEnd')
+    check('C1b: EXACTLY one DocHead ([doc,\'ROOT\'] → the first chunk) and EXACTLY one DocEnd (the last chunk → [doc,\'END\']) — the engine refuses any other count',
+      nestedHeads.length === 1 && nestedEnds.length === 1
+        && nestedHeads[0].source[0] === c1bEngineId && nestedHeads[0].source[1] === 'ROOT' && nestedHeads[0].target[1] === c1bChunkIds[0]
+        && nestedEnds[0].source[1] === c1bChunkIds[1] && nestedEnds[0].target[0] === c1bEngineId && nestedEnds[0].target[1] === 'END',
+      JSON.stringify({ heads: nestedHeads.length, ends: nestedEnds.length, head: nestedHeads[0] ?? null, end: nestedEnds[0] ?? null }).slice(0, 340))
+    const nestedNext = nestedEdges.filter((edge) => edge.kind === 'NextSection')
+    check('C1b: a NextSection chain runs across the chunks in order (c1 → c2), not from a removed `body` node',
+      nestedNext.length === 1 && nestedNext[0].source[1] === c1bChunkIds[0] && nestedNext[0].target[1] === c1bChunkIds[1],
+      JSON.stringify(nestedNext).slice(0, 320))
+    const nestedChild = nestedEdges.filter((edge) => edge.kind === 'DocChild')
+    check('C1b: a DocChild edge where the section NESTS — the ledger\'s headingPath depth ("Alpha" → "Alpha Child"), not a flat chain',
+      nestedChild.length === 1 && nestedChild[0].source[1] === c1bChunkIds[0] && nestedChild[0].target[1] === c1bChunkIds[1],
+      JSON.stringify(nestedChild).slice(0, 340))
+    const homeEngineId = await engineDocByTitle('Home')
+    const homeHead = (((await corpusCall('rag_get_document', { documentId: 'home' }))?.document?.chunks ?? [])
+      .filter((chunk) => typeof chunk.hash === 'string' && chunk.hash !== '')[0]?.chunkId) ?? ''
+    const nestedLinks = nestedEdges.filter((edge) => edge.kind === 'Link')
+    check('C1b: a RESOLVABLE links[] entry is ONE Link edge to the TARGET\'S HEAD CHUNK, and the engine derives its state Resolved',
+      homeEngineId !== '' && homeHead !== '' && nestedLinks.length === 1
+        && nestedLinks[0].source[1] === c1bChunkIds[0]
+        && nestedLinks[0].target[0] === homeEngineId && nestedLinks[0].target[1] === homeHead
+        && nestedLinks[0].state === 'Resolved',
+      JSON.stringify({ links: nestedLinks, target: [homeEngineId, homeHead] }).slice(0, 340))
+    const brokenLinks = (await docEdgesOf(c1bBrokenEngineId)).filter((edge) => edge.kind === 'Link')
+    const skippedRow = (c1bSync?.skipped ?? []).find((row) => row.documentId === c1bBrokenId && row.target === 'no-such-document-c1b')
+    check('C1b: a link whose target does not exist is SKIPPED, not emitted — no Link edge (a BROKEN edge makes the document UNPUBLISHABLE) and the sync\'s skipped names it broken-link-skipped',
+      c1bBrokenEngineId !== '' && c1bBrokenId !== '' && brokenLinks.length === 0
+        && skippedRow !== undefined && skippedRow.reason === 'broken-link-skipped',
+      JSON.stringify({ links: brokenLinks.length, skipped: c1bSync?.skipped ?? null, brokenCorpusId: c1bBrokenId }).slice(0, 340))
+    // THE TOMBSTONE: dropping the nested section leaves its ledger entry retained (`hash:''`) and the wire sends it as a
+    // `Content` node with `value:''` — the engine's citation check refuses a DANGLING citation, so a retained row is the
+    // only shape that keeps a fact citing `c2` RESOLVABLE after the section is deleted.
+    await corpusCall('edit_set_content', { documentId: c1bId, body: '# Alpha\nalpha body' })
+    await sleep(900)
+    const tombSync = await syncUntil(async () => (await docNodesOf(c1bEngineId)).some((node) => node.nodeId === c1bChunkIds[1] && node.value === ''))
+    const afterNodes = await docNodesOf(c1bEngineId)
+    const kept = afterNodes.find((node) => node.nodeId === c1bChunkIds[1])
+    check('C1b: a VANISHED chunk keeps a Content node with value:"" — a citation target that still RESOLVES — and the sync counts it in tombstoned',
+      kept !== undefined && kept.kind === 'Content' && kept.value === '' && afterNodes.length === 2
+        && typeof tombSync?.tombstoned === 'number' && tombSync.tombstoned >= 1,
+      JSON.stringify({ nodes: afterNodes.map((node) => ({ id: node.nodeId, value: node.value })), tombstoned: tombSync?.tombstoned ?? null }).slice(0, 340))
+    // AN UNCHANGED CORPUS SENDS NOTHING. The node COUNT alone would not prove it (the wire REPLACES, so a needless update
+    // reproduces the same nodes), so the measurement is the node count AND the document's revision — the engine bumps a
+    // revision on every committed change and on nothing else.
+    await syncNow()
+    const revisionBefore = (await engineCall('gnosis_document_get', { documentId: c1bEngineId }))?.value?.revision
+    const countBefore = (await walkLive('gnosis_nodes', 100)).items?.length ?? 0
+    const quietSync = await syncNow()
+    const countAfter = (await walkLive('gnosis_nodes', 100)).items?.length ?? 0
+    const revisionAfter = (await engineCall('gnosis_document_get', { documentId: c1bEngineId }))?.value?.revision
+    check('C1b: a re-sync of an UNCHANGED corpus sends NOTHING — the hash guard covers the chunk set and the link set, so the engine\'s node count AND the document\'s revision stand still',
+      quietSync?.status === 'synced' && quietSync.sent === 0
+        && typeof revisionBefore === 'number' && revisionBefore === revisionAfter && countBefore === countAfter,
+      JSON.stringify({ sent: quietSync?.sent ?? null, nodes: [countBefore, countAfter], revision: [revisionBefore, revisionAfter], chunks: quietSync?.chunks ?? null }).slice(0, 340))
+    const nestedPublish = await engineCall('gnosis_document_publish', { documentId: c1bEngineId })
+    const brokenPublish = await engineCall('gnosis_document_publish', { documentId: c1bBrokenEngineId })
+    check('C1b: a chunked document PUBLISHES, and the document whose broken link was SKIPPED publishes too (no edge was emitted, so the publish gate has nothing to refuse)',
+      nestedPublish?.status === 'answered' && nestedPublish.value?.state === 'Published'
+        && brokenPublish?.status === 'answered' && brokenPublish.value?.state === 'Published',
+      JSON.stringify({ nested: nestedPublish?.value ?? nestedPublish, broken: brokenPublish?.value ?? brokenPublish }).slice(0, 340))
+    // **AN ENGINE-SIDE DELETE IS NOT PERMANENT — THE CORPUS IS THE AUTHORITY.** `gnosis_document_delete` deletes the
+    // ENGINE's copy while the corpus keeps the document (the corpus never asks the engine, review §B2), and before this unit
+    // the mirror KEPT its `{documentId, revision, hash}`, so every later sync saw an unchanged hash and sent NOTHING: the
+    // divergence was permanent. C1b's `Link` edges make that hole visible (a linker would point at a document the engine no
+    // longer holds — a BROKEN edge, which makes the LINKER unpublishable), so the mirror now FORGETS a deleted engine
+    // document: the next sync re-creates it under a fresh engine id while the corpus chunkIds it is addressed by stand, and
+    // a linker's `Link` re-points at the new head chunk on the pass after that.
+    const healMade = await corpusCall('create_document', { title: 'C1b Heal', folder: 'Guides' })
+    const healId = healMade?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: healId, body: '# Epsilon\nepsilon body' })
+    await sleep(900)
+    const healFirstSync = await syncUntil(async () => (await engineDocByTitle('C1b Heal')) !== '')
+    const healEngineBefore = await engineDocByTitle('C1b Heal')
+    const healDelete = healEngineBefore === '' ? { status: 'unavailable' } : await engineCall('gnosis_document_delete', { documentId: healEngineBefore })
+    await sleep(600)
+    const healSync = await syncUntil(async () => (await engineDocByTitle('C1b Heal')) !== '')
+    const healEngineAfter = await engineDocByTitle('C1b Heal')
+    // A LINKER, authored only now (an incoming `Link` would make the delete `DocumentInUse` — review §B2's wider gate).
+    const healLinkerMade = await corpusCall('create_document', { title: 'C1b Heal Linker', folder: 'Guides' })
+    const healLinkerId = healLinkerMade?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: healLinkerId, body: '# Zeta\nzeta body' })
+    await corpusCall('set_doc_links', { documentId: healLinkerId, links: [healId] })
+    await sleep(1000)
+    const healLinkerEngine = await (async () => { for (let attempt = 0; attempt < 10; attempt += 1) { const id = await engineDocByTitle('C1b Heal Linker'); if (id !== '') return id; await syncNow(); await sleep(400) } return '' })()
+    await syncNow()
+    await syncNow()
+    const healLinks = (await docEdgesOf(healLinkerEngine)).filter((edge) => edge.kind === 'Link')
+    check('C1b: an engine-side delete of a mirrored document is HEALED — the mirror forgets it, the next sync re-creates it under a FRESH engine id, and a linker\'s Link re-points at the new head chunk (the corpus chunkId stands)',
+      healFirstSync?.status === 'synced' && healEngineBefore !== '' && healDelete?.status === 'answered'
+        && healEngineAfter !== '' && healEngineAfter !== healEngineBefore
+        && healLinkerEngine !== '' && healLinks.length === 1
+        && healLinks[0].target[0] === healEngineAfter && healLinks[0].target[1] === healId + '/c1',
+      JSON.stringify({ before: healEngineBefore, deleted: healDelete?.status ?? null, after: healEngineAfter, healed: { sent: healSync?.sent ?? null }, linkerLink: healLinks[0] ?? null }).slice(0, 360))
+    if (healEngineAfter !== '') await engineCall('gnosis_document_delete', { documentId: healEngineAfter })
+    if (healLinkerEngine !== '') await engineCall('gnosis_document_delete', { documentId: healLinkerEngine })
+    if (healId !== '') await corpusCall('delete_document', { documentId: healId })
+    if (healLinkerId !== '') await corpusCall('delete_document', { documentId: healLinkerId })
+    // CLEANUP: the engine documents carry no incoming Link from anything else, so both delete; the corpus documents go too,
+    // so no later row inherits them (the mirror keeps its entry — a corpus delete is not an engine delete, §4.1.3's gap).
+    if (c1bEngineId !== '') await engineCall('gnosis_document_delete', { documentId: c1bEngineId })
+    if (c1bBrokenEngineId !== '') await engineCall('gnosis_document_delete', { documentId: c1bBrokenEngineId })
+    if (c1bId !== '') await corpusCall('delete_document', { documentId: c1bId })
+    if (c1bBrokenId !== '') await corpusCall('delete_document', { documentId: c1bBrokenId })
+
+    // ---- C3 (`SPEC-impact-cascade` §4): THE CHUNK BASIS AGAINST A LIVE ENGINE ------------------------------------------
+    // The one place the ENGINE half of the impact answer is measurable: `rag_impact {basis:[…]}` asks
+    // `module:astrographer-corpus.chunk-impact-request` and `astrographer-gnosis` answers
+    // `module:astrographer-gnosis.chunk-impact-reply` from its OWN `gnosis_edges` read. Each row below pins one clause of the
+    // contract: the ONE-HOP neighbourhood around a chunk (NextSection/DocChild/Link/Crosslink), the merged per-document item
+    // set (one item per document, `bases` unioned, the ruled precedence), exactly ONE request per call, the `(revision,
+    // watermark)` cache HIT with no second request, and the `#pre/` instability flag the C1a carry-forward requires.
+    const c3A = await corpusCall('create_document', { title: 'C3 Chunk A', folder: 'Guides' })
+    const c3AId = c3A?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: c3AId, body: '# Gamma\ngamma body\n\n## Gamma Child\nchild body' })
+    await corpusCall('set_doc_links', { documentId: c3AId, links: ['home'] })
+    const c3B = await corpusCall('create_document', { title: 'C3 Chunk B', folder: 'Guides' })
+    const c3BId = c3B?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: c3BId, body: '# Delta\ndelta body' })
+    await corpusCall('set_doc_links', { documentId: c3BId, links: [c3AId] })
+    const c3Pre = await corpusCall('create_document', { title: 'C3 Pre Doc', folder: 'Guides' })
+    const c3PreId = c3Pre?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: c3PreId, body: 'positional one\n\npositional two' })
+    await sleep(1_200)
+    for (let attempt = 0; attempt < 12 && (await engineDocByTitle('C3 Chunk B')) === ''; attempt += 1) { await syncNow(); await sleep(400) }
+    const c3AEngine = await engineDocByTitle('C3 Chunk A')
+    const c3BEngine = await engineDocByTitle('C3 Chunk B')
+    const c3Synced = await syncUntil(async () => (await docEdgesOf(c3AEngine)).some((edge) => edge.kind === 'Link'))
+    const c3Mark = async () => {
+      const page = await call('provident.broker.journal', { limit: 400 })
+      const rows = Array.isArray(page) ? page : (page?.records ?? [])
+      return rows.reduce((top, row) => Math.max(top, typeof row.seq === 'number' ? row.seq : 0), 0)
+    }
+    const c3AskRows = async (mark) => {
+      const page = await call('provident.broker.journal', { since: mark, name: 'module:astrographer-corpus.chunk-impact-request', limit: 200 })
+      const rows = Array.isArray(page) ? page : (page?.records ?? [])
+      return rows.filter((row) => row.name === 'module:astrographer-corpus.chunk-impact-request')
+    }
+    const c3Item = (answer, documentId) => (Array.isArray(answer?.items) ? answer.items : []).find((item) => item?.documentId === documentId)
+    check('C3 live: the three fixture documents are mirrored (A linked to home, B linked to A) before the chunk basis is asked',
+      c3AId !== '' && c3BId !== '' && c3AEngine !== '' && c3BEngine !== ''
+        && c3Synced?.status === 'synced' && (await docEdgesOf(c3BEngine)).some((edge) => edge.kind === 'Link'),
+      JSON.stringify({ a: [c3AId, c3AEngine], b: [c3BId, c3BEngine], synced: c3Synced?.status ?? null }).slice(0, 320))
+    const c3ChunkMark = await c3Mark()
+    const c3ChunkOnly = await corpusCall('rag_impact', { documentId: c3AId, basis: ['chunks'] })
+    const c3ChunkRequests = await c3AskRows(c3ChunkMark)
+    check('C3 live: an impact on a two-heading document’s FIRST chunk returns its NextSection sibling (as the document itself, one item per document)',
+      c3ChunkOnly?.status === 'answered' && c3ChunkOnly?.engineState === 'ok'
+        && c3Item(c3ChunkOnly, c3AId)?.reason === 'sibling-section' && c3Item(c3ChunkOnly, c3AId)?.basis === 'chunk'
+        && c3Item(c3ChunkOnly, c3AId)?.distance === 1
+        && (c3ChunkOnly?.items ?? []).filter((item) => item?.documentId === c3AId).length === 1,
+      JSON.stringify({ answer: c3ChunkOnly, requests: c3ChunkRequests.length }).slice(0, 380))
+    check('C3 live: an impact on a document that is the TARGET of a Link returns the LINKING document with reason crosslinked-by',
+      c3Item(c3ChunkOnly, c3BId)?.reason === 'crosslinked-by' && c3Item(c3ChunkOnly, c3BId)?.basis === 'chunk'
+        && Array.isArray(c3Item(c3ChunkOnly, c3BId)?.directions) && c3Item(c3ChunkOnly, c3BId).directions.join(',') === 'in'
+        && c3Item(c3ChunkOnly, 'home')?.reason === 'crosslinks-to',
+      JSON.stringify({ crosslinkedBy: c3Item(c3ChunkOnly, c3BId) ?? null, home: c3Item(c3ChunkOnly, 'home') ?? null }).slice(0, 380))
+    check('C3 live: exactly ONE chunk-impact-request was emitted for the call (a request storm is a defect)',
+      c3ChunkRequests.length === 1 && c3ChunkRequests[0]?.data?.documentId === c3AId
+        && typeof c3ChunkRequests[0]?.data?.requestId === 'string'
+        && c3ChunkRequests[0]?.data?.depth === 1,
+      JSON.stringify({ requests: c3ChunkRequests.map((row) => row.data) }).slice(0, 320))
+    const c3MergeMark = await c3Mark()
+    const c3Merged = await corpusCall('rag_impact', { documentId: c3AId })
+    const c3MergedIds = (Array.isArray(c3Merged?.items) ? c3Merged.items : []).map((item) => item?.documentId)
+    check('C3 live: the merged answer keeps ONE item per document and unions `bases` (home is links-to AND crosslinks-to)',
+      (c3Merged?.basis ?? []).join(',') === 'links,chunks'
+        && new Set(c3MergedIds).size === c3MergedIds.length
+        && Array.isArray(c3Item(c3Merged, 'home')?.bases) && c3Item(c3Merged, 'home').bases.join(',') === 'link,chunk'
+        && c3Item(c3Merged, 'home')?.reason === 'links-to' && c3Item(c3Merged, 'home')?.basis === 'link'
+        && c3Item(c3Merged, c3BId)?.reason === 'linked-from'
+        && Array.isArray(c3Item(c3Merged, c3AId)?.bases) && c3Item(c3Merged, c3AId).bases.join(',') === 'chunk',
+      JSON.stringify({ ids: c3MergedIds, home: c3Item(c3Merged, 'home') ?? null, self: c3Item(c3Merged, c3AId) ?? null }).slice(0, 400))
+    const c3MergeRequests = await c3AskRows(c3MergeMark)
+    const c3RepeatMark = await c3Mark()
+    const c3Repeat = await corpusCall('rag_impact', { documentId: c3AId })
+    const c3RepeatRequests = await c3AskRows(c3RepeatMark)
+    // **THREE CALLS, ONE ENGINE READ.** The cache is keyed by (corpusRevision, watermark) PER DOCUMENT, so the second call
+    // — even one asking for a DIFFERENT basis — answers from what the first one learnt, and the third asks nothing at all.
+    check('C3 live: a repeated call for the same document answers cache:hit and emits NO second request (the cache is shared across bases: three calls, one read)',
+      c3Merged?.cache === 'hit' && c3MergeRequests.length === 0
+        && c3Repeat?.cache === 'hit' && c3RepeatRequests.length === 0
+        && c3ChunkRequests.length === 1
+        && typeof c3Repeat?.watermark === 'string' && c3Repeat.watermark !== ''
+        && (c3Repeat?.items ?? []).length === (c3Merged?.items ?? []).length,
+      JSON.stringify({ chunkCall: c3ChunkRequests.length, merged: c3MergeRequests.length, repeat: c3RepeatRequests.length, cache: c3Repeat?.cache, watermark: c3Repeat?.watermark }).slice(0, 320))
+    const c3PreImpact = await corpusCall('rag_impact', { documentId: c3PreId, basis: ['chunks'] })
+    const c3PreItem = c3Item(c3PreImpact, c3PreId)
+    check('C3 live: a `#pre/`-only document’s chunk item carries unstable:true (a positional id needs a re-check after a mid-document delete)',
+      c3PreItem?.reason === 'sibling-section' && c3PreItem?.basis === 'chunk' && c3PreItem?.unstable === true,
+      JSON.stringify({ item: c3PreItem ?? null, answer: c3PreImpact?.engineState ?? null }).slice(0, 320))
+    // CLEANUP: B's Link makes A's engine document `DocumentInUse`, so the LINKER goes first; the corpus documents follow.
+    if (c3BEngine !== '') await engineCall('gnosis_document_delete', { documentId: c3BEngine })
+    if (c3AEngine !== '') await engineCall('gnosis_document_delete', { documentId: c3AEngine })
+    const c3PreEngine = await engineDocByTitle('C3 Pre Doc')
+    if (c3PreEngine !== '') await engineCall('gnosis_document_delete', { documentId: c3PreEngine })
+    for (const gone of [c3PreId, c3BId, c3AId]) if (gone !== '') await corpusCall('delete_document', { documentId: gone })
+
+    // THE MODULE'S OWN DOCUMENTS PANE, driven by its own refresh action and its own tool.
+    await tryDispatch('gnosis-engine-documents-refresh', 'click')
+    let modulePanes = ''
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      modulePanes = await view()
+      if (/id="gnosis-engine-doc-slot-0"/.test(modulePanes) && /id="gnosis-engine-status-line"[^>]*>[^<]*Ready/.test(modulePanes)) break
+      await sleep(250)
+    }
+    check('the module\'s documents pane lists the engine documents from its OWN tool',
+      /id="gnosis-engine-doc-slot-0"[^>]*>[^<]*(Home|Architecture)/.test(modulePanes), modulePanes.slice(0, 240))
+    check('the module\'s status pane paints READY (the engine answer reached the module\'s own pane)',
+      /id="gnosis-engine-status-line"[^>]*>[^<]*Ready/.test(modulePanes), modulePanes.slice(0, 240))
+    // ---- THE GRAPH VIEW'S ENGINE CLUSTER, LIVE (the REQUEST/REPLY channel against a REAL engine) --------------------
+    // The graph view cannot call the engine's tools (`ctx.call` never leaves a module) and `gnosis-changed` carries one CRUD
+    // `{op,value}`, never the list — so it ASKS (`module:provident-graph-view.cluster-request`) and THIS module answers from
+    // its OWN tools (`gnosis_wiki_list` + `gnosis_document_list`) with its wiki cluster. This battery is the one with the
+    // engine READY, so the answer is a REAL cluster: the wiki node, its documents, and one `contains` edge per document.
+    const graphCall = async (tool, args) => {
+      try { return JSON.parse((await client.callTool({ name: `module:provident-graph-view.${tool}`, arguments: args })).content[0].text) } catch (error) { return { status: 'unavailable', reason: String(error?.message ?? error) } }
+    }
+    const engineDocuments = ((await engineCall('gnosis_document_list', {}))?.value?.documents ?? []).length
+    const graphShow = await graphCall('graph_show', {})
+    let graphHtml = ''
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      graphHtml = await view()
+      if (/class="[^"]*graph-node-wiki/.test(graphHtml) && /data-label="contains"/.test(graphHtml)) break
+      await sleep(250)
+    }
+    const graphStatusLine = (/id="graph-status"[^>]*>([^<]*)/.exec(graphHtml) ?? [])[1] ?? ''
+    const graphWikiTag = (/<[^>]*class="[^"]*graph-node-wiki[^"]*"[^>]*>/.exec(graphHtml) ?? [''])[0]
+    const graphEngineTags = [...graphHtml.matchAll(/<[^>]*class="[^"]*graph-node-engine[^"]*"[^>]*>/g)].length
+    const graphContainsTags = [...graphHtml.matchAll(/<[^>]*data-label="contains"[^>]*>/g)].length
+    check('the engine wiki cluster is DRAWN on the graph page (the answer reached the view and painted)',
+      (graphShow.status === 'shown' || graphShow.status === 'requested') && /class="[^"]*graph-node-wiki/.test(graphHtml)
+        && graphContainsTags > 0 && graphEngineTags > 0,
+      JSON.stringify({ show: graphShow?.status ?? null, wiki: graphWikiTag.slice(0, 160), engineNodes: graphEngineTags, containsEdges: graphContainsTags }).slice(0, 340))
+    check('the engine wiki node carries its OWN authored class and non-zero geometry',
+      /graph-node-wiki/.test(graphWikiTag) && !/graph-node-engine/.test(graphWikiTag)
+        && /width:\s*150px/.test(graphWikiTag) && /height:\s*56px/.test(graphWikiTag)
+        && /left:\s*-?\d+(?:\.\d+)?px/.test(graphWikiTag) && /top:\s*-?\d+(?:\.\d+)?px/.test(graphWikiTag),
+      graphWikiTag.slice(0, 260))
+    check('a document node is distinguishable from the wiki node (graph-node-engine) and every edge names its label',
+      graphEngineTags >= 1 && graphContainsTags >= 1 && /data-label="contains"/.test(graphHtml),
+      JSON.stringify({ engineNodes: graphEngineTags, containsEdges: graphContainsTags }).slice(0, 200))
+    check('the status line names the engine counts',
+      /engine: \d+ wikis?, \d+ documents/.test(graphStatusLine) && /engine: 0 wikis?, 0 documents/.test(graphStatusLine) === false,
+      graphStatusLine.slice(0, 240))
+    const graphRead = await graphCall('graph_read', {})
+    check('graph_read.clusters answers ok, naming the engine cluster and its sizes',
+      graphRead.clusters?.engineState === 'ok' && graphRead.clusters?.engine?.wikis >= 1
+        && graphRead.clusters?.engine?.documents >= 5 && graphRead.clusters?.engine?.documents === engineDocuments
+        && graphRead.clusters?.documents >= 1,
+      JSON.stringify({ clusters: graphRead.clusters ?? null, engineDocuments }).slice(0, 320))
+
+    // ---- **NO SECOND AUDIT WRITER**, measured against the ONE record: the family's entry count, read at its own tier.
+    const plainData = (node) => {
+      if (Array.isArray(node)) return node.map(plainData)
+      if (node !== null && typeof node === 'object') {
+        if ('_tier' in node && 'value' in node) return plainData(node.value)
+        const out = {}
+        for (const key of Object.keys(node)) out[key] = plainData(node[key])
+        return out
+      }
+      return node
+    }
+    const readFamily = async () => {
+      const node = await call('provident.data.read', { path: ['retrieval-audit'], tier: 'mem' })
+      const held = plainData(node?.value)
+      const record = held !== null && typeof held === 'object' && Array.isArray(held.entries) ? held.entries : []
+      // D-51: a member that is `null` never lands in the store, so a read entry is compared on what it CARRIES, not on a
+      // null placeholder. Counting the record is enough here — the claim is "no entry was added".
+      return record.filter((entry) => entry !== null && typeof entry === 'object').length
+    }
+    const seeded = await (async () => {
+      try { return JSON.parse((await client.callTool({ name: 'module:astrographer-retrieval.rag_query', arguments: { query: 'retrieval', limit: 2 } })).content[0].text) } catch (error) { return { status: 'unavailable', reason: String(error?.message ?? error) } }
+    })()
+    let auditBeforeU5 = 0
+    for (let attempt = 0; attempt < 40 && auditBeforeU5 === 0; attempt += 1) {
+      await sleep(250)
+      auditBeforeU5 = await readFamily()
+    }
+    const auditQuery = await engineCall('gnosis_query', { query: 'u5-audit-evidence', topK: 3 })
+    await sleep(1_200)
+    const auditAfterU5 = await readFamily()
+    check('a module engine query adds NOTHING to the retrieval-audit family (the ONE record, read at tier:\'mem\')',
+      seeded?.results !== undefined && (auditQuery?.status === 'answered' || auditQuery?.status === 'refused')
+        && auditBeforeU5 > 0 && auditAfterU5 === auditBeforeU5,
+      JSON.stringify({ seeded: seeded?.status ?? seeded?.query ?? null, query: auditQuery?.status ?? null, before: auditBeforeU5, after: auditAfterU5 }).slice(0, 260))
+
+    // ---- E1a (`engine-requests/ER-01-fact-read-surface.md`): THE FACT READS AGAINST A LIVE, ER-01 ENGINE ---------------
+    // ER-01's E1 serves `GET /wikis/:id/facts` and `GET /wikis/:id/facts/:fact_key` **on `origin/main`** (the copy the
+    // sync keeps: `ab10d6a`). This is the only battery where the two consuming tools' PAGE arms are measurable: the bridge
+    // already forwards the paths (prefix match on `/wikis/` — NO route is added), the engine's snake_case page is answered in
+    // the module's camelCase, and the refusal names carry the ENGINE's own messages. **THE SEEDING GAP IS NAMED, NOT HIDDEN**:
+    // the engine has NO HTTP fact WRITE (the CRUD enum has no fact variant; `POST /graph/facts/merge` merges EXISTING keys,
+    // `src/bin/gnosis_server.rs:803-833`), so a fact cannot be minted over the wire by any consumer — the rows below pin an
+    // EMPTY-BUT-ANSWERED page plus the page/citation/fact SCHEMA, and the reverse filters are exercised against REAL document
+    // and chunk ids (`citedDocumentId`/`citedNodeId` are ACCEPTED and the page comes back empty rather than `validation_error`).
+    // The seeding ask is `engine-requests/ER-01-fact-read-surface.md`'s follow-up: a fact write route (or an override
+    // `createFact`) so E1's rows can carry a fact that cites a real chunk.
+    const factHome = liveHomeWiki
+    const factDocs = ((await engineCall('gnosis_document_list', {}))?.value?.documents ?? [])
+    const factSampleDoc = factDocs.find((doc) => typeof doc?.id === 'string' && doc.id !== '')?.id ?? ''
+    const factSampleNode = ((liveNodes.items ?? []).find((item) => item?.documentId === factSampleDoc)?.nodeId) ?? ''
+    const FACT_KEYS = ['status', 'items', 'total', 'page', 'pageSize', 'cursor', 'watermark']
+    const factPageLive = (answer) => answer?.status === 'answered'
+      && FACT_KEYS.every((key) => answer[key] !== undefined) && !('page_size' in answer) && Array.isArray(answer.items)
+      && answer.items.every((item) => typeof item.factKey === 'string' && typeof item.documentId === 'string'
+        && typeof item.nodeId === 'string' && typeof item.value === 'string' && typeof item.updatedAt === 'string'
+        && Array.isArray(item.citations)
+        && item.citations.every((citation) => typeof citation?.documentId === 'string' && typeof citation?.nodeId === 'string'))
+    const factPage = await engineCall('gnosis_fact_list', { wikiId: factHome })
+    check('E1a live: /wikis/:id/facts ANSWERS on the sync\'s engine — gnosis_fact_list returns the engine\'s page in camelCase (a copy that predates ER-01 answers engine-too-old here)',
+      factPageLive(factPage) && typeof factPage.total === 'number' && factPage.page >= 1 && factPage.pageSize >= 1 && factPage.pageSize <= 100
+        && !('fact_key' in factPage) && !('page_size' in factPage),
+      JSON.stringify({ status: factPage?.status ?? null, reason: factPage?.reason ?? null, keys: Object.keys(factPage ?? {}).join(','), total: factPage?.total ?? null, pageSize: factPage?.pageSize ?? null }).slice(0, 340))
+    // THE ENGINE'S PAGE IS `{items,total,page,page_size,cursor,watermark}`: the cursor is the SNAPSHOT token `"<commit>:<page>"`
+    // and the watermark the raw COMMIT sequence (a fact write commits but appends no `:Change` row, so the CHANGE cursor could
+    // never move) — both decimal strings, and the watermark is the cursor's own first half.
+    check('E1a live: the fact page carries the engine\'s own snapshot cursor ("<commit>:<page>") and commit watermark (the fact surface has no resync_required)',
+      factPageLive(factPage) && /^[0-9]+:[0-9]+$/.test(String(factPage.cursor)) && /^[0-9]+$/.test(String(factPage.watermark))
+        && factPage.watermark === String(factPage.cursor).split(':')[0],
+      JSON.stringify({ cursor: factPage?.cursor ?? null, watermark: factPage?.watermark ?? null }).slice(0, 240))
+    console.log(`[verify-gnosis] fact read: ${factPage?.items?.length ?? 0} fact(s), total ${factPage?.total ?? 0}, watermark ${factPage?.watermark ?? '?'} on wiki '${factHome}' (no HTTP fact write exists: the seeding ask is the ER-01 follow-up)`)
+    // THE REVERSE FILTERS AGAINST REAL IDS. `citedDocumentId` is ER-01's reverse leg (any citation naming that document) and
+    // `citedNodeId` narrows it to the exact chunk — the pair the impact feature needs. Both must be ACCEPTED by the engine
+    // (an unparsed parameter would be IGNORED silently, so the row proves the answer is a page, not a 400).
+    const factByHome = factSampleDoc === '' ? { status: 'refused', reason: 'no-document' } : await engineCall('gnosis_fact_list', { wikiId: factHome, documentId: factSampleDoc })
+    check('E1a live: the HOME filter (documentId) answers a page for a real engine document',
+      factPageLive(factByHome) && factByHome.total >= 0, JSON.stringify({ documentId: factSampleDoc, answer: factByHome }).slice(0, 300))
+    const factByCited = factSampleDoc === '' ? { status: 'refused', reason: 'no-document' } : await engineCall('gnosis_fact_list', { wikiId: factHome, citedDocumentId: factSampleDoc })
+    check('E1a live: the REVERSE document filter (citedDocumentId) is served — a real document answers a page, not a validation_error',
+      factPageLive(factByCited), JSON.stringify({ citedDocumentId: factSampleDoc, answer: factByCited }).slice(0, 300))
+    const factByChunk = factSampleNode === '' ? { status: 'refused', reason: 'no-chunk' } : await engineCall('gnosis_fact_list', { wikiId: factHome, citedDocumentId: factSampleDoc, citedNodeId: factSampleNode })
+    check('E1a live: the REVERSE chunk filter (citedNodeId PAIRED with its document) narrows to the exact chunk and answers a page',
+      factSampleNode !== '' && factPageLive(factByChunk) && factByChunk.total <= factByCited.total,
+      JSON.stringify({ citedDocumentId: factSampleDoc, citedNodeId: factSampleNode, narrowed: factByChunk?.total ?? null, documentWide: factByCited?.total ?? null }).slice(0, 320))
+    const factBareNode = factSampleNode === '' ? { status: 'refused', reason: 'no-chunk' } : await engineCall('gnosis_fact_list', { wikiId: factHome, citedNodeId: factSampleNode })
+    check('E1a live: a citedNodeId WITHOUT its document refuses filter-invalid in the MODULE (a node alone is not a filter the engine can read)',
+      factBareNode?.status === 'refused' && factBareNode.reason === 'filter-invalid' && typeof factBareNode.message === 'string' && factBareNode.message !== '',
+      JSON.stringify(factBareNode).slice(0, 240))
+    // THE REFUSAL NAMES, LIVE: the engine answers ONE `validation_error` for both bounds and the ENGINE's message is carried.
+    const factPageSizeOver = await engineCall('gnosis_fact_list', { wikiId: factHome, pageSize: 101 })
+    const factPageZero = await engineCall('gnosis_fact_list', { wikiId: factHome, page: 0 })
+    check('E1a live: pageSize 101 refuses page-size-invalid and page 0 refuses page-invalid, each carrying the engine\'s own message',
+      factPageSizeOver?.status === 'refused' && factPageSizeOver.reason === 'page-size-invalid'
+        && /page must be >= 1 and page_size must be in 1\.\.=100/.test(String(factPageSizeOver.message))
+        && factPageZero?.status === 'refused' && factPageZero.reason === 'page-invalid'
+        && /page must be >= 1 and page_size must be in 1\.\.=100/.test(String(factPageZero.message)),
+      JSON.stringify({ over: factPageSizeOver, page: factPageZero }).slice(0, 320))
+    const factGhost = await engineCall('gnosis_fact_list', { wikiId: 'no-such-wiki-e1a', pageSize: 5 })
+    check('E1a live: a ghost wikiId refuses wiki-unknown from the engine\'s own wiki_not_found 404 (never engine-too-old)',
+      factGhost?.status === 'refused' && factGhost.reason === 'wiki-unknown' && typeof factGhost.message === 'string' && factGhost.message !== '',
+      JSON.stringify(factGhost).slice(0, 240))
+    const factMissing = await engineCall('gnosis_fact_get', { wikiId: factHome, factKey: 'no-such-fact-e1a' })
+    check('E1a live: gnosis_fact_get for an unknown key refuses fact-unknown from the engine\'s own fact_not_found 404 (never engine-too-old)',
+      factMissing?.status === 'refused' && factMissing.reason === 'fact-unknown' && typeof factMissing.message === 'string' && factMissing.message !== '',
+      JSON.stringify(factMissing).slice(0, 240))
+    // ---- `engine-too-old`: THE 404-ROUTE / 404-OBJECT DISCRIMINATION, MEASURED ------------------------------------------
+    // The whole point of the name: a consumer synced to an engine that predates ER-01 must say SO, not `wiki-unknown`. The two
+    // 404s are told apart by their BODY — the engine's own misses carry `{code, message}` (`wiki_not_found`/`fact_not_found`),
+    // while a MISSING ROUTE has no engine error object at all (axum's fallback answers the status with an empty body). The
+    // engine's own test of that is `route_miss_404_is_empty` (below, measured against the real pre-ER-01 binary), and the stub
+    // here serves BOTH shapes on the SAME port 3788 the module declares, so the module's mapping is what is under test.
+    const preEr01Bin = process.env.PROVIDENT_ENGINE_PRE_ER01_BIN ?? '/tmp/opencode/gnosis-bins/gnosis-pre-er01-server'
+    if (existsSync(preEr01Bin)) {
+      const oldBridge = spawn(process.execPath, [bridgeScript, '--port=3791', '--engine-port=3792', '--stub-port=11436', `--engine=${preEr01Bin}`], { cwd: ROOT, stdio: 'ignore' })
+      const oldReady = await (async () => {
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          try { if ((await fetch('http://127.0.0.1:3791/bridge/health')).ok) return true } catch { /* not bound yet */ }
+          await sleep(250)
+        }
+        return false
+      })()
+      let oldRoute = null
+      if (oldReady) {
+        const wikiList = await (async () => { try { return await (await fetch('http://127.0.0.1:3791/wikis')).text() } catch { return '' } })()
+        oldRoute = await (async () => {
+          try {
+            const answer = await fetch('http://127.0.0.1:3791/wikis/whatever/facts')
+            return { status: answer.status, body: await answer.text() }
+          } catch (error) { return { status: 0, body: String(error) } }
+        })()
+        void wikiList
+      }
+      try { oldBridge.kill() } catch { /* ignore */ }
+      check('E1a live: an engine that PREDATES ER-01 answers the fact path with a bare 404 — no `{code}` body (this is the shape the stub below serves, and why the name is engine-too-old, not wiki-unknown)',
+        oldReady && oldRoute?.status === 404 && !/\{/.test(String(oldRoute.body)),
+        JSON.stringify({ ready: oldReady, status: oldRoute?.status ?? null, body: String(oldRoute?.body ?? '').slice(0, 120) }).slice(0, 300))
+    } else {
+      console.log(`  SKIP  the pre-ER-01 engine probe — no binary at ${preEr01Bin} (PROVIDENT_ENGINE_PRE_ER01_BIN overrides; it is saved before a rebuild overwrites the copy's earlier build)`)
+    }
+    // THE STUB ON THE DECLARED ENDPOINT: the real bridge is stopped and a loopback server takes 3788, so the MODULE's own
+    // service call is what meets each 404. Three wikis, three shapes: a bare 404 (route absent), an empty-bodied 405 (method
+    // not allowed on an absent route) and the engine's `wiki_not_found` object (an OBJECT miss on the route that does exist).
+    try { bridge.kill() } catch { /* ignore */ }
+    const { createServer } = await import('node:http')
+    const stub = createServer((request, response) => {
+      const path = String(request.url ?? '')
+      if (/\/wikis\/method-not-allowed\/facts/.test(path)) { response.writeHead(405); response.end(); return }
+      if (/\/wikis\/ghost-object\/facts/.test(path)) {
+        response.writeHead(404, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ code: 'wiki_not_found', message: 'no wiki with id ghost-object' }))
+        return
+      }
+      if (/\/wikis\/[^/]+\/facts/.test(path)) { response.writeHead(404); response.end(); return }
+      response.writeHead(503); response.end()
+    })
+    let stubBound = false
+    for (let attempt = 0; attempt < 40 && !stubBound; attempt += 1) {
+      stubBound = await new Promise((done) => {
+        const onError = () => done(false)
+        stub.once('error', onError)
+        stub.listen(3788, '127.0.0.1', () => { stub.removeListener('error', onError); done(true) })
+      })
+      if (!stubBound) await sleep(250)
+    }
+    if (stubBound) {
+      const tooOldList = await engineCall('gnosis_fact_list', { wikiId: 'some-wiki' })
+      const tooOldGet = await engineCall('gnosis_fact_get', { wikiId: 'some-wiki', factKey: 'any' })
+      const tooOldMethod = await engineCall('gnosis_fact_list', { wikiId: 'method-not-allowed' })
+      const objectMiss = await engineCall('gnosis_fact_list', { wikiId: 'ghost-object' })
+      check('E1a live: a 404 with NO `{code}` body is a MISSING ROUTE — gnosis_fact_list and gnosis_fact_get both answer engine-too-old',
+        tooOldList?.status === 'refused' && tooOldList.reason === 'engine-too-old'
+          && tooOldGet?.status === 'refused' && tooOldGet.reason === 'engine-too-old',
+        JSON.stringify({ list: tooOldList, get: tooOldGet }).slice(0, 300))
+      check('E1a live: a 405 is the same absent-route arm (engine-too-old), and the engine\'s OWN 404 body still reads as wiki-unknown — same status, different body, different name',
+        tooOldMethod?.status === 'refused' && tooOldMethod.reason === 'engine-too-old'
+          && objectMiss?.status === 'refused' && objectMiss.reason === 'wiki-unknown'
+          && typeof objectMiss.message === 'string' && objectMiss.message !== '',
+        JSON.stringify({ method: tooOldMethod?.reason ?? null, objectMiss }).slice(0, 300))
+      console.log('[verify-gnosis] fact read: the 404-route/404-object discrimination is measured on the declared endpoint (engine-too-old vs wiki-unknown)')
+    } else {
+      fail('E1a live: the discrimination stub could not take port 3788 (the declared endpoint) — the engine-too-old arm is unmeasured')
+    }
+    await new Promise((done) => stub.close(done))
+  }
+} catch (error) {
+  failures.push('live-drive')
+  console.error(`[verify-gnosis] ${error instanceof Error ? error.stack : String(error)}`)
+} finally {
+  try { await client?.close() } catch { /* the app exits on stdin end */ }
+  try { bridge.kill() } catch { /* ignore */ }
+}
+
+if (failures.length > 0) {
+  console.error(`\n[verify-gnosis] FAILED: ${failures.length} check(s): ${failures.join('; ')}`)
+  process.exit(1)
+}
+console.log('\n[verify-gnosis] ALL CHECKS PASSED')

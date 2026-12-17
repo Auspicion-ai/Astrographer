@@ -1,0 +1,1032 @@
+// modules/provident-editor-markdown/index.ts — THE GENERIC MARKDOWN EDITOR (SPEC-modular-split §2, unit U1), and — since W1
+// — **THE MARKDOWN DOCUMENT'S RENDERER, SERIALIZER AND INLINE (WYSIWYG) SURFACE**.
+//
+// A VIEW module: it owns NO data, so it is reusable in another app unchanged. Its capability block is `tools` +
+// `publicTools` (+ one `styles` sheet, presentation only) and nothing else — `panes: []`, no templates, no storage, no
+// families, no addresses, no settings, and no `requires` (a requires range can refuse the WHOLE module at admission, and a
+// reusable editor must load with every astrographer module absent — the A2 row).
+//
+// **WHAT W1 CHANGED, and why.** The stage used to author a `<textarea id="editor-md-surface">` and this module treated its
+// value as plain text: a markdown document was edited in a raw text box. The surface is now the RENDERED DOCUMENT — an
+// authored `contenteditable` div the module PAINTS with `renderMarkdown(text)`, and the operator edits IN PLACE: on `input`
+// the module reads the DOM, runs it through `serializeHtml` (its own allow-list first), and the MODEL stays markdown text.
+// `editor_set`/`editor_read` keep their shapes (`text`, `caret`, `scroll`, `dirty`, `sanitized:false`) and ADD `html` (the
+// rendered form) — additive, so a caller sees no difference except that the surface is rich now. A per-page `source` arm
+// (`<textarea id="editor-md-source">`, authored and kept in sync by this module) is the escape hatch; the MODE that chooses
+// between the two arms is the STAGE's page-local view state (`surfaceMode`), never this module's — the module paints both
+// arms and whoever authors the page decides which one is displayed.
+//
+// Both directions of the surface are the framework's own, in this order:
+//   · the MAIN half answers the module's two own-module tools — `editor_set` / `editor_read` (the agent surface, and the
+//     public aliases `<appNamespace>.editor_md_set` / `.editor_md_read`). It ALSO subscribes to its own `editor-changed`,
+//     so an edit the operator makes in the realm is what `editor_read` answers (the agent reads the operator's markdown, not
+//     only the last value it set itself); a change adopted from the surface raises `dirty` exactly like a set does, and an
+//     echo of this half's own emit does not (the read's de-duplication must survive its own event).
+//   · the EVENT surface is the cross-module route. Tools cannot cross a module boundary (the review's §4 answer:
+//     `ctx.call` is own-module only, `call-foreign` otherwise), so the editor SUBSCRIBES to
+//     `module:provident-stage.editor-set` (D-375: a listener may name ANY module event) and EMITS its own
+//     `module:provident-editor-markdown.editor-changed` (D-375: an emit is namespaced to the emitter).
+//
+// **THE RENDERER AND THE SERIALIZER ARE BOUNDED AND LOCAL** (no dependency, no shared bundle import — a module cannot import
+// another module's runtime code). Supported: h1–h6, paragraphs, `**bold**`, `*italic*`, `` `code` ``, fenced code blocks,
+// unordered and ordered lists (ONE level of nesting), blockquote, links `[t](url)` (http/https only) and a horizontal rule.
+// Everything else is literal TEXT in both directions — never dropped, never mangled: the renderer only transforms what it
+// recognises (so an unsupported construct is escaped and survives as text) and the serializer emits unsupported HTML as its
+// TEXT CONTENT (a `<table>` keeps its cells' words and loses its tags). The serializer's input is the DOM's `innerHTML`, so it
+// sanitizes through the module's own allow-list as it walks: `<script>`/`<style>`/`<iframe>`/`<object>` are dropped WITH their
+// content, every event attribute is dropped (no attribute except an `http(s)` `href` is ever read), and a browser `<div>`/`<br>`
+// becomes a PARAGRAPH BREAK.
+//
+// WHAT IT DOES NOT DO: it never writes a family or a store address — the CONSUMER decides where the value goes. The
+// surface is in-memory per document (a stateless view + local caret/scroll), so a restart is a blank editor, by design.
+//
+// `dirty` means CHANGED SINCE THE HOST LAST READ IT: `editor_set` raises it when the value/caret/scroll actually moved (a
+// set that changes nothing is NOT an edit and emits nothing — a reconcile loop in the stage would otherwise storm), and
+// `editor_read` answers the flag it saw and then clears it. The same value is on the emitted payload.
+import type { AppModuleManifest } from '../module-types.js'
+
+/** The surface model, the markdown renderer/serializer and the caret helpers, authored ONCE and shared by BOTH halves (the
+ *  halves are separate function strings, so the shared block is interpolated into each rather than imported — a module cannot
+ *  import another module's runtime code, and the two editors must each stand alone at admission). */
+const SURFACE_HELPERS = `
+  var NL = String.fromCharCode(10);
+  var TAB = String.fromCharCode(9);
+  var CR = String.fromCharCode(13);
+  var FF = String.fromCharCode(12);
+  var NBSP = String.fromCharCode(160);
+  var STAR = String.fromCharCode(42);
+  var TICK = String.fromCharCode(96);
+  var OPEN_BRACKET = String.fromCharCode(91);
+  var CLOSE_BRACKET = String.fromCharCode(93);
+  var OPEN_PAREN = String.fromCharCode(40);
+  var CLOSE_PAREN = String.fromCharCode(41);
+  var LINK_TEST = new RegExp('^https?:', 'i');
+  var NUMERIC_ENTITY = new RegExp('&#([0-9]+);', 'g');
+  // THE SERIALIZER'S ALLOW-LIST (this module's own, never the html editor's): an element in DROPPED_BLOCKS loses its content
+  // too, everything else keeps its TEXT (an unsupported tag is transparent, so nothing an operator typed disappears).
+  var DROPPED_BLOCKS = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, NOSCRIPT: 1, TEMPLATE: 1 };
+  var BLOCK_BREAK_TAGS = { DIV: 1, P: 1, BR: 1, SECTION: 1, ARTICLE: 1, HEADER: 1, FOOTER: 1 };
+  var HEADING_TAGS = { H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1 };
+  function documentIdOf(args) {
+    if (!args || typeof args.documentId !== 'string') return '';
+    return args.documentId.trim();
+  }
+  function numberOr(value, fallback) {
+    var held = typeof value === 'number' ? value : (typeof value === 'string' && value !== '' ? Number(value) : NaN);
+    if (!isFinite(held) || held < 0) return fallback;
+    return Math.floor(held);
+  }
+  // THE PLAIN-TEXT SURFACE NEVER KEEPS MARKUP: a payload that carries html contributes its TEXT and nothing else. This is
+  // not a sanitizer (its answer is text, so no element or attribute can survive it); the serializer below is.
+  function plainTextFromHtml(html) {
+    var source = String(html === null || html === undefined ? '' : html);
+    var marked = source
+      .replace(new RegExp('</(p|div|li|h1|h2|h3|blockquote|pre)>', 'gi'), NL)
+      .replace(new RegExp('<br[^>]*>', 'gi'), NL);
+    return marked.replace(new RegExp('<[^>]*>', 'g'), '').trim();
+  }
+  function surfaceOf(surfaces, id) {
+    var held = surfaces[id];
+    if (held) return held;
+    return { text: '', caret: 0, scroll: 0, dirty: false };
+  }
+  function answerOf(id, held) {
+    return {
+      documentId: id,
+      text: held.text,
+      caret: held.caret,
+      scroll: held.scroll,
+      dirty: held.dirty,
+      sanitized: false,
+      // THE RENDERED FORM, ADDITIVE (W1): the same function the surface is painted with, so the agent and the operator read
+      // one document. '' for an empty surface, never absent.
+      html: renderMarkdown(held.text),
+    };
+  }
+  // APPLY ONE PAYLOAD TO THE SURFACE: the one place a value, a caret and a scroll become a surface record, and the one
+  // place that decides whether an EDIT happened. Both halves use it, so the tool path and the event path cannot drift.
+  function applyTo(surfaces, payload) {
+    var id = documentIdOf(payload);
+    if (id === '') return { status: 'refused', reason: 'document-required' };
+    var text = typeof payload.text === 'string' ? payload.text : (typeof payload.html === 'string' ? plainTextFromHtml(payload.html) : null);
+    if (text === null) return { status: 'refused', reason: 'text-required' };
+    var before = surfaceOf(surfaces, id);
+    var caret = numberOr(payload.caret, before.caret);
+    var scroll = numberOr(payload.scroll, before.scroll);
+    var changed = before.text !== text || before.caret !== caret || before.scroll !== scroll;
+    var held = { text: text, caret: caret, scroll: scroll, dirty: changed === true ? true : before.dirty };
+    surfaces[id] = held;
+    return { status: changed === true ? 'applied' : 'unchanged', documentId: id, held: held, changed: changed === true };
+  }
+
+  // ---- THE MARKDOWN RENDERER (bounded: the constructs the module supports, everything else is literal text) -----------
+  function escapeHtml(text) {
+    return String(text === null || text === undefined ? '' : text)
+      .split('&').join('&amp;')
+      .split('<').join('&lt;')
+      .split('>').join('&gt;');
+  }
+  function escapeAttribute(text) {
+    return escapeHtml(text).split('"').join('&quot;');
+  }
+  // ONE DECODE PASS (named + numeric), the html editor's rule applied to the serializer's text: "&amp;lt;" reads back as
+  // "&lt;", never as "<".
+  function decodeEntities(text) {
+    var held = String(text === null || text === undefined ? '' : text)
+      .split('&lt;').join('<')
+      .split('&gt;').join('>')
+      .split('&quot;').join('"')
+      .split('&#39;').join(String.fromCharCode(39))
+      .split('&apos;').join(String.fromCharCode(39))
+      .split('&nbsp;').join(' ')
+      .split('&amp;').join('&');
+    return held.replace(NUMERIC_ENTITY, function (whole, digits) {
+      var code = Number(digits);
+      if (!isFinite(code) || code < 1 || code > 1114111) return whole;
+      return String.fromCodePoint(code);
+    });
+  }
+  // THE CLOSING DELIMITER OF AN EMPHASIS RUN: the first run of the marker that is not preceded by the marker itself (so a
+  // bold closer is "**" and a single "*" inside the run means "not a valid bold"). -1 answers "no valid closer".
+  function delimiterAt(text, from, width) {
+    var at = from;
+    while (at < text.length) {
+      if (text.charAt(at) !== STAR) { at = at + 1; continue; }
+      if (width === 1) return at;
+      if (text.charAt(at + 1) === STAR) return at;
+      return -1;
+    }
+    return -1;
+  }
+  // THE INLINE PASS: a left-to-right scanner (no regex, so no escaping hazard in the artifact) over ALREADY-ESCAPED text.
+  // Only the recognised constructs are transformed; every other character is emitted as it stands, which is what keeps an
+  // unsupported construct visible as text.
+  function inlineHtml(escaped) {
+    var text = String(escaped === null || escaped === undefined ? '' : escaped);
+    var out = '';
+    var i = 0;
+    while (i < text.length) {
+      var ch = text.charAt(i);
+      if (ch === TICK) {
+        var closeTick = text.indexOf(TICK, i + 1);
+        if (closeTick > i + 1) {
+          out = out + '<code>' + text.slice(i + 1, closeTick) + '</code>';
+          i = closeTick + 1;
+          continue;
+        }
+      }
+      if (ch === STAR) {
+        if (text.charAt(i + 1) === STAR) {
+          var bold = delimiterAt(text, i + 2, 2);
+          if (bold > i + 2) {
+            out = out + '<strong>' + text.slice(i + 2, bold) + '</strong>';
+            i = bold + 2;
+            continue;
+          }
+        }
+        var italic = delimiterAt(text, i + 1, 1);
+        if (italic > i + 1) {
+          out = out + '<em>' + text.slice(i + 1, italic) + '</em>';
+          i = italic + 1;
+          continue;
+        }
+      }
+      if (ch === OPEN_BRACKET) {
+        var closeLabel = text.indexOf(CLOSE_BRACKET, i + 1);
+        if (closeLabel > i + 1 && text.charAt(closeLabel + 1) === OPEN_PAREN) {
+          var closeUrl = text.indexOf(CLOSE_PAREN, closeLabel + 2);
+          if (closeUrl > closeLabel + 2) {
+            var url = text.slice(closeLabel + 2, closeUrl);
+            if (LINK_TEST.test(url) === true) {
+              out = out + '<a href="' + escapeAttribute(url) + '" rel="noreferrer noopener">' + text.slice(i + 1, closeLabel) + '</a>';
+              i = closeUrl + 1;
+              continue;
+            }
+          }
+        }
+      }
+      out = out + ch;
+      i = i + 1;
+    }
+    return out;
+  }
+  function listKindOf(line) {
+    if (new RegExp('^[-*+][ ]+').test(line)) return 'ul';
+    if (new RegExp('^[0-9]+[.][ ]+').test(line)) return 'ol';
+    return '';
+  }
+  function indentOf(line) {
+    var at = 0;
+    while (at < line.length && (line.charAt(at) === ' ' || line.charAt(at) === TAB)) at = at + 1;
+    return at;
+  }
+  function stripListMarker(line, kind) {
+    return kind === 'ol' ? line.replace(new RegExp('^[0-9]+[.][ ]+'), '') : line.replace(new RegExp('^[-*+][ ]+'), '');
+  }
+  function isHorizontalRule(trimmed) {
+    return new RegExp('^(-{3,}|[*]{3,}|_{3,})$').test(trimmed);
+  }
+  function isParagraphBreaker(trimmed) {
+    if (trimmed === '') return true;
+    if (trimmed.indexOf('\`\`\`') === 0) return true;
+    if (isHorizontalRule(trimmed) === true) return true;
+    if (new RegExp('^(#{1,6})[ ]+').test(trimmed) === true) return true;
+    if (trimmed.charAt(0) === '>') return true;
+    return listKindOf(trimmed) !== '';
+  }
+  // ONE LIST, ONE LEVEL OF NESTING (the contract's bound): a deeper line joins its preceding item as a child list, and a
+  // second level of indentation is flattened into that child rather than invented.
+  function parseList(lines, start) {
+    var items = [];
+    var i = start;
+    while (i < lines.length) {
+      var raw = lines[i];
+      var trimmed = raw.trim();
+      var kind = listKindOf(trimmed);
+      if (kind === '') break;
+      var content = stripListMarker(trimmed, kind);
+      if (indentOf(raw) >= 2 && items.length > 0) items[items.length - 1].children.push({ kind: kind, text: content });
+      else items.push({ kind: kind, text: content, children: [] });
+      i = i + 1;
+    }
+    return { items: items, next: i, kind: items.length > 0 ? items[0].kind : 'ul' };
+  }
+  function renderList(parsed) {
+    var html = '<' + parsed.kind + '>';
+    for (var i = 0; i < parsed.items.length; i = i + 1) {
+      var item = parsed.items[i];
+      html = html + '<li>' + inlineHtml(escapeHtml(item.text));
+      if (item.children.length > 0) {
+        var childKind = item.children[0].kind;
+        html = html + '<' + childKind + '>';
+        for (var c = 0; c < item.children.length; c = c + 1) html = html + '<li>' + inlineHtml(escapeHtml(item.children[c].text)) + '</li>';
+        html = html + '</' + childKind + '>';
+      }
+      html = html + '</li>';
+    }
+    return html + '</' + parsed.kind + '>';
+  }
+  // **THE RENDERER**: markdown text → the HTML the surface is painted with. Fenced code keeps its content LITERAL (a fence is
+  // the escape mechanism), every other line goes through escape + the inline pass.
+  function renderMarkdown(source) {
+    var lines = String(source === null || source === undefined ? '' : source).split(NL);
+    var out = [];
+    var i = 0;
+    while (i < lines.length) {
+      var trimmed = lines[i].trim();
+      if (trimmed === '') { i = i + 1; continue; }
+      if (trimmed.indexOf('\`\`\`') === 0) {
+        var code = [];
+        i = i + 1;
+        while (i < lines.length && lines[i].trim().indexOf('\`\`\`') !== 0) { code.push(lines[i]); i = i + 1; }
+        if (i < lines.length) i = i + 1;
+        out.push('<pre><code>' + escapeHtml(code.join(NL)) + '</code></pre>');
+        continue;
+      }
+      if (isHorizontalRule(trimmed) === true) { out.push('<hr>'); i = i + 1; continue; }
+      var heading = new RegExp('^(#{1,6})[ ]+(.*)$').exec(trimmed);
+      if (heading !== null) {
+        var level = heading[1].length;
+        out.push('<h' + level + '>' + inlineHtml(escapeHtml(heading[2].trim())) + '</h' + level + '>');
+        i = i + 1;
+        continue;
+      }
+      if (trimmed.charAt(0) === '>') {
+        var quoted = [];
+        while (i < lines.length && lines[i].trim().charAt(0) === '>') {
+          quoted.push(lines[i].trim().replace(new RegExp('^>[ ]?'), ''));
+          i = i + 1;
+        }
+        out.push('<blockquote><p>' + inlineHtml(escapeHtml(quoted.join(' '))) + '</p></blockquote>');
+        continue;
+      }
+      if (listKindOf(trimmed) !== '') {
+        var parsed = parseList(lines, i);
+        out.push(renderList(parsed));
+        i = parsed.next;
+        continue;
+      }
+      var paragraph = [];
+      while (i < lines.length && isParagraphBreaker(lines[i].trim()) === false) { paragraph.push(lines[i].trim()); i = i + 1; }
+      out.push('<p>' + inlineHtml(escapeHtml(paragraph.join(' '))) + '</p>');
+    }
+    return out.join('');
+  }
+
+  // ---- THE SERIALIZER (the DOM's html → markdown; its own allow-list, no attribute but an http(s) href) -----------------
+  function isSpace(ch) {
+    return ch === ' ' || ch === NL || ch === CR || ch === TAB || ch === FF;
+  }
+  function isLetterCode(code) {
+    return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+  }
+  // ONE TAG TOKEN (the html editor's scanner shape): comments/doctypes are recognised so they cannot smuggle markup through;
+  // a character that cannot start a tag name answers null and is emitted as literal text by the caller.
+  function readMarkupTag(source, at) {
+    var i = at + 1;
+    var closing = false;
+    if (source.charAt(i) === '/') { closing = true; i = i + 1; }
+    if (source.substr(i, 3) === '!--') {
+      var commentEnd = source.indexOf('-->', i + 3);
+      return { comment: true, end: commentEnd < 0 ? source.length : commentEnd + 3 };
+    }
+    if (source.charAt(i) === '!' || source.charAt(i) === '?') {
+      var declarationEnd = source.indexOf('>', i);
+      return { comment: true, end: declarationEnd < 0 ? source.length : declarationEnd + 1 };
+    }
+    if (isLetterCode(source.charCodeAt(i)) === false) return null;
+    var nameStart = i;
+    while (i < source.length) {
+      var code = source.charCodeAt(i);
+      if (isLetterCode(code) === true || (code >= 48 && code <= 57) || code === 45 || code === 58 || code === 95) { i = i + 1; continue; }
+      break;
+    }
+    var name = source.slice(nameStart, i).toUpperCase();
+    var attributes = [];
+    while (i < source.length) {
+      while (i < source.length && isSpace(source.charAt(i)) === true) i = i + 1;
+      if (i >= source.length) break;
+      var ch = source.charAt(i);
+      if (ch === '>') { i = i + 1; break; }
+      if (ch === '/' && source.charAt(i + 1) === '>') { i = i + 2; break; }
+      var attributeStart = i;
+      while (i < source.length) {
+        var held = source.charAt(i);
+        if (held === '=' || held === '>' || held === '/' || isSpace(held) === true) break;
+        i = i + 1;
+      }
+      if (i === attributeStart) { i = i + 1; continue; }
+      var attribute = { name: source.slice(attributeStart, i).toLowerCase(), value: null };
+      var afterName = i;
+      while (i < source.length && isSpace(source.charAt(i)) === true) i = i + 1;
+      if (source.charAt(i) === '=') {
+        i = i + 1;
+        while (i < source.length && isSpace(source.charAt(i)) === true) i = i + 1;
+        var quote = source.charAt(i);
+        if (quote === '"' || quote === "'") {
+          i = i + 1;
+          var closeAt = source.indexOf(quote, i);
+          if (closeAt < 0) { attribute.value = source.slice(i); i = source.length; }
+          else { attribute.value = source.slice(i, closeAt); i = closeAt + 1; }
+        } else {
+          var rawStart = i;
+          while (i < source.length && isSpace(source.charAt(i)) === false && source.charAt(i) !== '>') i = i + 1;
+          attribute.value = source.slice(rawStart, i);
+        }
+      } else {
+        i = afterName;
+      }
+      attributes.push(attribute);
+    }
+    return { comment: false, end: i, name: name, closing: closing, attributes: attributes };
+  }
+  function hrefOf(tag) {
+    if (tag === null || tag.attributes === undefined) return null;
+    for (var a = 0; a < tag.attributes.length; a = a + 1) {
+      if (tag.attributes[a].name !== 'href') continue;
+      var value = String(tag.attributes[a].value === null ? '' : tag.attributes[a].value).trim();
+      if (LINK_TEST.test(value) === true) return value;
+    }
+    return null;
+  }
+  // **THE SERIALIZER**: walks the html's tokens into a block list, then joins the blocks with a blank line. A block the
+  // allow-list does not know keeps its TEXT and loses its tag; \`<script>\`/\`<style>\`/\`<iframe>\`/\`<object>\` keep nothing.
+  function serializeHtml(html) {
+    var source = String(html === null || html === undefined ? '' : html);
+    var blocks = [];
+    var paragraph = '';
+    var listStack = [];
+    var quote = false;
+    var pre = null;
+    var heading = null;
+    var links = [];
+    function collapse(text) {
+      return String(text).split(NBSP).join(' ').replace(new RegExp('[' + ' ' + TAB + CR + FF + ']+', 'g'), ' ');
+    }
+    function flushParagraph() {
+      var text = paragraph.trim();
+      if (text !== '') blocks.push(text);
+      paragraph = '';
+    }
+    function flushHeading() {
+      if (heading === null) return;
+      var text = paragraph.trim();
+      if (text !== '') blocks.push(new Array(heading.level + 1).join('#') + ' ' + text);
+      heading = null;
+      paragraph = '';
+    }
+    function flushQuote() {
+      if (quote !== true) return;
+      var text = paragraph.trim();
+      if (text !== '') blocks.push('> ' + text);
+      quote = false;
+      paragraph = '';
+    }
+    // ONE LIST AT A TIME (the renderer's one-level bound): a list opened inside an item joins that item's CHILDREN; the
+    // outermost list becomes a block whose lines carry the markers.
+    function closeList() {
+      if (listStack.length === 0) return;
+      var top = listStack.pop();
+      if (listStack.length > 0) {
+        var parent = listStack[listStack.length - 1];
+        if (parent.items.length > 0) {
+          var owner = parent.items[parent.items.length - 1];
+          for (var c = 0; c < top.items.length; c = c + 1) owner.children.push({ kind: top.kind, text: top.items[c].text });
+        }
+        return;
+      }
+      var lines = [];
+      for (var j = 0; j < top.items.length; j = j + 1) {
+        lines.push((top.kind === 'ol' ? String(j + 1) + '. ' : '- ') + top.items[j].text);
+        for (var k = 0; k < top.items[j].children.length; k = k + 1) {
+          lines.push('  ' + (top.items[j].children[k].kind === 'ol' ? String(k + 1) + '. ' : '- ') + top.items[j].children[k].text);
+        }
+      }
+      if (lines.length > 0) blocks.push(lines.join(NL));
+    }
+    // AN OPEN LINK WRAPS THE TEXT IT ENCLOSED (the model's \`[text](url)\`); an href that failed the allow-list was never
+    // recorded, so its label stays plain text.
+    function closeInline() {
+      while (links.length > 0) {
+        var opened = links.pop();
+        var at = opened.at <= paragraph.length ? opened.at : paragraph.length;
+        paragraph = paragraph.slice(0, at) + '[' + paragraph.slice(at) + '](' + opened.href + ')';
+      }
+    }
+    function flushAll() {
+      closeInline();
+      flushHeading();
+      flushParagraph();
+      flushQuote();
+      while (listStack.length > 0) closeList();
+    }
+    function addText(raw) {
+      if (pre !== null) { pre.text = pre.text + raw; return; }
+      paragraph = paragraph + collapse(raw);
+    }
+    function fillItem() {
+      if (listStack.length === 0) return;
+      var top = listStack[listStack.length - 1];
+      if (top.items.length === 0) { paragraph = ''; return; }
+      var item = top.items[top.items.length - 1];
+      closeInline();
+      var text = paragraph.trim();
+      if (text !== '') item.text = item.text === '' ? text : item.text + ' ' + text;
+      paragraph = '';
+    }
+    var i = 0;
+    while (i < source.length) {
+      var lt = source.indexOf('<', i);
+      if (lt < 0) { addText(source.slice(i)); break; }
+      if (lt > i) addText(source.slice(i, lt));
+      var tag = readMarkupTag(source, lt);
+      if (tag === null) { addText('<'); i = lt + 1; continue; }
+      i = tag.end;
+      if (tag.comment === true) continue;
+      var name = tag.name;
+      if (DROPPED_BLOCKS[name] === 1 && tag.closing !== true) {
+        var lowered = source.toLowerCase();
+        var closer = '</' + name.toLowerCase();
+        var closeAt = lowered.indexOf(closer, i);
+        if (closeAt < 0) { i = source.length; }
+        else {
+          var closeGt = source.indexOf('>', closeAt);
+          i = closeGt < 0 ? source.length : closeGt + 1;
+        }
+        continue;
+      }
+      if (DROPPED_BLOCKS[name] === 1) continue;
+      if (name === 'PRE') {
+        if (tag.closing === true) {
+          if (pre !== null) {
+            blocks.push('\`\`\`' + NL + pre.text.split(NBSP).join(' ') + NL + '\`\`\`');
+            pre = null;
+          }
+          continue;
+        }
+        flushAll();
+        pre = { text: '' };
+        continue;
+      }
+      if (pre !== null) continue;
+      if (HEADING_TAGS[name] === 1) {
+        if (tag.closing === true) { flushHeading(); continue; }
+        flushAll();
+        heading = { level: Number(name.charAt(1)) };
+        continue;
+      }
+      if (name === 'BLOCKQUOTE') {
+        if (tag.closing === true) { flushQuote(); continue; }
+        flushAll();
+        quote = true;
+        continue;
+      }
+      if (name === 'UL' || name === 'OL') {
+        if (tag.closing === true) { closeList(); continue; }
+        // A LIST OPENED INSIDE AN ITEM IS THAT ITEM'S CHILD LIST: the item's own text is closed FIRST (it must not leak out
+        // as a paragraph, and it must not be lost when the nested list lands), and the nested list is pushed above it.
+        if (listStack.length > 0) fillItem();
+        else flushParagraph();
+        listStack.push({ kind: name === 'OL' ? 'ol' : 'ul', items: [] });
+        continue;
+      }
+      if (name === 'LI') {
+        if (tag.closing === true) { fillItem(); continue; }
+        if (listStack.length > 0) listStack[listStack.length - 1].items.push({ text: '', children: [] });
+        paragraph = '';
+        continue;
+      }
+      if (name === 'STRONG' || name === 'B') {
+        paragraph = paragraph + STAR + STAR;
+        continue;
+      }
+      if (name === 'EM' || name === 'I') {
+        paragraph = paragraph + STAR;
+        continue;
+      }
+      if (name === 'CODE') {
+        paragraph = paragraph + TICK;
+        continue;
+      }
+      if (name === 'A') {
+        if (tag.closing === true) {
+          if (links.length > 0) {
+            var href = links.pop();
+            var at = href.at <= paragraph.length ? href.at : paragraph.length;
+            paragraph = paragraph.slice(0, at) + '[' + paragraph.slice(at) + '](' + href.href + ')';
+          }
+          continue;
+        }
+        var target = hrefOf(tag);
+        if (target !== null) links.push({ href: target, at: paragraph.length });
+        continue;
+      }
+      if (name === 'HR') { flushAll(); blocks.push('---'); continue; }
+      if (BLOCK_BREAK_TAGS[name] === 1) {
+        // A browser \`<div>\`/\`<br>\` IS A PARAGRAPH BREAK (the contract's rule), and inside a list item or a quote it is that
+        // block's own break (the item/quote is closed by its own tag), never a lost line.
+        if (quote === true) continue;
+        if (listStack.length > 0) { if (paragraph.trim() !== '') paragraph = paragraph + ' '; continue; }
+        flushAll();
+        continue;
+      }
+      // ANY OTHER TAG IS TRANSPARENT: its text survives, its markup does not.
+    }
+    flushAll();
+    var out = [];
+    for (var b = 0; b < blocks.length; b = b + 1) {
+      var block = String(blocks[b]).trim();
+      if (block !== '') out.push(block);
+    }
+    return out.join(NL + NL);
+  }
+  // THE CARET OF A CONTENTEDITABLE (the html editor's helper shape): a character offset within the element counted over its
+  // own text, and the inverse that walks the text nodes back to it. Both are no-ops outside a real document, so the module's
+  // tools stay testable without a renderer.
+  function richCaretOffset(node) {
+    if (typeof document === 'undefined' || typeof window === 'undefined' || !window.getSelection || !node) return null;
+    var selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return null;
+    var range = selection.getRangeAt(0);
+    if (!node.contains(range.startContainer)) return null;
+    var pre = document.createRange();
+    pre.selectNodeContents(node);
+    pre.setEnd(range.startContainer, range.startOffset);
+    return pre.toString().length;
+  }
+  // THE END OF THE LIVE SELECTION (the formatting chords): a selected word becomes bold/italic and typing then CONTINUES the
+  // run, which is what the operator means by "make this bold and keep writing" — a caret restored to the START would put the
+  // next character outside the markers.
+  function richSelectionEnd(node) {
+    if (typeof document === 'undefined' || typeof window === 'undefined' || !window.getSelection || !node) return null;
+    var selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return null;
+    var range = selection.getRangeAt(0);
+    if (!node.contains(range.endContainer)) return null;
+    var pre = document.createRange();
+    pre.selectNodeContents(node);
+    pre.setEnd(range.endContainer, range.endOffset);
+    return pre.toString().length;
+  }
+  function setRichCaret(node, offset) {
+    if (typeof document === 'undefined' || typeof window === 'undefined' || !window.getSelection || !node) return;
+    if (typeof offset !== 'number' || !isFinite(offset)) return;
+    var walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null);
+    var remaining = Math.max(0, Math.floor(offset));
+    var text;
+    while ((text = walker.nextNode())) {
+      if (remaining <= text.length) {
+        var range = document.createRange();
+        range.setStart(text, remaining);
+        range.setEnd(text, remaining);
+        var selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return;
+      }
+      remaining -= text.length;
+    }
+    var last = document.createRange();
+    last.selectNodeContents(node);
+    last.collapse(false);
+    var held = window.getSelection();
+    held.removeAllRanges();
+    held.addRange(last);
+  }
+  // THE RECONCILE HELPER — the html editor's \`reconcileSurface\` shape, copied rather than imported (a module cannot import
+  // another module's runtime code): nothing is written when the DOM already matches, and a FOCUSED surface keeps its caret
+  // because the offset is read BEFORE the replace and restored AFTER it.
+  function reconcileSurface(node, html, caret, preferCaret) {
+    if (typeof document === 'undefined' || typeof window === 'undefined' || !node) return false;
+    var wanted = String(html === null || html === undefined ? '' : html);
+    if (String(node.innerHTML) === wanted) return false;
+    var focused = document.activeElement === node;
+    // THE LIVE CARET WINS BY DEFAULT (that is where the operator is typing); \`preferCaret\` is this module's ONE extension to
+    // the html editor's shape, for the formatting chords: the selection was RE-READ before the command and its END is the
+    // position typing should continue from, so the live (now possibly collapsed) selection must not override it.
+    var offset = preferCaret === true && typeof caret === 'number' ? caret
+      : (focused === true ? richCaretOffset(node) : (typeof caret === 'number' ? caret : null));
+    node.innerHTML = wanted;
+    if (focused === true || preferCaret === true) {
+      if (typeof node.focus === 'function') node.focus();
+      setRichCaret(node, offset === null ? String(node.textContent || '').length : offset);
+    }
+    return true;
+  }
+`
+
+/** The main half: the tools (the agent surface) and the event OUT. */
+const entry = `function (ctx) {
+  var MODULE = 'provident-editor-markdown';
+  var surfaces = {};
+  ${SURFACE_HELPERS}
+  function announce(id, held) {
+    try {
+      ctx.events.emit('editor-changed', {
+        module: MODULE,
+        documentId: id,
+        text: held.text,
+        caret: held.caret,
+        scroll: held.scroll,
+        // THE MODE RIDES WITH THE REPORT (U7a): one shape from both halves, and the shell's display record is unchanged.
+        mode: 'markdown',
+        dirty: held.dirty,
+      }, { quiet: true });
+    } catch (error) { /* the bus is best effort: a set is never refused because no listener stands */ }
+  }
+  // **THE OPERATOR'S EDIT IS WHAT THE AGENT READS**: the module's own \`editor-changed\` (the surface's, and this half's own
+  // echo) is adopted here, so \`editor_read\` answers the markdown the operator typed instead of the last value the agent set.
+  // \`dirty\` is raised by a change and PRESERVED by an echo — adopting the payload's flag would re-dirty a surface the host
+  // had already read (this half emits \`dirty:true\` on every edit).
+  ctx.events.on('module:provident-editor-markdown.editor-changed', function (event) {
+    var data = event && event.data ? event.data : null;
+    if (!data || typeof data.text !== 'string') return;
+    var id = documentIdOf(data);
+    if (id === '') return;
+    var before = surfaceOf(surfaces, id);
+    var moved = before.text !== data.text;
+    surfaces[id] = {
+      text: data.text,
+      caret: numberOr(data.caret, before.caret),
+      scroll: numberOr(data.scroll, before.scroll),
+      dirty: moved === true ? true : before.dirty,
+    };
+  });
+  ctx.tool('editor_set', function (args) {
+    var applied = applyTo(surfaces, args === null || args === undefined ? {} : args);
+    if (applied.status === 'refused') return { status: 'refused', reason: applied.reason };
+    if (applied.changed === true) announce(applied.documentId, applied.held);
+    var answer = answerOf(applied.documentId, applied.held);
+    answer.status = applied.status;
+    return answer;
+  });
+  ctx.tool('editor_read', function (args) {
+    var id = documentIdOf(args);
+    if (id === '') return { status: 'refused', reason: 'document-required' };
+    var held = surfaceOf(surfaces, id);
+    var answer = answerOf(id, held);
+    // THE READ IS THE HOST'S OBSERVATION: 'dirty' is answered, then cleared. A surface never set stays absent (a read is
+    // not a write), so an unopened document answers the empty surface rather than a refusal.
+    if (surfaces[id]) surfaces[id] = { text: held.text, caret: held.caret, scroll: held.scroll, dirty: false };
+    return answer;
+  });
+  ctx.log('provident-editor-markdown', 'editor surface: 2 tools, the markdown renderer + serializer, emits editor-changed, no panes and no data');
+}`
+
+/** The client half: the event IN (the stage's set), the event OUT, the painting of BOTH arms, the formatting chords and the
+ *  two prefixed actions a stage may hand a node. */
+const client = `function (ctx) {
+  var MODULE = 'provident-editor-markdown';
+  // **THE SUBSCRIPTION NAME IS THE CONTRACT** ('D-375'): a listener may name ANY module event, so the stage's name is
+  // written out in full here — a rename on either side is a silent dead wire, which is why the battery asserts the round
+  // trip rather than the spelling.
+  var STAGE_SET = 'module:provident-stage.editor-set';
+  var OWN_CHANGED = 'module:provident-editor-markdown.editor-changed';
+  // THE TWO AUTHORED IDS THIS MODULE PAINTS: the stage authors them (the rendered contenteditable and the raw-markdown
+  // textarea) and the MODE that decides which one is displayed is the STAGE's page-local view state, never this module's.
+  var ID_RENDERED = 'editor-md-surface';
+  var ID_SOURCE = 'editor-md-source';
+  var surfaces = {};
+  var current = '';
+  // **THE NODE THIS PAINT BELONGS TO** (W1, D-504): the stage sends the page-scoped WIRE id of each authored surface in its
+  // set, because TWO pages can carry the same authored id (\`editor-md-surface\`) and \`getElementById\` answers the earlier one —
+  // a paint into the wrong page is exactly the "blank document" failure this unit removes. With a wire id the module resolves
+  // \`[data-node-id]\`, and a wire id that does not resolve YET (the apply is a frame behind) is a RETRY, never a fallback to a
+  // guessed node. With no wire id at all (a standalone stage that authors the id globally) the id lookup is the fallback.
+  var wireIds = { rendered: '', source: '', pageId: '' };
+  ${SURFACE_HELPERS}
+  function authoredIn(page, authoredId) {
+    if (typeof document === 'undefined') return null;
+    if (page !== '' && typeof document.getElementById === 'function') {
+      var element = document.getElementById(page);
+      if (element && typeof element.querySelector === 'function') {
+        var scoped = element.querySelector('[id="' + authoredId + '"]');
+        if (scoped) return scoped;
+      }
+    }
+    return document.getElementById(authoredId);
+  }
+  function nodeFor(kind) {
+    if (typeof document === 'undefined') return null;
+    var authoredId = kind === 'rendered' ? ID_RENDERED : ID_SOURCE;
+    var wire = kind === 'rendered' ? wireIds.rendered : wireIds.source;
+    if (wire !== '' && typeof document.querySelector === 'function') {
+      var exact = document.querySelector('[data-node-id="' + wire + '"]');
+      if (exact) return exact;
+      // THE WIRE ID DID NOT RESOLVE: a composition has re-minted the page (D-60). Resolve the AUTHORED id INSIDE the page the
+      // stage named — the operator's surface — instead of painting a guessed node or giving up.
+      return authoredIn(wireIds.pageId, authoredId);
+    }
+    return authoredIn(wireIds.pageId, authoredId);
+  }
+  function announce(id, held) {
+    try {
+      ctx.events.emit('editor-changed', {
+        module: MODULE,
+        documentId: id,
+        text: held.text,
+        caret: held.caret,
+        scroll: held.scroll,
+        // **THE MODE RIDES WITH THE REPORT (U7a)**: the shell keeps \`session.display\` and no longer reads a DOM node it does
+        // not own, so the report names which surface the caret belongs to (the shell's record shape is unchanged:
+        // {caret, scroll} per document).
+        mode: 'markdown',
+        dirty: held.dirty,
+      }, { quiet: true });
+    } catch (error) { /* best effort */ }
+  }
+  // **THE LIVE CARET AND SCROLL OF THE SURFACE THIS MODULE OWNS (U7a)**: a DOM edit arrives with no payload, so the module
+  // reads the position the operator actually left — the rendered arm's selection offset, or the source textarea's own
+  // \`selectionStart\` — and reports it with the edit. Without this the shell would only ever hear the position the last SET
+  // carried, and the display record would be a stale value rather than the operator's place.
+  function liveCaret(kind) {
+    if (typeof document === 'undefined') return null;
+    var node = nodeFor(kind);
+    if (!node) return null;
+    if (kind === 'source') return typeof node.selectionStart === 'number' ? node.selectionStart : null;
+    return richCaretOffset(node);
+  }
+  function liveScroll() {
+    if (typeof document === 'undefined') return 0;
+    var rendered = nodeFor('rendered');
+    var source = nodeFor('source');
+    var a = rendered && typeof rendered.scrollTop === 'number' ? rendered.scrollTop : 0;
+    var b = source && typeof source.scrollTop === 'number' ? source.scrollTop : 0;
+    return Math.max(Math.round(Number(a) || 0), Math.round(Number(b) || 0));
+  }
+  // THE ONE-SHOT RESTORE (U7a): an OPEN hands the editor the caret/scroll the session record holds, and this is the half that
+  // can put them back. It is a per-SET flag, never a standing mode: a repaint under a live caret keeps the operator's place.
+  function placeHeld(held, prefer) {
+    if (prefer !== true || typeof document === 'undefined') return;
+    var rendered = nodeFor('rendered');
+    var source = nodeFor('source');
+    // **A LIVE CARET IS NEVER MOVED (U7a)**: the restore window re-places the RECORD's position after an open, but the moment
+    // the operator is in the surface their own selection is the newest fact — so a focused surface is left alone.
+    if (rendered !== null && document.activeElement === rendered) return;
+    var caret = typeof held.caret === 'number' && isFinite(held.caret) ? Math.max(0, Math.floor(held.caret)) : 0;
+    var scroll = typeof held.scroll === 'number' && isFinite(held.scroll) ? Math.max(0, Math.round(held.scroll)) : 0;
+    if (rendered && String(rendered.innerHTML) !== '') {
+      if (typeof rendered.focus === 'function') rendered.focus();
+      setRichCaret(rendered, caret);
+      try { rendered.scrollTop = scroll; } catch (error) { /* not a scroll container */ }
+    }
+    if (source) {
+      try { source.selectionStart = caret; source.selectionEnd = caret; source.scrollTop = scroll; } catch (error) { /* ignore */ }
+    }
+  }
+  function renderedNode() {
+    return nodeFor('rendered');
+  }
+  function sourceNode() {
+    return nodeFor('source');
+  }
+  // **THE FORMATTING CHORDS LIVE ON THE NODE THE MODULE PAINTS, NEVER ON \`window\`** (\`ctrl+b\`/\`ctrl+i\`): a listener on the
+  // document would steal the chord from every other control in the app, so the binding is attached to the rendered surface
+  // and re-attached after every apply (the pipeline mints a NEW node, and the marker keeps a re-entry from doubling it).
+  function bindShortcuts(node) {
+    if (!node || node.__mdShortcuts === true) return;
+    if (typeof node.addEventListener !== 'function') return;
+    node.__mdShortcuts = true;
+    node.addEventListener('keydown', function (event) {
+      if (!event) return;
+      if (event.ctrlKey !== true && event.metaKey !== true) return;
+      var key = String(event.key === undefined || event.key === null ? '' : event.key).toLowerCase();
+      if (key !== 'b' && key !== 'i') return;
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      // THE SELECTION IS READ BEFORE THE COMMAND: execCommand may leave the selection collapsed (and where), so the
+      // offset typing should continue from is captured FIRST — the END of the selection, which keeps the operator's next
+      // character INSIDE the run just formatted.
+      var keep = richSelectionEnd(node);
+      if (keep === null) keep = richCaretOffset(node);
+      // \`document.execCommand\` IS ACCEPTED HERE AND ONLY HERE: the surface is a REAL contenteditable and the command is the
+      // browser's own selection-aware edit. Everything after it is the module's: the DOM is serialized back to markdown, the
+      // model takes it, and the canonical render replaces the browser's \`<b>\`/\`<i>\` with the module's \`<strong>\`/\`<em>\`.
+      try {
+        if (typeof document.execCommand === 'function') document.execCommand(key === 'b' ? 'bold' : 'italic', false, null);
+      } catch (error) { return; }
+      var text = serializeHtml(String(node.innerHTML));
+      var applied = apply({ documentId: current, text: text, caret: keep === null ? undefined : keep });
+      if (applied.status === 'applied') paintNow(surfaceOf(surfaces, current), keep);
+    });
+  }
+  // A PAINT IS MEASURED AGAINST THE DOM, NOT THE MODEL (the html editor's rule): an apply that changes nothing still has to
+  // put the document back when the page's own apply has just replaced the node with an empty one. Under a LIVE CARET the
+  // operator's DOM is already the model (it is where the model came from), so a focused surface whose html serializes back to
+  // the standing markdown is left alone — that is what keeps typing from re-rendering under the caret on every keystroke.
+  function paintRendered(node, held, prefer) {
+    var canonical = renderMarkdown(held.text);
+    var standing = String(node.innerHTML);
+    if (standing === canonical) {
+      // AN OPEN ASKS FOR THE POSITION EVEN WHEN THE CONTENT ALREADY MATCHES (U7a): the restore is about the caret, not the html.
+      if (prefer === true) placeHeld(held, true);
+      return false;
+    }
+    var focused = typeof document !== 'undefined' && document.activeElement === node;
+    if (focused === true && serializeHtml(standing) === held.text && prefer !== true) return false;
+    bindShortcuts(node);
+    // THE PREFERRED CARET IS THE RECORD'S (an open); the live selection keeps it otherwise.
+    return reconcileSurface(node, canonical, held.caret, prefer === true);
+  }
+  function paintSource(node, held) {
+    if (String(node.value) === held.text) return false;
+    node.value = held.text;
+    return true;
+  }
+  // BOTH ARMS ARE PAINTED (only the displayed one is visible; a hidden arm is cheap and the stage decides which stands), and
+  // a surface that is not in the DOM yet (a page whose apply is a frame behind) is retried a bounded number of times — the
+  // alternative is a blank document, which is the failure this unit exists to remove.
+  function paintAll(held, prefer) {
+    if (typeof document === 'undefined') return 'missing';
+    var rendered = renderedNode();
+    var source = sourceNode();
+    if (!rendered && !source) return 'missing';
+    var painted = false;
+    if (rendered) painted = paintRendered(rendered, held, prefer) || painted;
+    if (source) painted = paintSource(source, held) || painted;
+    // THE RECORD'S SCROLL IS PUT BACK WITH THE CARET (U7a): an open restores the reading position, not only the typing one.
+    if (prefer === true) placeHeld(held, true);
+    return painted === true ? 'painted' : 'clean';
+  }
+  function paintWithRetry(held, attempt, prefer) {
+    var outcome = paintAll(held, prefer);
+    if (outcome === 'missing' && attempt < 8) {
+      try {
+        setTimeout(function () { paintWithRetry(held, attempt + 1, prefer); }, 150);
+      } catch (error) { /* no timer: the next set paints */ }
+    }
+    return outcome;
+  }
+  // THE FORCED PAINT (the formatting chords): the DOM just changed under a live caret, so the canonical form is written and
+  // the caret restored from the offset the caller read before the command.
+  function paintNow(held, caret) {
+    var node = renderedNode();
+    if (!node) return false;
+    bindShortcuts(node);
+    // THE FOURTH ARGUMENT IS THE POINT: the caret the caller captured WINS over the live (now collapsed) selection.
+    return reconcileSurface(node, renderMarkdown(held.text), typeof caret === 'number' ? caret : held.caret, true);
+  }
+  function apply(payload) {
+    // **ONE EDITOR PER PAYLOAD (W2's host-side fix)**: both editors subscribe to the stage's ONE \`editor-set\` name, so a set
+    // shaped for the OTHER editor is ignored. Without this, the html editor's document arrives here as plain text and is
+    // ADOPTED as the markdown model (and re-announced), which feeds the stage an up-converted body on the next paint. An
+    // absent \`editor\` is not a mismatch: a standalone stage that authors this surface still works.
+    if (payload && typeof payload.editor === 'string' && payload.editor !== '' && payload.editor !== MODULE) {
+      return { status: 'ignored', reason: 'editor-mismatch' };
+    }
+    var applied = applyTo(surfaces, payload === null || payload === undefined ? {} : payload);
+    if (applied.status === 'refused') return { status: 'refused', reason: applied.reason };
+    current = applied.documentId;
+    // THE PAGE-SCOPED WIRE IDS (when the stage sent them): remembered for every later paint of THIS page.
+    if (payload && typeof payload.surfaceId === 'string' && payload.surfaceId !== '') wireIds.rendered = payload.surfaceId;
+    if (payload && typeof payload.sourceId === 'string' && payload.sourceId !== '') wireIds.source = payload.sourceId;
+    if (payload && typeof payload.pageId === 'string') wireIds.pageId = payload.pageId;
+    if (applied.changed === true) announce(applied.documentId, applied.held);
+    paintWithRetry(applied.held, 0, payload && payload.restore === true);
+    return { status: applied.status, documentId: applied.documentId };
+  }
+  // THE STAGE'S SET: the only cross-module route into this surface. The payload is applied locally and answered on the bus.
+  ctx.events.on(STAGE_SET, function (event) {
+    if (!event || !event.data) return;
+    apply(event.data);
+  });
+  // THE AGENT-EDIT MIRROR: a main-half 'editor_set' crosses here too (D-377 delivers to the far side unconditionally), so
+  // the surface adopts it WITHOUT re-emitting — a re-emit would be the loop that stops a stage's repaint.
+  ctx.events.on(OWN_CHANGED, function (event) {
+    if (!event || !event.data) return;
+    var id = documentIdOf(event.data);
+    if (id === '') return;
+    surfaces[id] = {
+      text: typeof event.data.text === 'string' ? event.data.text : '',
+      caret: numberOr(event.data.caret, 0),
+      scroll: numberOr(event.data.scroll, 0),
+      dirty: event.data.dirty === true,
+    };
+    current = id;
+  });
+  // **THE RENDERED SURFACE'S OWN ACTION** (\`editor-md-set\`, the node the stage authors with \`contenteditable="true"\`): a
+  // contenteditable gets NO argument from the host bridge (the host reads the DOM), so the html comes from the node; a
+  // synthetic \`provident.dispatch\` passes the html directly (the shell's own rich surface takes the same arm). Either way the
+  // html is SERIALIZED to markdown, so the model never holds anything but the source of truth.
+  ctx.action('editor-md-set', function (context, value) {
+    var html = null;
+    if (typeof value === 'string') html = value;
+    else {
+      var node = renderedNode();
+      if (!node) return { status: 'refused', reason: 'surface-unavailable' };
+      html = String(node.innerHTML);
+    }
+    if (current === '') return { status: 'refused', reason: 'no-document' };
+    // NEVER PERSIST A BLANK SURFACE OVER CONTENT: the page's own apply re-installs the authored (empty) node and the module's
+    // paint can land a frame later, so an empty DOM read against a non-empty model is the paint, not the operator.
+    if (plainTextFromHtml(serializeHtml(html)) === '' && surfaceOf(surfaces, current).text !== '') {
+      return { status: 'unchanged', documentId: current };
+    }
+    // THE OPERATOR'S POSITION RIDES WITH THE EDIT (U7a): the caret the browser left after the insertion, and the surface's
+    // scroll — read here, from the node this module owns, and reported on 'editor-changed'.
+    return apply({ documentId: current, text: serializeHtml(html), caret: liveCaret('rendered'), scroll: liveScroll() });
+  });
+  // **THE SOURCE ARM'S ACTION** (\`editor-md-source-set\`): a textarea DOES pass its value (the host bridge's rule), and the
+  // value is already markdown — applied as-is, then painted into both arms so a toggle back shows the edits rendered.
+  ctx.action('editor-md-source-set', function (context, value) {
+    if (typeof value !== 'string') return { status: 'refused', reason: 'value-required' };
+    if (current === '') return { status: 'refused', reason: 'no-document' };
+    return apply({ documentId: current, text: value, caret: liveCaret('source'), scroll: liveScroll() });
+  });
+  ctx.action('editor-md-read', function (context) {
+    var held = surfaceOf(surfaces, current);
+    return answerOf(current, held);
+  });
+  ctx.log('provident-editor-markdown', 'editor client surface: subscribes module:provident-stage.editor-set, paints the rendered document + its source arm, emits editor-changed');
+}`
+
+const manifest: AppModuleManifest = {
+  name: 'provident-editor-markdown',
+  version: '1.1.1',
+  capabilities: {
+    // THE VIEW MODULE'S WHOLE DECLARATION SET: a panes-less surface (the stage hosts it from U2 on), its two tools and
+    // their public aliases. \`panes: []\` is declared rather than implied, so the census row says "no chrome" out loud.
+    // BARE TOOL NAMES ARE ALSO A GLOBAL DECLARATION DOMAIN: the foundation's registry keys \`capabilities.tools\` by the
+    // BARE id, so two modules declaring the same name get a logged \`declaration-duplicate\` on the next census change
+    // (the MCP names \`module:<module>.<tool>\`, the handlers and the public aliases are per-module and unaffected). The two
+    // editors therefore declare the SAME two names BY DESIGN — they are the spec's surface (§2) — and the drop is
+    // catalogued as a foundation/documentation gap instead of being worked around with two spellings of one surface.
+    panes: [],
+    tools: ['editor_set', 'editor_read'],
+    publicTools: [
+      { tool: 'editor_set', name: 'editor_md_set' },
+      { tool: 'editor_read', name: 'editor_md_read' },
+    ],
+    // **ONE SHEET, AND WHY IT IS DECLARED**: the rendered document's TYPOGRAPHY (headings, lists, code, quotes, links) is
+    // shared by every markdown surface, so it belongs in a composed sheet paid for ONCE — a per-element inline style is
+    // repeated on every paint and the agent read (the 1 MB guard, D-54) pays for it. Presentation only: the module still
+    // owns no data (no storage/family/address/setting/service/request/requires), and the CLASS it styles (\`md-doc\`) is the
+    // one the STAGE authors on the node it owns — the sheet is the typography of a document surface, not a claim on the node.
+    styles: [{
+      id: 'provident-editor-markdown-sheet',
+      text: '.md-doc{display:block;margin:0.5rem 0;padding:0.15rem 0;border:0;background:transparent;min-height:10rem;'
+        + 'line-height:1.55;font-size:0.95rem;color:#1d2733}'
+        // NO EDITOR BOX WHEN UNFOCUSED; a focus outline is the only chrome, which is what makes the surface read as the
+        // DOCUMENT rather than as a form control.
+        + '.md-doc:focus{outline:2px solid #7fa6d0;outline-offset:2px}'
+        + '.md-doc h1{font-size:1.6rem;margin:0.7rem 0 0.35rem;line-height:1.2}'
+        + '.md-doc h2{font-size:1.35rem;margin:0.6rem 0 0.3rem;line-height:1.25}'
+        + '.md-doc h3{font-size:1.18rem;margin:0.55rem 0 0.25rem}'
+        + '.md-doc h4,.md-doc h5,.md-doc h6{font-size:1.02rem;margin:0.5rem 0 0.2rem;font-weight:600}'
+        + '.md-doc p{margin:0.45rem 0}'
+        + '.md-doc strong{font-weight:700}'
+        + '.md-doc ul,.md-doc ol{margin:0.45rem 0 0.45rem 1.5rem;padding:0}'
+        + '.md-doc li{margin:0.12rem 0}'
+        + '.md-doc code{font-family:monospace;background:#f2f5f8;border-radius:3px;padding:0 0.2rem;font-size:0.9em}'
+        + '.md-doc pre{background:#f2f5f8;border:1px solid #e0e6ec;border-radius:4px;padding:0.45rem;overflow:auto;margin:0.5rem 0}'
+        + '.md-doc pre code{background:transparent;padding:0}'
+        + '.md-doc blockquote{margin:0.5rem 0;padding-left:0.7rem;border-left:3px solid #c7d2dc;color:#44525f}'
+        + '.md-doc blockquote p{margin:0.2rem 0}'
+        + '.md-doc a{color:#2f6fa8;text-decoration:underline}'
+        + '.md-doc hr{border:0;border-top:1px solid #d6dde4;margin:0.75rem 0}',
+    }],
+  },
+  entry,
+  client,
+}
+
+export default manifest

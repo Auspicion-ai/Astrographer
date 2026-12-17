@@ -1,0 +1,246 @@
+# Astrographer as modules — on the untouched Provident-Electron foundation
+
+This project is an **attempt to replicate the Astrographer app as modules** loaded onto
+the adjacent `../Provident-Electron` foundation **unchanged**. The deployed artifact source is the **published
+`provident-electron@0.1.10`** (`node_modules/provident-electron`, whose `dist` is byte-identical to the source tree at
+`7863a53` — FOUNDATION-UPDATE HUNDRED-AND-TWENTIETH), a production build that excludes the sample module and ships the
+foundation's `menus` + `workspace` set. (The earlier `d16ae12`/CH-240 tree is historical.)
+No file under the foundation's git tree is edited: its own `npm run build:foundation` is
+invoked, its `dist/` is copied into `runtime/`, and this project's module manifests are
+added to the directory the boot seeds.
+
+Read [`FOUNDATION-UPDATE.md`](FOUNDATION-UPDATE.md) for what the update landed, what the
+replica now uses, and the findings; the current defect/gap handoff is
+[`BUG-REPORT.md`](BUG-REPORT.md). The full gap list is [`DEFECTS.md`](DEFECTS.md);
+the capability result is [`FEATURE-MATRIX.md`](FEATURE-MATRIX.md); the drafted foundation
+requests are [`foundation-requests/ (foundation) and engine-requests/ (the Gnosis engine)`](foundation-requests/README.md), with the follow-up
+[unblock set](foundation-requests/unblock/README.md) for the remaining blockers.
+
+```
+modules/
+  shared/                    the authored corpus seed + the id vocabulary, the foundation pane shape
+  astrographer-corpus/       the corpus family, links/tags/folders, journal address, the documents/
+                             cross-links/history panes (+ the main-half corpus tools)
+  astrographer-retrieval/    rag_query (BM25), the query audit family, the search result list
+  astrographer-gnosis/       the engine panes (query/status/documents/wikis) + the engine tools
+  astrographer-template/     the content-window template STORE + pane (one durable record)
+  astrographer-shell/        the workspace/session families, settings pane, tabs/landing wiring,
+                             the stage's mode (its ONE writer)
+  provident-stage/           the stage shell: title/summary/mode line/status, the page frame, the
+                             mode routing, the authored editor arms (generic, reusable)
+  provident-editor-markdown/ the markdown surface (rendered + source arm) — generic, owns no data
+  provident-editor-html/     the html surface (rendered + source + read arm), the sanitizer's owner
+  provident-graph-view/      the graph page (canvas + HUD), corpus/engine clusters — generic
+scripts/                     deploy / start / verify / typecheck / reset
+runtime/                     deployed foundation artifacts (gitignored)
+```
+
+`app.modules.json` is the deployed-set record (`workspace` is disabled); `npm run modules` builds the nine
+manifests into `dist/modules/`, `npm run deploy` composes them into `runtime/modules/`.
+
+## Why the app used to be one full-stack module (pre-split, kept for history)
+
+**Superseded by the modular split** (`SPEC-modular-split.md`, all units landed 2026-12-14): the app is now the nine
+modules above. The paragraphs below explain the pre-split rationale and no longer describe the build.
+
+## Quick start
+
+```sh
+npm run deploy      # npm run build:foundation + app modules + runtime assembly
+npm run preflight   # the boot gate: bare-import resolution + a 15s live boot (runs before every battery)
+npm run check       # typecheck + the main suite (832) + the event battery (15)
+npm run verify:panes # the LIVE pointer check: grip drag + zone-strip drag (needs a display)
+npm run verify:gnosis # the LIVE engine check: bridge + status + query + mirrored corpus + the three engine panes + the CRUD family (needs ../Gnosis built)
+npm run verify:template # the durable records across THREE boots: the template store + the workspace settings (the default document opens, the saved mode seeds the editor)
+npm run verify:display # the per-document display state (caret/scroll) over MCP + CDP: open, set the caret, switch away and back, assert the restore
+npm run profile:open # profile a document open (get / paint / session / tab timings)
+npm run profile:dispatch # CPU-profile the first dispatch (aggregates self time by frame)
+npm run profile:click # time a REAL click's DOM paint (first / after-idle / immediate)
+npm run profile:open-phases # ONE open click: paint + script/style/layout/paint split (+ --cpu for frames)
+npm run probe:open-slice   # COUNT one open's flushes: dirty / survivors (emitted) / union slice (read)
+npm start           # run it for a human; MCP on http://127.0.0.1:3799/mcp
+```
+
+`PROVIDENT_FOUNDATION=/path/to/Provident-Electron` points at another checkout.
+`PROVIDENT_DEMO_PORT=3800` changes the port. `PROVIDENT_DEMO_NO_SANDBOX=1` adds
+`--no-sandbox` in containers. `npm run verify:event` runs only the fresh-session event
+battery. `npm run reset` drops the demo profile (the seed is idempotent by module name; bump
+the version or reset after changing a module).
+
+## What the replica does
+
+| Surface | Behaviour |
+|---|---|
+| **Window layout** (tiles) | the published `tiles` module's `WINDOW_TREE` — `window` → `top` / `arrangement` (`left`, `stage`, `right`) / `bottom`, with the chrome lanes declared at their child order; adopted and asserted (the layout is declared, not inherited) |
+| **Documents** pane (left) | a runtime forest painted on every model change (no slot ceiling): folders, documents, current row; click to open |
+| **Document tabs** (strip) | a runtime row per document (`tabs.open('document', {target, label, id})` under the declared `document` key), focused on open, its own stage page authored for that document — several documents stand at once; the declared `Document` row is the landing/fallback page |
+| **Links** pane (left) | a runtime forest of the open document's outgoing links |
+| **Settings** pane (right) | the search top-K, the default document the stage shows with nothing open, and the editing mode — persisted in the `workspace` family; the default opens on the next boot |
+| **Search** pane (right) | a runtime forest of result rows over the durable corpus; `folder:` / `tag:` modifiers, a result count, a persisted result limit, and **Open tab** — the module's declared `Search` template opens as a real tab whose stage page paints the query, its count and rows (a row opens its document); the tool also answers **graph mode** (hop expansion) with citations and a hop trace, and the reference's `filters` object (`documentPathPrefix`, `tags`) |
+| **Template** pane (right) | the store's `code.template.*` surface: edit/validate/save the `{root}` layout, add/drop zone containers, reset to the reference default, reload; the record is durable (a second boot reads it) |
+| **Gnosis Query** pane (right) | the full query surface over the **connected engine**: READY, the ranked answer, or the honest refusal; the corpus is mirrored by `gnosis_sync` |
+| **Gnosis Status** pane (right) | the engine's READY state, version, subsystems and durability, with a Refresh |
+| **Gnosis Documents** pane (right) | the engine's document list (id · state · revision), a title input + Create, and Publish/Unpublish/Archive/Delete on the selected row; an agent's CRUD call repaints it |
+| **Gnosis Wikis** pane (right) | the engine's wiki list, a name input + Create, and row selection |
+| **Stage** (foundation `stage` id) | a single module-rendered document view (title, summary, body, editor, status) plus the landing page; the module paints the document it holds |
+| **Document page** (`provident-stage`, page `stage-doc`) | the operator's document, owned by the stage module. Three modes decided by the persisted `workspace.stageMode` (settings pane): **read** (the rendered, sanitized document — not editable), **markdown** (the rendered WYSIWYG surface; typing edits it in place and the markdown model is serialized back), **html** (the sanitized contenteditable). Each editing mode has an optional **source arm** (raw markdown / raw html) behind the page-local `surfaceMode` toggle. Edits reach the corpus through the shell's `save`/`save-result` route, re-sourced from the editors' `editor-changed` reports. **No undo/redo** — that was the shell's pane, never the stage's (DECIDED: not to be added; the host menu's `role: "undo"` is the browser's own undo on the rendered surface) |
+| **Event repaint** | an agent `create`/`rename`/`import`/`delete` repaints exactly the panes the delta can touch (tree + history; search while a search is active; cross-links + stage when the open document changed) with no click: the model updates on `corpus-changed` and the module paints those panes (D-23/D-24 resolved; no watchdog, no full repaint) |
+| **Runtime forest** | `ctx.render.pane(...).render(forest)` replaces each list's body with authored nodes (D-464/FR-14 A-3..A-8); the rows are real graph targets (`list_targets`/`dispatch`), and a synthetic click reaches the module's own action |
+| **Retrieval** | `rag_query` ranks with **BM25** (title tokens ×3, `k1=1.2`, `b=0.75`) and returns a `score`; the pane calls the tool for its page and the local mirror is only the fallback; a title match outranks a body mention |
+| **Delta events** | a tool mutation emits `{changed, removed, journal}`; the client merges by id, so a mutation is O(change) on the wire |
+| **Session family** | a declared realm family (`session`, durable, module-only) holding `{current, display}` — U7b moved the tree's VIEW state (`collapsed`, `recent`) to the corpus module's own module-only `corpus-view` family (an old record's `session.collapsed`/`session.recent` are tolerated but never written again); the `session-shape` repair seeds the default, and the boot restores the last/saved document (two-boot probe). The tree's **Recent** section (five newest) and its folder fold are the corpus module's; **`display`** is the per-document caret/scroll stamp the editor restores on reopen |
+| **Settings section** | `capabilities.settings: [{id:'search', label:'Search'}]`; a limit control under `settings-astrographer-shell-search` writes the `workspace` family (the operator overlay is the verification surface) |
+| **File dialogues** | a `file` import, a `directory` import (`import_directory` walks the picked root for `.md`) and a `save` export (`export_markdown_file`); the pickers are operator-driven |
+| **Store listener** | `ctx.store.listen('module:astrographer-shell:store:workspace', [['workspace']], 'workspace-changed')` + `register((address,name) => …)`; the channel owns the store body, the module's handler is a `store-changed` subscription, and an agent `provident.data.write` repaints the UI (D-470/§4.1) |
+| **Settings family + shape** | a declared realm family (`workspace`, durable, `authority:module+agent`) whose **existence is enforced by `workspace-shape`'s repair** — the default `{topK:10}` lives in the repair; the agent's `provident.data.write` reaches it (and the shape judges it), while a module-only `private` family answers `read-only`; Reset restores the default |
+| **Declared addresses** | `capabilities.addresses: [['astrographer-journal']]` — the main-store journal is the module's declared record (D-468); a write outside the set is `store-foreign` |
+| **Journal shape** | the main-store journal is validated by `journal-shape` (a JSON array, ≤50 entries, typed fields, D-467); `journal_append` appends a note through the constraint, and a malformed entry is refused with the constraint's message |
+| **Render handle** | the module resolves the host's `pane-rendered`/`stage-rendered` descriptor with `ctx.node` for the stage paint; the render-path clone is gone (CH-189/191) |
+| **History** pane (bottom) | the durable audit journal as a runtime forest, newest first; repaints on the same event as the tree and stage |
+| **Render pipeline** | CH-221/CH-222: rows are `mount`ed under each pane's declared list body (the space the pipeline replaces), the stage is one `ctx.render.stage().author` forest, controls stay beside the lists, and the pipeline's render event is the only repaint path (no `onRender`, no document loads). A no-op `requestAnimationFrame` keep-alive avoids the after-idle wake-up on the next click |
+| **Storage** | the corpus persists at `<userData>/modules/astrographer-corpus/corpus/corpus.json`; the audit journal is a **main-store record** at `['astrographer-journal']` in `provident-profile.json` (D-467) |
+| **Document tools** | **retired with the shell's page (U7a, `2026-12-15`)**: the `pane-editor` ("Document", top zone) held **Edit mode / Undo / Redo / Changes** and the status line; the pane, its controls and the undo/redo stacks are gone, the mode's door is the settings pane, and `rag_diff` remains the agent's diff route |
+| **Services** | `capabilities.services: [{name:'gnosis', endpoint:'http://127.0.0.1:3788'}]` — the main half calls the engine through `ctx.service`; `scripts/gnosis-bridge.mjs` is the consumer transport host (it spawns the engine, reads its one framed token line and injects the Bearer header, and forwards `/engine/status`, `/rag/query`, `/rag/stream`, `/documents` and `/wikis`) |
+| **Gnosis corpus mirror** | `gnosis_sync` / the query path push each document into the engine (create + update with a Content node and one DocHead/DocEnd edge), incrementally by body/title hash, so RAG answers over the replica's corpus |
+| **Tools** (MCP) | 78: `edit_create_node`/`edit_delete_node`/`edit_set_edge`/`edit_merge_node`/`edit_split_node` (the node-level edit family), `rag_list_nodes`/`rag_get_edges` (the document graph projection), `template_get`/`template_validate`/`template_set`/`template_create`/`template_delete`/`template_reset` (the content-window template store), `gnosis_stream` (the engine's SSE frames as a value), `rag_stream` (the degenerate result stream), `get_query_audit_log` (the retrieval audit), `edit_batch` (the reference's `edit.batch` transaction), `gnosis_wiki_list`, `gnosis_wiki_get`, `gnosis_wiki_create`, `gnosis_document_list`, `gnosis_document_get`, `gnosis_document_create`, `gnosis_document_update`, `gnosis_document_delete`, `gnosis_document_publish`, `gnosis_document_unpublish`, `gnosis_document_archive`, `rag_recent`, `rag_word_count`, `rag_check`, `rag_cleanup_links`, `rag_export_json`, `rag_import_json`, `rag_tag_rename`, `rag_tag_delete`, `rag_link_graph`, `rag_orphans`, `rag_broken_links`, `rag_toc`, `rag_tag_cloud`, `rag_rename_folder`, `rag_delete_folder`, `rag_merge_documents`, `rag_split_document`, `gnosis_status`, `gnosis_sync`, `gnosis_query`, `rag_diff`, `rag_list_documents`, `rag_get_document`, `rag_query` (filters/top-K), `rag_backlinks`, `set_doc_links`, `add_tags`, `remove_tags`, `rag_stats`, `rag_journal`, `journal_append`, `rag_related`, `rag_duplicate_document`, `rag_append_content`, `rag_move_folder`, `rag_bulk_tag`, `rag_bulk_delete`, `rag_folders`, `rag_replace_in_corpus`, `rag_health`, `export_markdown`, `export_markdown_file`, `import_directory`, `edit_set_content`, `create_document`, `rename_document`, `set_doc_meta` (tags/folder/summary), `delete_document`, `import_markdown`, `import_file` |
+| **Public aliases** | 80 `rag.*` names over the internal tools (`rag.search`, `rag.stats`, `rag.journal`, `rag.create`, `rag.rename`, `rag.delete`, `rag.set_links`, `rag.add_tags`, `rag.remove_tags`, `rag.export`, `rag.template_get`, …) |
+| **Styles** | a module stylesheet (`.astro-row`, `.astro-row.is-current`, `.astro-folder` — `.astro-doc` retired with the shell's panes at U7b) composed by the host |
+| **File menu** | the `menus` pane carries an **Import markdown…** item (`role: module:astrographer-corpus.import_markdown`); the tool opens the declared file dialogue and imports the picked corpus |
+| **Document CRUD** | create / rename / tag / link / move / delete tools (MCP + aliases); tags, folder, summary and links read back on the document |
+
+The foundation's zones, tab strip, theme, menus module and stage frame are retained. The
+sample `demo` module is **not deployed** (the foundation build excludes it), so the stage
+carries no demo page, pane or zone.
+
+## Modules (as deployed)
+
+**`astrographer-shell` (1.2.0)** · **`astrographer-corpus` (1.1.0)** · **`astrographer-retrieval` (1.0.0)** · **`astrographer-gnosis` (1.0.0)** · `astrographer-template` (1.1.0) · `provident-stage` (1.1.0) · `provident-editor-markdown` (1.1.1) · `provident-editor-html` (1.1.0) · **`provident-graph-view` (1.2.0)** — plus the package's `menus`, `tiles`, and `workspace` (disabled). The editors are generic: they own
+no panes and no data, and are reused by any stage that speaks the `editor-set`/`editor-changed` contract.
+
+## Architecture
+
+`ARCHITECTURE-ownership.md` states who owns what across the four layers (shell · layout declaration · module UI · module data):
+the pane/stage split (chrome vs body, declared vs runtime pages, the page-scoped handle), the data I/O matrix (families, stores,
+addresses, services, events, realm records), three end-to-end traces, and the list of things a module may never do — as the code
+enforces it.
+
+## Engine workspace rule (binding)
+
+**This project does not modify the engine repository.** `../Gnosis` and its worktrees are READ-ONLY to this repo: no checkout,
+stash, reset, edit, or build inside them. Experimentation happens on a **local copy** (`cp -a ../Gnosis /tmp/opencode/gnosis-local`
+— build there and point the bridge at it with `--engine=<path>` or `PROVIDENT_ENGINE_BIN`), and a change the engine needs is a
+**defect report / feature request** (`engine-requests/`), never an edit.
+
+**Keeping the copy current.** `node scripts/sync-engine.mjs` maintains `/tmp/opencode/gnosis-local` (override with
+`PROVIDENT_ENGINE_COPY`): it clones from the read-only tree the first time, points the COPY's own `origin` at the upstream
+repository, fetches `origin/main`, checks that out and — when the copy's filesystem has room (~4 GB for a debug target) — builds
+`gnosis-server` there. `--check` reports the state without changing anything. The bridge prefers the copy's binary when it exists
+(`PROVIDENT_ENGINE_BIN` overrides), and otherwise runs the engine tree's **already-built** binary read-only. In this session the
+copy tracks upstream `main` `f49692d` but its build is SKIPPED on space (`/tmp` is a 3.6 GB tmpfs), which the tool names rather
+than hides.
+
+Rationale: the engine is the owning project's tree with its own branches, worktrees and in-flight work; a consumer touching it can
+switch a branch out from under a working copy or strand a stash (which is exactly what happened once here — see
+`FOUNDATION-UPDATE.md` HUNDRED-AND-FOURTH for the honest record and the restore).
+
+## Live acceptance
+
+`npm run check` boots the assembled app over stdio and drives only the public MCP surface.
+It passes **832 checks**; `npm run verify:event` adds **15 event checks**; `npm run verify:panes` adds the
+**4 live pointer checks**, `npm run verify:template` the **12 third-boot durable-record checks** (the two rows D-70
+made red are green since U7a closed it, and U7b added the fold/restore rows), `npm run verify:display` the **7
+display-state checks**, `npm run verify:rich` the **156 live UI checks**
+(the W1/W2 rendered-and-source arms, the rich caret loop, the graph's pointer/keyboard map, the G2 HUD geometry and
+ownership, the 0.1.10 zone-collapse lanes/body-scroll/window-resize rows, the S1 settings-mode presses), and
+`npm run verify:gnosis` the **50 live engine checks** (READY, a query, the stream's chunks, the mirrored corpus
+answering with a snippet, the pane's painted answer, the audit rows, the wiki/document CRUD family, the three
+engine panes and a UI create→select→delete round trip — each a **single settled answer**, because the tool door
+awaits an async handler):
+
+```
+PASS  the sample demo module is absent (foundation build)
+PASS  the menus module is present; module.list projects the activation status
+PASS  pane pane-corpus-doc-nav is in the live graph   (one row per composed pane: corpus 3 · shell 2 · template 1 · gnosis 4, plus the host's top-zone `menus` pane)
+PASS  the module stylesheet is composed
+PASS  the foundation landing tab targets the app page
+PASS  the tree opens a document (landing hidden, links updated, document tab active)
+PASS  the durable corpus supplied the document
+PASS  the UI edit reached the main half (ctx.call)
+PASS  the app public alias rag.query is published and answers
+PASS  the render function emits the pipeline render event
+PASS  the File menu carries the import item; the census carries storage + dialogues
+PASS  create_document / rename_document / set_doc_meta / delete_document
+PASS  search reveals the match, hides the non-match, reports the count
+PASS  the editor writes the view
+PASS  the module storage door persisted the edit
+PASS  search sees the edit
+PASS  the template validates; the gnosis surface answers honestly (no bridge: Unreachable)
+PASS  the gnosis service is declared / the status tool reports the engine
+PASS  rag_list_documents / rag_query / rag_backlinks / edit_set_content / import_markdown
+PASS  rag_query filters by folder / tag and applies top-K
+PASS  add_tags / remove_tags / set_doc_links move the corpus metadata
+PASS  rag_stats / rag_journal / export_markdown answer
+PASS  the UI search understands folder:
+PASS  the tree has no 24-row ceiling
+PASS  the workspace family is declared
+PASS  the settings family carries no seed (the constraint creates the record)
+PASS  the settings record exists with the repair default (topK:10)
+PASS  a valid top-K writes the workspace family / limits the rows
+PASS  the shape constraint refuses an invalid top-K
+PASS  reset restores the repair default
+PASS  an agent write commits via the module+agent family; a module-only root is read-only
+PASS  the journal is a main-store record
+PASS  a valid journal note is appended; an invalid one is refused by the shape
+PASS  the stage reaches get_markdown
+```
+
+*(The excerpt above is abridged and keeps an earlier run's wording; the authoritative figures are the ones stated
+above — re-measured `2026-12-15`, sequentially: main 729 · event 15 · panes 4 · template 12 · display 7 · rich 156 ·
+gnosis 50.)*
+
+Event battery (`npm run verify:event`):
+
+```
+PASS  the create repaints the tree on the event
+PASS  the create repaints the history pane on the event
+PASS  the subscription survives and repaints a later event
+PASS  the rename repaints the tree and the open stage
+PASS  the import repaints the tree on the event
+PASS  the delete repaints the tree on the event
+```
+
+Stdio is used for the deterministic check; the HTTP transport now publishes and calls
+module tools (a separate probe returned `has module tool: true`), and `npm start` serves
+the UI over HTTP.
+
+## The "untouched" guarantee
+
+- `deploy.mjs` writes only under this project (`dist/`, `runtime/`); it invokes the
+  foundation's own `build:foundation` and copies its `dist/`.
+- It re-measures the deployed artifact set: `demo` present or `menus` missing is a failure
+  by name (the same verdict the foundation's build measures).
+- `runtime/node_modules` links the foundation's install, so the copied main bundle
+  resolves `provident-storeroom` without a second dependency tree.
+- `app.modules.json` names the deployed module directory (`./runtime/modules`) and
+  `update: on-change`; it is the app's census descriptor (CH-184).
+- `profile/provident-security.json` is the retired carrier the foundation imports once; it
+  requests `read`, `dispatch`, `graph`, `data`, `module`, `code`. It is a consumer profile file;
+  `data` publishes the foundation's data tools (the agent's family route, D-469).
+
+## What is still missing
+
+The P0 blockers and the render/family/agent-route work are closed; what remains is small and
+mostly by ruling:
+
+1. **UR-04 — native menu declined**; the app's menu is the `menus` pane (an **Import markdown…**
+   item), and the `file` dialogue is declared.
+2. **UR-08 — cross-module calls declined**; `ctx.call` is own-module only, and the event bus is the
+   inter-module channel (the replica is one full-stack module).
+3. **UR-07 residual** — hooks/transforms execution, version ranges, one manifest and the
+   `css.style` object apply.
+4. **App features not built** (not foundation blockers): the corpus-in-a-family decision. The settings
+   overlay and the native pickers need a manual/live check; the directory/save tools cannot be driven
+   over MCP.
+
+See `FOUNDATION-UPDATE.md` for the measured update history, `BUG-REPORT.md` §7 for the remaining
+items in detail, and `FEATURE-MATRIX.md` for the app-level comparison.

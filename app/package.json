@@ -1,0 +1,38 @@
+{
+  "name": "astrographer-modules",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Astrographer replicated as a set of modules on the untouched Provident-Electron foundation.",
+  "main": "runtime/main/main.mjs",
+  "scripts": {
+    "modules": "node scripts/build-modules.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "start": "node scripts/start.mjs",
+    "verify": "provident-preflight --static-only && node scripts/verify.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "check": "PROVIDENT_ELECTRON=\"$(node -e \"import('./scripts/lib.mjs').then(m=>console.log(m.electronBinary()))\")\" provident-preflight && node scripts/typecheck.mjs && node scripts/verify.mjs && node scripts/verify-corpus-unit.mjs && node scripts/verify-event.mjs",
+    "reset": "node scripts/reset.mjs",
+    "verify:event": "provident-preflight --static-only && node scripts/verify-event.mjs",
+    "verify:corpus-unit": "provident-preflight --static-only && node scripts/verify-corpus-unit.mjs",
+    "verify:panes": "provident-preflight --static-only && node scripts/verify-panes-live.mjs",
+    "verify:gnosis": "provident-preflight --static-only && node scripts/verify-gnosis-live.mjs",
+    "profile:open": "node scripts/profile-open.mjs",
+    "profile:dispatch": "node scripts/profile-dispatch-cpu.mjs",
+    "profile:click": "node scripts/profile-click.mjs",
+    "verify:template": "provident-preflight --static-only && node scripts/verify-template-persist.mjs",
+    "verify:boot-open": "provident-preflight --static-only && node scripts/verify-boot-open.mjs",
+    "verify:boot-open-unit": "node scripts/verify-boot-open-unit.mjs",
+    "verify:cascade-persist": "provident-preflight --static-only && node scripts/verify-cascade-persist.mjs",
+    "profile:open-phases": "node scripts/profile-open-phases.mjs",
+    "probe:open-slice": "node scripts/probe-open-slice.mjs",
+    "verify:display": "provident-preflight --static-only && node scripts/verify-display-state.mjs",
+    "verify:rich": "provident-preflight --static-only && node scripts/verify-rich-caret.mjs",
+    "preflight": "PROVIDENT_ELECTRON=\"$(node -e \"import('./scripts/lib.mjs').then(m=>console.log(m.electronBinary()))\")\" provident-preflight",
+    "preflight:static": "provident-preflight --static-only"
+  },
+  "dependencies": {
+    "provident-electron": "^0.1.10",
+    "provident-storeroom": "^2.2.1"
+  }
+}

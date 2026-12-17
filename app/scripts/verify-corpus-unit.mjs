@@ -1,0 +1,1062 @@
+// scripts/verify-corpus-unit.mjs — SLICE 0's NODE-SIDE harness over the corpus module HALF (SPEC-impact-cascade §1.5 S0-a).
+//
+// LAYER (RCA-12): this battery is the module-half (PURE/ENVELOPE) layer. It evaluates the DEPLOYED artifact's `entry`
+// function against a fake `ctx` and drives the tools directly — no renderer, no host, no DOM. The assembled-app rows are
+// `scripts/verify.mjs`'s Slice 0 block; the two-boot durability row is `scripts/verify-template-persist.mjs`.
+//
+// WHY IT EXISTS (SPEC-impact-cascade-review §7.10): `corpus-loading` and `corpus-busy` are UNFALSIFIABLE through MCP — the
+// boot storage read always settles before an MCP client can call a tool, and no app-level suite can hold a storage write
+// open. Those are the F1–F3 hazards (DEFECTS D-74/D-75/D-76), so they get a harness whose storage door the TEST owns:
+//
+//   · `read('corpus.json')` settles only when the test calls `settle(answer)` (answered / refused / never);
+//   · `write(path, text)` answers per-write on command — `answered`, `refused`, or `pending` (`holdNextWrite()` +
+//     `releasePending()`), so a write can be held open across a second commit;
+//   · every write attempt is kept in an ORDER log (corpus + journal), so F4's "journal after the corpus" is measurable.
+//
+// **C3 ADDS A PEER ON THE BUS (`SPEC-impact-cascade` §4)**: the module's `ctx.events.on` is a real registry here, so the
+// test can BE `astrographer-gnosis` — answer a `chunk-impact-request` with `reply(payload)`, withhold the answer entirely
+// (`chunkPeer:'none'`, which is how the 3000 ms consumer timeout and a LATE reply are measured), or script the neighbours
+// (`chunkPeer: (request) => payload`). Without an engine the real peer answers `reason:'engine-unavailable'`, which is this
+// harness's default, so every pre-C3 row keeps its engine-free item set.
+//
+// The artifact is the deployed one (`runtime/modules/astrographer-corpus.json`): the harness reads the same bytes the app
+// loads, so a stale build fails here first. Run with `npm run verify:corpus-unit` (it is in `check`).
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { RUNTIME } from './lib.mjs'
+
+const failures = []
+function check(name, ok, detail) {
+  if (ok) console.log(`  PASS  ${name}`)
+  else { failures.push(name); console.log(`  FAIL  ${name}${detail === undefined ? '' : ` — ${detail}`}`) }
+}
+
+const ARTIFACT = join(RUNTIME, 'modules', 'astrographer-corpus.json')
+let artifact
+try {
+  artifact = JSON.parse(readFileSync(ARTIFACT, 'utf8'))
+} catch (error) {
+  console.error(`[verify-corpus-unit] cannot read the deployed artifact ${ARTIFACT} — run "npm run deploy" first (${String(error?.message ?? error)})`)
+  process.exit(1)
+}
+// The artifact's `entry` is the main half's function SOURCE (the same string the host evaluates). Evaluating it here is
+// the only way to drive the half without a renderer.
+const factory = new Function('return (' + artifact.entry + ')')()
+const short = (value, size = 240) => JSON.stringify(value ?? null).slice(0, size)
+
+const tick = async (turns = 4) => { for (let i = 0; i < turns; i += 1) await new Promise((done) => setTimeout(done, 0)) }
+function deferred() {
+  const box = {}
+  box.promise = new Promise((resolve, reject) => { box.resolve = resolve; box.reject = reject })
+  return box
+}
+
+// ---- THE HARNESS: a fake ctx whose storage door the test drives ------------------------------------------------
+function createHarness(options = {}) {
+  const durableText = typeof options.durableText === 'string' ? options.durableText : ''
+  const files = new Map()
+  if (durableText !== '') files.set('corpus.json', durableText)
+  // **D-79: THE BUNDLE RECORD IS A SECOND STORAGE FILE** (`cascades.json`), so a scenario can hand the module a record
+  // ANOTHER ACTIVATION wrote. Every refusal the storage door can answer is scripted PER PATH, so a refused BUNDLE write
+  // is independent of the corpus write (the old harness could only refuse everything at once).
+  const cascadesText = typeof options.cascadesText === 'string' ? options.cascadesText : ''
+  if (cascadesText !== '') files.set('cascades.json', cascadesText)
+  const pathModes = new Map(Object.entries(options.writeModeFor ?? {}))
+  const tools = new Map()
+  const order = []          // EVERY write attempt in order: { kind: 'corpus'|'journal', label, landed }
+  const corpusWrites = []   // { path, text, mode, landed }
+  const storeWrites = []    // { address, tier, value }
+  const cascadeWrites = []  // the BUNDLE record's writes: { path, text, mode, landed }
+  const events = []
+  const logs = []
+  const constraints = []
+  const pending = []
+  // C3's bus: the listeners the module registered, the requests it emitted, and the peer's policy (see the header).
+  const listeners = new Map()
+  const chunkRequests = []
+  const CHUNK_REQUEST = 'module:astrographer-corpus.chunk-impact-request'
+  const CHUNK_REPLY = 'module:astrographer-gnosis.chunk-impact-reply'
+  const chunkPeer = options.chunkPeer === undefined ? 'unavailable' : options.chunkPeer
+  function deliver(name, data) {
+    for (const fn of listeners.get(name) ?? []) {
+      try { fn({ name, data }) } catch (error) { logs.push({ kind: 'listener', message: String(error?.message ?? error) }) }
+    }
+  }
+  // THE PEER'S ANSWER (`astrographer-gnosis`): the reply is an ordinary quiet event on the module's own subscription.
+  const reply = (payload) => deliver(CHUNK_REPLY, payload)
+  function emit(name, data, meta) {
+    events.push({ name, data, meta })
+    if (name !== CHUNK_REQUEST) return
+    chunkRequests.push(data)
+    if (chunkPeer === 'none') return
+    setTimeout(() => {
+      if (chunkPeer === 'unavailable') reply({ requestId: data.requestId, neighbours: [], reason: 'engine-unavailable' })
+      else if (typeof chunkPeer === 'function') {
+        const answered = chunkPeer(data)
+        if (answered !== null && typeof answered === 'object') reply(answered)
+      }
+    }, 0)
+  }
+  const readBox = deferred()
+  let heldMode = null
+  let writeMode = options.writeMode ?? 'answered'
+  let opSeq = 0
+
+  function answerFor(mode, path, text) {
+    if (mode === 'answered') return { status: 'answered', bytes: Buffer.byteLength(text, 'utf8') }
+    return {
+      status: 'refused',
+      reason: 'storage-body-refused',
+      subject: 'corpus:' + path,
+      message: 'the body is ' + String(Buffer.byteLength(text, 'utf8')) + ' bytes; the door\'s bound is 1048576',
+    }
+  }
+  function modeForWrite(path) {
+    if (heldMode !== null) { const mode = heldMode; heldMode = null; return mode }
+    if (pathModes.has(path)) return pathModes.get(path)
+    return writeMode
+  }
+  function writeFile(path, text) {
+    const body = String(text)
+    const mode = modeForWrite(path)
+    const record = { path, text: body, mode, landed: false }
+    const slot = { kind: path === 'corpus.json' ? 'corpus' : 'record', label: path, landed: false }
+    order.push(slot)
+    if (path === 'corpus.json') corpusWrites.push(record)
+    else cascadeWrites.push(record)
+    if (mode === 'pending') {
+      const box = deferred()
+      pending.push({ record, slot, box })
+      return box.promise
+    }
+    const answer = answerFor(mode, path, body)
+    if (answer.status === 'answered') { record.landed = true; slot.landed = true; files.set(path, body) }
+    return Promise.resolve(answer)
+  }
+  const storage = {
+    read(path) {
+      // The corpus read stays DEFERRED (the harness owns its readiness); the bundle record answers at once, as the
+      // host's own storage door does — an absent record is an ANSWER with empty text, never a throw.
+      if (path === 'corpus.json') return readBox.promise
+      const held = files.get(path)
+      return Promise.resolve({ status: 'answered', text: typeof held === 'string' ? held : '' })
+    },
+    write: writeFile,
+    list() { return Promise.resolve({ status: 'answered', names: [] }) },
+    remove() { return Promise.resolve({ status: 'answered', removed: false }) },
+  }
+  const store = {
+    write(address, tier, value) {
+      opSeq += 1
+      const label = Array.isArray(address) ? address.join('.') : String(address)
+      storeWrites.push({ address: label, tier, value })
+      // **THE MEASURED D-79 REFUSAL, REPLAYED** — a durable FAMILY root written through the profile store's address door
+      // is THROWN BACK as `ValueRefusedAtBoundary`: the store's JavaScript crossing admits no `null`, and every open
+      // bundle carries `preImages: null`. The fake replays the throw (not an `{ok:false}` answer), so a module that
+      // routes the bundles back through this door fails here loudly.
+      if (label === 'cascades') {
+        const thrown = {
+          status: 'ValueRefusedAtBoundary',
+          message: "'null' is not a value the JavaScript crossing admits, the crossing carries strings, booleans, finite numbers, plain objects and arrays, the value at member 'bundles'/'cs-1'/'preImages' of the write's value argument is null",
+          log: [],
+          address: null,
+        }
+        throw thrown
+      }
+      order.push({ kind: 'journal', label, landed: true })
+      return { ok: true, op: { opId: 'op-' + String(opSeq) } }
+    },
+    readLiteral() { return typeof options.journalText === 'string' ? options.journalText : '' },
+    read() { return Promise.resolve({ status: 'answered', text: null }) },
+    readTiered() { return Promise.resolve(null) },
+    addConstraint(spec) { constraints.push(spec); return Promise.resolve({ status: 'answered' }) },
+    listen() { return () => undefined },
+  }
+  const ctx = {
+    storage(name) {
+      if (name !== 'corpus') throw new Error('the harness declares only the corpus root')
+      return storage
+    },
+    store,
+    tool(name, fn) { tools.set(name, fn) },
+    log(kind, message) { logs.push({ kind: String(kind), message: String(message == null ? '' : message) }) },
+    // THE BUS IS A REGISTRY (C3): the module subscribes to its peer's reply and the harness PLAYS that peer. `chunkPeer`
+    // is 'unavailable' (the real gnosis module with no engine: a refusal with a reason), 'none' (nobody answers — the
+    // timeout arm) or a function returning the reply payload (or null to withhold it).
+    events: { emit, on(name, fn) { const held = listeners.get(name) ?? []; held.push(fn); listeners.set(name, held) } },
+    dialogue() { throw new Error('the unit harness opens no dialogue') },
+    call() { return Promise.reject(new Error('the unit harness calls no foreign module')) },
+    node() { throw new Error('the unit harness composes no node') },
+  }
+  factory(ctx)
+
+  const call = async (name, args) => {
+    const fn = tools.get(name)
+    if (typeof fn !== 'function') return { status: 'unavailable', reason: 'tool-missing', tool: name }
+    try { return await fn(args) } catch (error) { return { status: 'threw', reason: error && error.message ? error.message : String(error), tool: name } }
+  }
+  const settle = async (answer) => { readBox.resolve(answer); await tick() }
+  return {
+    call,
+    settle,
+    flush: () => tick(),
+    setWriteMode: (mode) => { writeMode = mode },
+    holdNextWrite: () => { heldMode = 'pending' },
+    releasePending: (mode = 'answered') => {
+      const held = pending.splice(0, pending.length)
+      for (const entry of held) {
+        const answer = answerFor(mode, entry.record.path, entry.record.text)
+        if (answer.status === 'answered') { entry.record.landed = true; entry.slot.landed = true; files.set(entry.record.path, entry.record.text) }
+        entry.box.resolve(answer)
+      }
+      return held.length
+    },
+    pendingWrites: () => pending.length,
+    toolNames: () => Array.from(tools.keys()).sort(),
+    corpusWrites: () => corpusWrites.slice(),
+    landedCorpusWrites: () => corpusWrites.filter((row) => row.landed),
+    // **THE BUNDLE RECORD'S OWN DOOR (D-79)**: every write the module made to `cascades.json`, in order, with the mode it
+    // was answered by and whether it landed.
+    cascadeWrites: () => cascadeWrites.slice(),
+    setPathWriteMode: (path, mode) => { if (mode === 'default') pathModes.delete(path); else pathModes.set(path, mode) },
+    fileCascadesText: () => files.get('cascades.json'),
+    parseCascades: () => {
+      const text = files.get('cascades.json')
+      if (typeof text !== 'string') return undefined
+      try { return JSON.parse(text) } catch (error) { return 'unparseable' }
+    },
+    journalWrites: () => storeWrites.filter((row) => row.address === 'astrographer-journal'),
+    storeWrites: () => storeWrites.slice(),
+    events: () => events.slice(),
+    logs: () => logs.slice(),
+    fileText: () => files.get('corpus.json'),
+    parseFile: () => {
+      const text = files.get('corpus.json')
+      if (typeof text !== 'string') return undefined
+      try { return JSON.parse(text) } catch (error) { return 'unparseable' }
+    },
+    // The persisted corpus must CARRY the revision F2 needs (a bundle's `commitRevision` is compared after a relaunch):
+    // the row accepts the revision at the record's top level or under `meta`, so the envelope's exact spelling stays the
+    // implementation's, and an array (today's format) answers `undefined` — which is the red.
+    fileRevision: () => {
+      const text = files.get('corpus.json')
+      if (typeof text !== 'string') return undefined
+      let parsed
+      try { parsed = JSON.parse(text) } catch (error) { return 'unparseable' }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+      const held = parsed.revision ?? parsed.corpusRevision ?? (parsed.meta === null || typeof parsed.meta !== 'object' ? undefined : parsed.meta.revision)
+      return typeof held === 'number' ? held : undefined
+    },
+    order: () => order.slice(),
+    lastCorpusOrder: () => { for (let i = order.length - 1; i >= 0; i -= 1) if (order[i].kind === 'corpus') return i; return -1 },
+    lastJournalOrder: () => { for (let i = order.length - 1; i >= 0; i -= 1) if (order[i].kind === 'journal') return i; return -1 },
+    // C3's window onto the bus: the requests the corpus emitted (in order) and the peer's reply door.
+    requests: () => chunkRequests.slice(),
+    reply,
+    chunkEventName: () => CHUNK_REQUEST,
+  }
+}
+
+// The durable corpus every scenario starts from: THREE documents (the authored seed is five, so "the load is the durable
+// corpus, not the seed" is measurable) with a link in each direction.
+const DURABLE = [
+  { id: 'home', title: 'Home', folder: 'Guides', summary: 'durable home', body: 'durable home body', links: ['architecture'], tags: [] },
+  { id: 'architecture', title: 'Architecture', folder: 'Guides', summary: 'durable architecture', body: 'durable architecture body', links: ['home'], tags: [] },
+  { id: 'workflow', title: 'Workflow', folder: 'Guides', summary: 'durable workflow', body: 'durable workflow body', links: [], tags: [] },
+]
+const DURABLE_TEXT = JSON.stringify(DURABLE)
+const SETTLED = { status: 'answered', text: DURABLE_TEXT }
+const documentOf = (answer) => (answer && answer.document ? answer.document : undefined)
+// Accepts an ANSWER (`{document:…}`) or a DOCUMENT record, so a row can name whichever it holds.
+const bodyOf = (value) => {
+  if (value === null || typeof value !== 'object') return undefined
+  if (value.document !== null && typeof value.document === 'object') return value.document.body
+  return value.body
+}
+const bundleOf = (answer) => {
+  if (!answer || typeof answer !== 'object') return undefined
+  if (answer.cascade && typeof answer.cascade === 'object') return answer.cascade
+  if (answer.bundle && typeof answer.bundle === 'object') return answer.bundle
+  if (typeof answer.id === 'string') return answer
+  return undefined
+}
+const revisionOf = (answer) => {
+  if (!answer || typeof answer !== 'object') return undefined
+  const bundle = bundleOf(answer)
+  const held = answer.revision ?? answer.commitRevision ?? (bundle ? (bundle.commitRevision ?? bundle.revision) : undefined)
+  return typeof held === 'number' ? held : undefined
+}
+// ---- C1a helpers: the ledger's vocabulary (SPEC-impact-cascade §3, scheme D) ------------------------------------
+const chunksIn = (answer) => (answer && Array.isArray(answer.document?.chunks) ? answer.document.chunks : [])
+const liveChunks = (chunks) => (Array.isArray(chunks) ? chunks : []).filter((row) => row && typeof row.hash === 'string' && row.hash !== '')
+const chunkIds = (chunks) => (Array.isArray(chunks) ? chunks : []).map((row) => (row ? row.chunkId : '')).join(',')
+const chunkPaths = (chunks) => (Array.isArray(chunks) ? chunks : []).map((row) => (row && Array.isArray(row.headingPath) ? row.headingPath.join('>') : '')).join(',')
+const hashOfChunk = (chunks, chunkId) => (Array.isArray(chunks) ? chunks.find((row) => row && row.chunkId === chunkId) : undefined)?.hash
+const documentChunks = async (h, documentId) => chunksIn(await h.call('rag_get_document', { documentId }))
+
+// ---- S0-a(i): the MODULE HALF's own surface (the census, before any behaviour) --------------------------------
+async function scenarioCensus() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  const names = h.toolNames()
+  const cascadeTools = ['cascade_create', 'cascade_add', 'cascade_remove', 'cascade_get', 'cascade_list', 'cascade_commit', 'cascade_rollback']
+  check('S0-a1 the module half registers rag_impact and the seven cascade tools',
+    names.includes('rag_impact') && cascadeTools.every((name) => names.includes(name)),
+    short({ missing: ['rag_impact', ...cascadeTools].filter((name) => !names.includes(name)), tools: names.length }))
+  const health = await h.call('rag_health', {})
+  check('S0-a2 rag_health answers corpusState/revision/epoch/lastWrite (F2+F3’s whole surface)',
+    typeof health?.corpusState === 'string' && typeof health?.revision === 'number' && typeof health?.epoch === 'string' && health?.lastWrite !== undefined,
+    short({ corpusState: health?.corpusState, revision: health?.revision, epoch: health?.epoch, lastWrite: health?.lastWrite }))
+}
+
+// ---- S0-a(ii): F3 — the readiness gate (DEFECTS D-75) ---------------------------------------------------------
+async function scenarioLoadingGate() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  // The read is STILL IN FLIGHT: byId is the authored seed (five documents), not the durable corpus (three).
+  const earlyMutation = await h.call('edit_set_content', { documentId: 'home', body: 'seed overwrite' })
+  check('S0-a3 a mutation before the storage read settles is refused corpus-loading (never applied to the seed)',
+    earlyMutation?.status === 'refused' && earlyMutation?.reason === 'corpus-loading', short(earlyMutation))
+  const earlyImpact = await h.call('rag_impact', { documentId: 'home' })
+  check('S0-a4 rag_impact before the storage read settles is refused corpus-loading (it never answers from the seed)',
+    earlyImpact?.status === 'refused' && earlyImpact?.reason === 'corpus-loading', short(earlyImpact))
+  check('S0-a5 no durable corpus write happens while the load is in flight (the seed never lands over the corpus)',
+    h.corpusWrites().length === 0, 'writes=' + String(h.corpusWrites().length) + ' modes=' + h.corpusWrites().map((row) => row.mode).join(','))
+
+  await h.settle(SETTLED)
+  const ready = await h.call('rag_health', {})
+  check('S0-a6 after settle the gate lifts: corpusState is ready and the durable corpus (3) is loaded, not the seed (5)',
+    ready?.corpusState === 'ready' && ready?.documents === 3, short({ corpusState: ready?.corpusState, documents: ready?.documents }))
+  const applied = await h.call('edit_set_content', { documentId: 'home', body: 'loaded home body' })
+  const writes = h.corpusWrites()
+  check('S0-a7 a mutation after settle applies and lands EXACTLY ONE durable write',
+    applied?.status === 'applied' && writes.length === 1 && writes[0].landed === true,
+    short({ status: applied?.status, writes: writes.map((row) => ({ mode: row.mode, landed: row.landed })) }))
+  const afterWrite = await h.call('rag_health', {})
+  check('S0-a8 a successful write records lastWrite.ok:true with a revision that moved',
+    afterWrite?.lastWrite?.ok === true && typeof afterWrite?.lastWrite?.revision === 'number', short(afterWrite?.lastWrite))
+}
+
+// ---- S0-a(iii): a REFUSED read settles as in-memory, never a permanent corpus-loading ------------------------
+async function scenarioRefusedRead() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle({ status: 'refused', reason: 'storage-failed', subject: 'corpus:read', message: 'the host could not read the file (EIO)' })
+  const health = await h.call('rag_health', {})
+  check('S0-a9 a refused storage read settles as corpusState:in-memory (never a permanent corpus-loading)',
+    health?.corpusState === 'in-memory', short({ corpusState: health?.corpusState, documents: health?.documents }))
+  const applied = await h.call('edit_set_content', { documentId: 'home', body: 'in-memory home body' })
+  check('S0-a10 a refused read still permits a mutation (the operator is never frozen by a failed read)',
+    health?.corpusState === 'in-memory' && applied?.status === 'applied', short({ corpusState: health?.corpusState, status: applied?.status, reason: applied?.reason }))
+}
+
+// ---- S0-a(iv): F1 — a REFUSED write is observable (DEFECTS D-74) ---------------------------------------------
+async function scenarioRefusedWrite() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  const before = documentOf(await h.call('rag_get_document', { documentId: 'home' }))
+  h.setWriteMode('refused')
+  const refused = await h.call('edit_set_content', { documentId: 'home', body: 'refused body must not stand' })
+  check('S0-a11 a refused durable write answers corpus-write-failed (the refusal is no longer swallowed)',
+    refused?.status === 'refused' && refused?.reason === 'corpus-write-failed', short(refused))
+  const health = await h.call('rag_health', {})
+  check('S0-a12 a refused durable write surfaces rag_health.lastWrite.ok:false',
+    health?.lastWrite?.ok === false, short({ lastWrite: health?.lastWrite }))
+  check('S0-a13 a refused durable write names the host’s own reason (hostReason) and lands no bytes',
+    typeof health?.lastWrite?.hostReason === 'string' && health.lastWrite.hostReason.includes('storage-body-refused')
+      && h.fileText() === DURABLE_TEXT,
+    short({ hostReason: health?.lastWrite?.hostReason, fileSame: h.fileText() === DURABLE_TEXT }))
+  const after = documentOf(await h.call('rag_get_document', { documentId: 'home' }))
+  check('S0-a14 a refused durable write leaves the corpus as it stood (the in-memory apply is restored)',
+    bodyOf(after) === bodyOf(before), short({ before: bodyOf(before), after: bodyOf(after) }))
+  const journal = await h.call('rag_journal', { limit: 50 })
+  check('S0-a15 F4: a refused durable write appends NO journal entry (history never claims an edit that never landed)',
+    (journal?.entries ?? []).length === 0, short({ entries: (journal?.entries ?? []).length }))
+  // F4's ORDER arm needs a write that LANDS: the corridor is corpus → receipt → journal, so the journal record can only
+  // claim an edit the corpus took.
+  h.setWriteMode('answered')
+  const committedEdit = await h.call('edit_set_content', { documentId: 'workflow', body: 'committed workflow body' })
+  check('S0-a16 F4: a committed mutation writes the corpus BEFORE the journal (never history-first)',
+    committedEdit?.status === 'applied' && h.lastCorpusOrder() >= 0 && h.lastJournalOrder() > h.lastCorpusOrder(),
+    short({ status: committedEdit?.status, order: h.order().map((row) => row.label), corpusAt: h.lastCorpusOrder(), journalAt: h.lastJournalOrder() }))
+}
+
+// ---- S0-a(v): edit_batch on a refused write — atomic, restored, byte-identical --------------------------------
+async function scenarioBatchRefused() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  const before = {
+    home: documentOf(await h.call('rag_get_document', { documentId: 'home' })),
+    architecture: documentOf(await h.call('rag_get_document', { documentId: 'architecture' })),
+  }
+  h.setWriteMode('refused')
+  const batch = await h.call('edit_batch', { ops: [
+    { op: 'setContent', documentId: 'home', body: 'batch body must not land' },
+    { op: 'setContent', documentId: 'architecture', body: 'batch body must not land either' },
+  ] })
+  const after = {
+    home: documentOf(await h.call('rag_get_document', { documentId: 'home' })),
+    architecture: documentOf(await h.call('rag_get_document', { documentId: 'architecture' })),
+  }
+  check('S0-a17 edit_batch on a refused durable write answers corpus-write-failed, not ok:true',
+    batch?.ok === false && batch?.reason === 'corpus-write-failed', short(batch))
+  check('S0-a18 edit_batch on a refused durable write reports restored:true AND the corpus bytes are byte-identical',
+    batch?.restored === true && h.fileText() === DURABLE_TEXT,
+    short({ restored: batch?.restored, fileSame: h.fileText() === DURABLE_TEXT }))
+  check('S0-a19 edit_batch on a refused durable write leaves every document unchanged',
+    bodyOf(after.home) === bodyOf(before.home) && bodyOf(after.architecture) === bodyOf(before.architecture),
+    short({ home: [bodyOf(before.home), bodyOf(after.home)], architecture: [bodyOf(before.architecture), bodyOf(after.architecture)] }))
+  const journal = await h.call('rag_journal', { limit: 50 })
+  check('S0-a20 F4: the refused batch appends no journal entry either',
+    (journal?.entries ?? []).length === 0, short({ entries: (journal?.entries ?? []).length }))
+}
+
+// ---- S0-a(vi): F2 — corpus-busy, the revision, the epoch, and the durable file's own revision ----------------
+async function scenarioCascades() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  const created = await h.call('cascade_create', { documentId: 'home' })
+  const bundle = bundleOf(created)
+  const bundleId = typeof bundle?.id === 'string' ? bundle.id : undefined
+  const firstItem = Array.isArray(bundle?.items) ? bundle.items[0] : undefined
+  // **THE BUNDLE'S ITEMS ARE THE IMPACT'S PER-DOCUMENT SET, WITH `rootDocumentId` EXCLUDED** — the durable fixture's
+  // `home` links `architecture` and `architecture` links `home`, so the walk names exactly ONE document (implicated BOTH
+  // ways: reason names the strongest basis, `directions` tells the whole truth). One item is a FIXTURE FACT.
+  // ADJUDICATED 2026-12-16 (test bug, not an implementation gap): the row previously pinned `items.length === 2` against a
+  // fixture whose root has one neighbour; the claim ("the items are the impact's answer") is unchanged and is proved by
+  // S0-a21b below on a two-neighbour fixture.
+  check('S0-a21 cascade_create answers an open bundle on the contract’s record (id, revision, epoch, items, preImages:null)',
+    typeof bundleId === 'string' && /^cs-\d+$/.test(bundleId) && bundle?.rootDocumentId === 'home' && bundle?.state === 'open'
+      && Array.isArray(bundle?.items) && bundle.items.length === 1
+      && firstItem?.documentId === 'architecture' && firstItem?.reason === 'links-to' && firstItem?.basis === 'link'
+      && Array.isArray(firstItem?.directions) && firstItem.directions.join(',') === 'out,in'
+      && Array.isArray(firstItem?.path) && firstItem.path.join('>') === 'home>architecture'
+      && bundle?.preImages === null
+      && typeof bundle?.revision === 'number' && typeof bundle?.epoch === 'string' && typeof bundle?.createdAt === 'number',
+    short(created))
+
+  // **THE HONEST VERSION OF THAT CLAIM: the item set FOLLOWS the impact answer.** A temporary document plus a SECOND
+  // outgoing link from `home` gives two implicated documents, so the bundle carries two items — and the fixture is then
+  // restored byte-for-byte, so nothing after this row sees the widened graph.
+  const witness = await h.call('create_document', { title: 'Cascade Witness' })
+  const witnessId = typeof witness?.document?.id === 'string' ? witness.document.id : undefined
+  const widenedLink = await h.call('set_doc_links', { documentId: 'home', links: ['architecture', 'cascade-witness'] })
+  const widenedAnswer = await h.call('cascade_create', { documentId: 'home' })
+  const widenedItems = Array.isArray(bundleOf(widenedAnswer)?.items) ? bundleOf(widenedAnswer).items : []
+  const widenedIds = widenedItems.map((row) => row?.documentId).sort().join(',')
+  check('S0-a21b the bundle’s items follow the impact answer (two implicated documents on a two-neighbour fixture)',
+    witnessId === 'cascade-witness' && widenedLink?.status === 'applied' && widenedItems.length === 2
+      && widenedIds === 'architecture,cascade-witness'
+      && widenedItems.every((row) => row?.basis === 'link' && row?.state === 'pending'),
+    short(widenedAnswer))
+  await h.call('delete_document', { documentId: 'cascade-witness' })
+  await h.call('set_doc_links', { documentId: 'home', links: ['architecture'] })
+  // `base` is read AFTER that fixture work: the commit rows below measure the commit's own delta, never the setup's.
+  const base = await h.call('rag_health', {})
+  const writesBeforeCommit = h.landedCorpusWrites().length
+
+  // TWO OVERLAPPING COMMITS: the first is held open at the storage door, so the second must be refused by the busy gate.
+  h.holdNextWrite()
+  const firstCommit = h.call('cascade_commit', { cascadeId: bundleId, writes: [{ documentId: 'architecture', body: 'cascade architecture body' }] })
+  await h.flush()
+  const secondCommit = await h.call('cascade_commit', { cascadeId: bundleId, writes: [{ documentId: 'architecture', body: 'overlapping body must not land' }] })
+  check('S0-a22 two overlapping commits: the second answers corpus-busy',
+    secondCommit?.status === 'refused' && secondCommit?.reason === 'corpus-busy', short(secondCommit))
+  h.releasePending('answered')
+  const committed = await firstCommit
+  check('S0-a23 two overlapping commits: EXACTLY ONE durable write lands',
+    h.landedCorpusWrites().length === writesBeforeCommit + 1, short({ landed: h.landedCorpusWrites().length - writesBeforeCommit, writes: h.corpusWrites().map((row) => ({ mode: row.mode, landed: row.landed })) }))
+
+  const afterCommit = await h.call('rag_health', {})
+  check('S0-a24 the commit bumps the corpus revision exactly once',
+    typeof base?.revision === 'number' && afterCommit?.revision === base.revision + 1,
+    short({ before: base?.revision, after: afterCommit?.revision }))
+  check('S0-a25 the file’s bytes parse to the revision the last receipt reported',
+    revisionOf(committed) !== undefined && h.fileRevision() === revisionOf(committed) && h.fileRevision() === afterCommit?.revision,
+    short({ fileRevision: h.fileRevision(), receipt: revisionOf(committed), health: afterCommit?.revision }))
+  check('S0-a26 the epoch is a stable activation token paired with the revision (bundle, health and health again)',
+    typeof base?.epoch === 'string' && base.epoch !== '' && bundle?.epoch === base.epoch && afterCommit?.epoch === base.epoch,
+    short({ healthBefore: base?.epoch, bundle: bundle?.epoch, healthAfter: afterCommit?.epoch }))
+
+  const beforeRollback = documentOf(await h.call('rag_get_document', { documentId: 'architecture' }))
+  const rolled = await h.call('cascade_rollback', { cascadeId: bundleId })
+  const restored = documentOf(await h.call('rag_get_document', { documentId: 'architecture' }))
+  const afterRollback = await h.call('rag_health', {})
+  check('S0-a27 the rollback restores the pre-image (the document reads byte-for-byte as it stood before the commit)',
+    bodyOf(restored) === DURABLE[1].body && JSON.stringify(restored) !== JSON.stringify(beforeRollback) && rolled?.status !== 'refused',
+    short({ status: rolled?.status, body: bodyOf(restored) }))
+  check('S0-a28 the restore bumps the corpus revision exactly once (a restore is a committed state change)',
+    afterRollback?.revision === afterCommit?.revision + 1, short({ commit: afterCommit?.revision, restore: afterRollback?.revision }))
+  check('S0-a29 the file’s bytes parse to the revision the rollback’s receipt reported',
+    revisionOf(rolled) !== undefined && h.fileRevision() === revisionOf(rolled) && h.fileRevision() === afterRollback?.revision,
+    short({ fileRevision: h.fileRevision(), receipt: revisionOf(rolled), health: afterRollback?.revision }))
+  check('S0-a30 the revision never decreases across a commit and a restore',
+    base?.revision < afterCommit?.revision && afterCommit?.revision < afterRollback?.revision,
+    short({ base: base?.revision, commit: afterCommit?.revision, restore: afterRollback?.revision }))
+}
+
+// ---- D-79: THE BUNDLE RECORD'S DURABILITY, ITS REFUSALS AND ITS RESTORE (SPEC-impact-cascade §1.2/§8) ----------
+// LAYER (RCA-12): module-half / PURE, with the storage door the test owns. The unit harness could not see D-79 because its
+// fake store answered receipts for EVERY address; here the bundle record is a real second file (`cascades.json`) whose
+// writes are scripted independently of the corpus's, and the profile store's measured refusal of a FAMILY-root write is
+// replayed as a THROW. The rows below pin the four claims the defect broke: a refusal is ANSWERED (never swallowed), a
+// successful write answers a receipt, a record is READ BACK at activation, and a malformed record starts empty.
+async function scenarioCascadesDurability() {
+  // (1) A REFUSED RECORD WRITE IS ANSWERED BY NAME, the bundle stays in memory, and nothing is thrown away silently.
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  h.setPathWriteMode('cascades.json', 'refused')
+  const refused = await h.call('cascade_create', { documentId: 'home' })
+  const refusedBundle = bundleOf(refused)
+  check('D-79-1 a refused bundle-record write answers cascade-record-failed (a swallowed throw is the defect)',
+    refused?.status === 'refused' && refused?.reason === 'cascade-record-failed', short(refused))
+  check('D-79-2 the refusal names the host’s own reason (hostReason)',
+    typeof refused?.hostReason === 'string' && refused.hostReason.includes('storage-body-refused'), short({ hostReason: refused?.hostReason }))
+  check('D-79-3 the refusal is an ANSWER, never a thrown object logged as "[object Object]"',
+    !h.logs().some((row) => /threw|record write refused: \[object Object\]/.test(row.message)),
+    short(h.logs().filter((row) => row.kind === 'cascades').slice(-3)))
+  const kept = await h.call('cascade_get', { cascadeId: refusedBundle?.id })
+  check('D-79-4 the bundle stays in memory so the failure is not silent (cascade_get answers it this activation)',
+    kept?.status === 'answered' && kept?.cascade?.state === 'open' && kept?.cascade?.id === refusedBundle?.id, short(kept))
+  check('D-79-5 the same answer carries the write’s RECEIPT (recordWrite.ok:false with the reason word and hostReason)',
+    refused?.recordWrite?.ok === false && refused?.recordWrite?.reason === 'cascade-record-failed'
+      && typeof refused?.recordWrite?.hostReason === 'string',
+    short(refused?.recordWrite))
+  const protoProbe = await h.call('cascade_get', { cascadeId: '__proto__' })
+  check('D-79-6b an INHERITED key is never a bundle (cascade_get __proto__ answers cascade-unknown, not Object.prototype)',
+    protoProbe?.status === 'refused' && protoProbe?.reason === 'cascade-unknown', short(protoProbe))
+  check('D-79-6 the module no longer writes the FAMILY ROOT through the profile store (the door D-79 measured as refusing)',
+    h.storeWrites().every((row) => row.address !== 'cascades'), short(h.storeWrites().map((row) => row.address)))
+
+  // (2) A SUCCESSFUL RECORD WRITE ANSWERS A RECEIPT and lands in the module's own storage root, beside the corpus.
+  const h2 = createHarness({ durableText: DURABLE_TEXT })
+  await h2.settle(SETTLED)
+  const created = await h2.call('cascade_create', { documentId: 'home' })
+  const createdBundle = bundleOf(created)
+  const recordWrites = h2.cascadeWrites()
+  const stored = h2.parseCascades()
+  check('D-79-7 a successful bundle-record write ANSWERS A RECEIPT (recordWrite.ok:true with a byte count)',
+    created?.recordWrite?.ok === true && typeof created?.recordWrite?.bytes === 'number' && created.recordWrite.bytes > 0
+      && typeof created?.recordWrite?.at === 'number',
+    short(created?.recordWrite))
+  check('D-79-8 the record lands in the module’s OWN storage root (cascades.json), carrying the bundle',
+    recordWrites.length === 1 && recordWrites[0].path === 'cascades.json' && recordWrites[0].landed === true
+      && stored?.bundles?.[createdBundle?.id] !== undefined && stored?.seq === 1,
+    short({ writes: recordWrites.map((row) => ({ path: row.path, landed: row.landed })), seq: stored?.seq, ids: Object.keys(stored?.bundles ?? {}) }))
+
+  // (3) THE COMMIT'S RECORD: the bundle is written `committed`, and a commit whose record write is REFUSED says so by
+  // name on the answer the commit carries (the corpus bytes DID land, so the status is `committed` and the receipt names
+  // the part that failed — never a silent success).
+  const committed = await h2.call('cascade_commit', { cascadeId: createdBundle?.id, writes: [{ documentId: 'architecture', body: 'cascade durability body' }] })
+  const afterCommitRecord = h2.parseCascades()
+  check('D-79-9 a committed bundle is recorded as committed in the durable record',
+    committed?.status === 'committed' && afterCommitRecord?.bundles?.[createdBundle?.id]?.state === 'committed'
+      && afterCommitRecord?.bundles?.[createdBundle?.id]?.commitRevision === committed?.revision,
+    short({ status: committed?.status, state: afterCommitRecord?.bundles?.[createdBundle?.id]?.state, commitRevision: afterCommitRecord?.bundles?.[createdBundle?.id]?.commitRevision, revision: committed?.revision }))
+  const hCommitRefused = createHarness({ durableText: DURABLE_TEXT })
+  await hCommitRefused.settle(SETTLED)
+  const refusedCommitBundle = bundleOf(await hCommitRefused.call('cascade_create', { documentId: 'home' }))
+  hCommitRefused.setPathWriteMode('cascades.json', 'refused')
+  const commitRefused = await hCommitRefused.call('cascade_commit', { cascadeId: refusedCommitBundle?.id, writes: [{ documentId: 'architecture', body: 'record must not swallow this' }] })
+  check('D-79-10 a commit whose RECORD write is refused names cascade-record-failed on its receipt (never a silent success)',
+    commitRefused?.status === 'committed' && commitRefused?.recordWrite?.ok === false
+      && commitRefused?.recordWrite?.reason === 'cascade-record-failed'
+      && typeof commitRefused?.recordWrite?.hostReason === 'string',
+    short({ status: commitRefused?.status, recordWrite: commitRefused?.recordWrite }))
+
+  // (4) RESTORE AT ACTIVATION: a second activation over the SAME bytes answers the bundles, marks a foreign-epoch bundle
+  // VISIBLY stale, and the EPOCH rule still refuses its rollback (the rule is not weakened — only made visible).
+  const h3 = createHarness({ durableText: DURABLE_TEXT, cascadesText: h2.fileCascadesText() })
+  await h3.settle(SETTLED)
+  const restored = await h3.call('cascade_get', { cascadeId: createdBundle?.id })
+  check('D-79-11 a stored record is READ at activation: cascade_get answers the bundle the previous activation wrote',
+    restored?.status === 'answered' && restored?.cascade?.id === createdBundle?.id && restored?.cascade?.state === 'committed'
+      && typeof restored?.cascade?.epoch === 'string',
+    short(restored))
+  check('D-79-12 the restored activation READS the record at boot and writes nothing until a tool mutates',
+    h3.cascadeWrites().length === 0 && (await h3.call('cascade_list', {}))?.total === 1,
+    short({ writes: h3.cascadeWrites().length, list: await h3.call('cascade_list', {}) }))
+  const list = await h3.call('cascade_list', {})
+  const staleRow = (Array.isArray(list?.cascades) ? list.cascades : []).find((row) => row?.id === createdBundle?.id)
+  check('D-79-13 cascade_list shows a FOREIGN-EPOCH bundle VISIBLY (stale:true) rather than hiding it',
+    staleRow !== undefined && staleRow.stale === true && list?.staleCount === 1 && list?.total === 1, short(list))
+  const staleRollback = await h3.call('cascade_rollback', { cascadeId: createdBundle?.id })
+  check('D-79-14 the epoch rule is NOT weakened: a restored FOREIGN bundle’s rollback is refused cascade-stale',
+    staleRollback?.status === 'refused' && staleRollback?.reason === 'cascade-stale', short(staleRollback))
+
+  // (5) A MALFORMED RECORD LOGS AND STARTS EMPTY, never throws: unparseable bytes and a wrong-shape envelope both.
+  const badText = createHarness({ durableText: DURABLE_TEXT, cascadesText: '{"version":1,"seq":' })
+  await badText.settle(SETTLED)
+  const badTextList = await badText.call('cascade_list', {})
+  const badTextGet = await badText.call('cascade_get', { cascadeId: 'cs-1' })
+  check('D-79-15 an unparseable stored record LOGS and starts empty (no bundle, no throw, the tools still answer)',
+    (badTextList?.cascades ?? []).length === 0 && badTextList?.status === 'answered'
+      && badTextGet?.reason === 'cascade-unknown'
+      && badText.logs().some((row) => row.kind === 'cascades' && /malformed/.test(row.message)),
+    short({ list: badTextList, get: badTextGet, logs: badText.logs().filter((row) => row.kind === 'cascades') }))
+  const badShape = createHarness({ durableText: DURABLE_TEXT, cascadesText: JSON.stringify({ version: 1, seq: 'seven', bundles: {} }) })
+  await badShape.settle(SETTLED)
+  check('D-79-16 a wrong-shape record (seq not a number) is refused as malformed and starts empty, never throwing',
+    (await badShape.call('cascade_list', {}))?.total === 0
+      && badShape.logs().some((row) => row.kind === 'cascades' && /malformed/.test(row.message)),
+    short({ list: await badShape.call('cascade_list', {}), logs: badShape.logs().filter((row) => row.kind === 'cascades') }))
+  // A well-shaped record with an id ABOVE its `seq` must not re-mint a duplicate id on the next create.
+  const ahead = createHarness({
+    durableText: DURABLE_TEXT,
+    cascadesText: JSON.stringify({ version: 1, seq: 1, bundles: {
+      'cs-4': { id: 'cs-4', rootDocumentId: 'home', createdAt: 1, revision: 1, epoch: 'ep-old', state: 'open', depth: 1, intent: 'edit', basis: ['links'], items: [], preImages: null, commitRevision: null, externalPending: 0 },
+    } }),
+  })
+  await ahead.settle(SETTLED)
+  const aheadCreated = bundleOf(await ahead.call('cascade_create', { documentId: 'home' }))
+  check('D-79-17 the id sequence never goes backwards behind the ids the record carries (no duplicate id after a restore)',
+    aheadCreated?.id === 'cs-5', short({ id: aheadCreated?.id }))
+
+  // (6) ONE WRITE AT A TIME, IN CALL ORDER: a held write must not let an OLDER snapshot overwrite the newer one. Without the
+  // queue the second create's write lands first and the first create's (stale) snapshot overwrites it, losing a bundle.
+  const race = createHarness({ durableText: DURABLE_TEXT })
+  await race.settle(SETTLED)
+  race.holdNextWrite()
+  const raceFirst = race.call('cascade_create', { documentId: 'home' })
+  await race.flush()
+  const raceSecond = race.call('cascade_create', { documentId: 'workflow' })
+  await race.flush()
+  race.releasePending('answered')
+  const raceFirstAnswer = await raceFirst
+  const raceSecondAnswer = await raceSecond
+  const raced = race.parseCascades()
+  check('D-79-18 two overlapping bundle writes land IN CALL ORDER (the record carries BOTH, never an older snapshot)',
+    raceFirstAnswer?.status === 'created' && raceSecondAnswer?.status === 'created'
+      && Object.keys(raced?.bundles ?? {}).length === 2 && raced?.seq === 2,
+    short({ seq: raced?.seq, ids: Object.keys(raced?.bundles ?? {}), first: raceFirstAnswer?.status, second: raceSecondAnswer?.status }))
+
+  // (7) A RESTORED **OPEN** BUNDLE IS USABLE: the commit is THIS activation's act (its pre-images are taken now), so it
+  // takes this activation's epoch and its rollback then works. A bundle ALREADY committed elsewhere stays foreign (D-79-14) —
+  // the epoch rule is narrowed to the case it exists for, never weakened.
+  const reopen = createHarness({
+    durableText: DURABLE_TEXT,
+    cascadesText: JSON.stringify({ version: 1, seq: 1, bundles: {
+      'cs-1': { id: 'cs-1', rootDocumentId: 'home', createdAt: 1, revision: 1, epoch: 'ep-other', state: 'open', depth: 1, intent: 'edit', basis: ['links'], items: [{ documentId: 'architecture', title: 'Architecture', reason: 'links-to', basis: 'link', distance: 1, directions: ['out'], path: ['home', 'architecture'], state: 'pending' }], preImages: null, commitRevision: null, externalPending: 0 },
+    } }),
+  })
+  await reopen.settle(SETTLED)
+  const reopenCommit = await reopen.call('cascade_commit', { cascadeId: 'cs-1', writes: [{ documentId: 'architecture', body: 'restored bundle committed here' }] })
+  const reopenHealth = await reopen.call('rag_health', {})
+  const reopenRollback = await reopen.call('cascade_rollback', { cascadeId: 'cs-1' })
+  check('D-79-19 a restored OPEN bundle commits under THIS activation’s epoch (its pre-images are taken now) and then rolls back',
+    reopenCommit?.status === 'committed' && reopenCommit?.cascade?.epoch === reopenHealth?.epoch
+      && reopenRollback?.status === 'rolled-back',
+    short({ commit: reopenCommit?.status, bundleEpoch: reopenCommit?.cascade?.epoch, healthEpoch: reopenHealth?.epoch, rollback: reopenRollback?.status, reason: reopenRollback?.reason }))
+}
+
+
+// LAYER (RCA-12): module-half / PURE. These rows pin the corpus's OWN id authority — the splitter's boundaries, the
+// matching + rename rules, the retained vanished entry, the alias and the durable round-trip — against the DEPLOYED
+// artifact, with the storage door the test owns. Identity has to live in the IDS because the engine's update route
+// REPLACES a document's whole node set, so every row here is about an id that must NOT move.
+async function scenarioLedgerStability() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  await h.call('create_document', { title: 'Ledger Doc' })
+  await h.call('edit_set_content', { documentId: 'ledger-doc', body: '# A\nalpha one\n\n# B\nbravo one\n\n# C\ncharlie one' })
+  let chunks = await documentChunks(h, 'ledger-doc')
+  check('C1a-1 a document with three headings yields THREE chunks, one per heading section (the shared splitter)',
+    liveChunks(chunks).length === 3 && chunkPaths(chunks) === 'A,B,C'
+      && chunkIds(chunks) === 'ledger-doc/c1,ledger-doc/c2,ledger-doc/c3',
+    short(chunks))
+  const firstHash = hashOfChunk(chunks, 'ledger-doc/c1')
+  await h.call('edit_set_content', { documentId: 'ledger-doc', body: '# A\nalpha one REWRITTEN\n\n# B\nbravo one\n\n# C\ncharlie one' })
+  chunks = await documentChunks(h, 'ledger-doc')
+  check('C1a-2 a plain edit INSIDE a chunk moves its hash but keeps its id (identity is the id, never the text)',
+    chunkIds(chunks) === 'ledger-doc/c1,ledger-doc/c2,ledger-doc/c3'
+      && typeof firstHash === 'string' && hashOfChunk(chunks, 'ledger-doc/c1') !== firstHash,
+    short({ ids: chunkIds(chunks), before: firstHash, after: hashOfChunk(chunks, 'ledger-doc/c1') }))
+  await h.call('edit_set_content', { documentId: 'ledger-doc', body: '# A\nalpha one REWRITTEN\n\n# X\nex one\n\n# B\nbravo one\n\n# C\ncharlie one' })
+  chunks = await documentChunks(h, 'ledger-doc')
+  check('C1a-3 a section inserted AFTER the first keeps every other section’s id (the new chunk takes max+1)',
+    liveChunks(chunks).length === 4 && chunkPaths(chunks) === 'A,X,B,C'
+      && chunkIds(chunks) === 'ledger-doc/c1,ledger-doc/c4,ledger-doc/c2,ledger-doc/c3',
+    short({ ids: chunkIds(chunks), paths: chunkPaths(chunks) }))
+  await h.call('edit_set_content', { documentId: 'ledger-doc', body: '# Y\ny one\n\n# A\nalpha one REWRITTEN\n\n# X\nex one\n\n# B\nbravo one\n\n# C\ncharlie one' })
+  chunks = await documentChunks(h, 'ledger-doc')
+  check('C1a-4 a section inserted BEFORE the first shifts NOTHING (no existing id changes, the new chunk is max+1)',
+    chunkIds(chunks) === 'ledger-doc/c5,ledger-doc/c1,ledger-doc/c4,ledger-doc/c2,ledger-doc/c3'
+      && chunkPaths(chunks) === 'Y,A,X,B,C',
+    short({ ids: chunkIds(chunks), paths: chunkPaths(chunks) }))
+  const renamedAnswer = await h.call('edit_set_content', { documentId: 'ledger-doc', body: '# Y\ny one\n\n# A RENAMED\nalpha one REWRITTEN\n\n# X\nex one\n\n# B\nbravo one\n\n# C\ncharlie one' })
+  chunks = await documentChunks(h, 'ledger-doc')
+  const renamedRows = Array.isArray(renamedAnswer?.renamed) ? renamedAnswer.renamed : []
+  check('C1a-5 a heading RENAME keeps the id, updates the path and REPORTS it in renamed[] (never a silent move)',
+    chunkIds(chunks) === 'ledger-doc/c5,ledger-doc/c1,ledger-doc/c4,ledger-doc/c2,ledger-doc/c3'
+      && chunkPaths(chunks) === 'Y,A RENAMED,X,B,C'
+      && renamedRows.length === 1 && renamedRows[0].chunkId === 'ledger-doc/c1'
+      && (renamedRows[0].from ?? []).join('>') === 'A' && (renamedRows[0].to ?? []).join('>') === 'A RENAMED',
+    short({ ids: chunkIds(chunks), renamed: renamedRows }))
+  const deletedAnswer = await h.call('edit_set_content', { documentId: 'ledger-doc', body: '# Y\ny one\n\n# A RENAMED\nalpha one REWRITTEN\n\n# X\nex one\n\n# C\ncharlie one' })
+  chunks = await documentChunks(h, 'ledger-doc')
+  const retained = chunks.find((row) => row && row.chunkId === 'ledger-doc/c2')
+  check('C1a-6 a DELETED section keeps its ledger entry with hash:"" (the only guard against an orphaned citation) and the other ids stand',
+    liveChunks(chunks).length === 4
+      && chunkIds(liveChunks(chunks)) === 'ledger-doc/c5,ledger-doc/c1,ledger-doc/c4,ledger-doc/c3'
+      && retained !== undefined && retained.hash === ''
+      && Array.isArray(deletedAnswer?.vanished) && deletedAnswer.vanished.indexOf('ledger-doc/c2') >= 0,
+    short({ live: chunkIds(liveChunks(chunks)), retained, vanished: deletedAnswer?.vanished }))
+  await h.call('create_document', { title: 'Plain Doc' })
+  await h.call('edit_set_content', { documentId: 'plain-doc', body: 'alpha\n\nbeta\n\ngamma' })
+  let plain = await documentChunks(h, 'plain-doc')
+  check('C1a-7 a document with NO headings is cut at its blank-line blocks, path #pre/<n> (unstable by construction)',
+    chunkIds(plain) === 'plain-doc/c1,plain-doc/c2,plain-doc/c3' && chunkPaths(plain) === '#pre/1,#pre/2,#pre/3',
+    short({ ids: chunkIds(plain), paths: chunkPaths(plain) }))
+  const againAnswer = await h.call('edit_set_content', { documentId: 'plain-doc', body: 'alpha\n\nbeta\n\ngamma' })
+  plain = await documentChunks(h, 'plain-doc')
+  check('C1a-8 a second edit of the SAME body mints nothing (the round-trip is idempotent)',
+    chunkIds(plain) === 'plain-doc/c1,plain-doc/c2,plain-doc/c3' && (againAnswer?.renamed ?? []).length === 0,
+    short({ ids: chunkIds(plain), renamed: againAnswer?.renamed }))
+  const listed = (await h.call('rag_list_documents', {}))?.documents ?? []
+  const listedDoc = listed.find((row) => row && row.id === 'ledger-doc') ?? {}
+  check('C1a-9 list() carries the ledger (the record the client mirror, the gnosis mirror and an export all read)',
+    Array.isArray(listedDoc.chunks) && chunkIds(listedDoc.chunks) === chunkIds(chunks) && listedDoc.chunks.length === 5,
+    short({ listed: listedDoc.chunks, read: chunkIds(chunks) }))
+}
+
+async function scenarioLedgerImport() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  await h.call('edit_set_content', { documentId: 'home', body: '# Home\nhome heading\n\n# Detail\ndetail body' })
+  const before = await documentChunks(h, 'home')
+  const exported = await h.call('rag_export_json', {})
+  const records = JSON.parse(exported.corpus)
+  // The export carries the ledger; an import of a record WITHOUT one must still never renumber a standing document.
+  const stripped = records.map((row) => {
+    const copy = {}
+    for (const key of Object.keys(row)) if (key !== 'chunks') copy[key] = row[key]
+    return copy
+  })
+  stripped.push({ id: 'fresh-record', title: 'Fresh Record', body: '# One\none body\n\n# Two\ntwo body', links: [], tags: [] })
+  const imported = await h.call('rag_import_json', { corpus: JSON.stringify(stripped) })
+  const after = await documentChunks(h, 'home')
+  const fresh = await documentChunks(h, 'fresh-record')
+  check('C1a-10 an import WITHOUT a ledger mints for a new record and NEVER renumbers a standing document’s ids',
+    imported?.status === 'imported' && chunkIds(after) === chunkIds(before)
+      && chunkIds(fresh) === 'fresh-record/c1,fresh-record/c2',
+    short({ imported, before: chunkIds(before), after: chunkIds(after), fresh: chunkIds(fresh) }))
+  const malformed = await h.call('rag_import_json', { corpus: JSON.stringify([{ id: 'bad-doc', title: 'Bad', body: 'x', chunks: [{ chunkId: 'nope', headingPath: 'not-an-array', hash: 5, start: 'a', end: null }] }]) })
+  const untouched = (await h.call('rag_list_documents', {}))?.documents ?? []
+  check('C1a-11 an import carrying a MALFORMED ledger refuses corpus-malformed and adopts nothing',
+    malformed?.status === 'refused' && malformed?.reason === 'corpus-malformed'
+      && untouched.some((row) => row && row.id === 'home') && !untouched.some((row) => row && row.id === 'bad-doc'),
+    short({ malformed, ids: untouched.map((row) => row.id) }))
+}
+
+async function scenarioLedgerAlias() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  await h.call('create_document', { title: 'Alias One' })
+  await h.call('create_document', { title: 'Alias Two' })
+  // A HEADING document on purpose: its ids are stable under a delete, so the two spellings can be compared id-for-id.
+  // (In a document with NO headings the paths are `#pre/<n>` — positional by the ruling, and documented unstable: a
+  // deleted block's id is RETAINED and the blocks below slide onto it. That is the ruled boundary, not a slide here.)
+  const aliasBody = '# One\nbody one\n\n# Two\nbody two\n\n# Three\nbody three'
+  await h.call('edit_set_content', { documentId: 'alias-one', body: aliasBody })
+  await h.call('edit_set_content', { documentId: 'alias-two', body: aliasBody })
+  const nodes = (await h.call('rag_list_nodes', { documentId: 'alias-one' }))?.nodes ?? []
+  check('C1a-12 rag_list_nodes speaks <doc>/c<n> (the head node stays the document id, ownedNodeIds is the child count)',
+    nodes[0]?.id === 'alias-one' && nodes[0]?.ownedNodeIds === 3
+      && nodes.filter((row) => row.id !== 'alias-one').map((row) => row.id).join(',') === 'alias-one/c1,alias-one/c2,alias-one/c3',
+    short(nodes.map((row) => row.id)))
+  const byChunk = await h.call('edit_delete_node', { nodeId: 'alias-one/c2' })
+  const byIndex = await h.call('edit_delete_node', { nodeId: 'alias-two/p2' })
+  const one = await documentChunks(h, 'alias-one')
+  const two = await documentChunks(h, 'alias-two')
+  const oneBody = String(bodyOf(await h.call('rag_get_document', { documentId: 'alias-one' })) ?? '')
+  const twoBody = String(bodyOf(await h.call('rag_get_document', { documentId: 'alias-two' })) ?? '')
+  check('C1a-13 the <doc>/p<n> alias resolves to the SAME chunk as <doc>/c<n> (index 2 = the second ACTIVE chunk)',
+    byChunk?.status === 'deleted' && byIndex?.status === 'deleted'
+      && chunkIds(liveChunks(one)) === 'alias-one/c1,alias-one/c3'
+      && chunkIds(liveChunks(two)) === 'alias-two/c1,alias-two/c3'
+      && (one.find((row) => row.chunkId === 'alias-one/c2') ?? {}).hash === ''
+      && oneBody === '# One\nbody one\n\n# Three\nbody three' && twoBody === oneBody.replace(/alias-one/g, 'alias-two'),
+    short({ byChunk, byIndex, one: chunkIds(liveChunks(one)), two: chunkIds(liveChunks(two)), body: oneBody }))
+}
+
+async function scenarioLedgerPersist() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  await h.call('edit_set_content', { documentId: 'workflow', body: '# Keep\nkeep body\n\n# Drop\ndrop body' })
+  await h.call('edit_set_content', { documentId: 'workflow', body: '# Keep\nkeep body\n\n# Drop\ndrop body REWRITTEN' })
+  await h.call('edit_set_content', { documentId: 'workflow', body: '# Keep\nkeep body' })
+  const before = await documentChunks(h, 'workflow')
+  const blob = h.fileText()
+  // THE SECOND ACTIVATION: the same storage door, answering the bytes the first one wrote.
+  const reloaded = createHarness({ durableText: blob })
+  await reloaded.settle({ status: 'answered', text: blob })
+  const after = await documentChunks(reloaded, 'workflow')
+  check('C1a-14 the ledger survives a save/reload through the storage door (same ids, same vanished entry, same bytes)',
+    typeof blob === 'string' && chunkIds(after) === chunkIds(before) && JSON.stringify(after) === JSON.stringify(before)
+      && liveChunks(after).length === 1 && liveChunks(after)[0].chunkId === 'workflow/c2',
+    short({ before, after }))
+}
+
+// ---- C3: THE CHUNK BASIS (SPEC-impact-cascade §4) — the merge, the cache, the timeout, the late reply --------------
+// LAYER (RCA-12): module-half / PURE. The corpus asks its peer over the bus and the harness PLAYS the peer, so every arm
+// the wire owns is deterministic here: the one-hop neighbourhood, the merged per-document item set, the reason
+// precedence, the `#pre/` instability flag, the `(revision, watermark)` cache and the 3000 ms consumer timeout with a
+// LATE reply that still feeds the next call's cache (D-57: the consumer owns absence).
+const itemOf = (answer, documentId) => (Array.isArray(answer?.items) ? answer.items : []).find((item) => item?.documentId === documentId)
+const itemIds = (answer) => (Array.isArray(answer?.items) ? answer.items : []).map((item) => item?.documentId).sort().join(',')
+
+async function scenarioChunkMerge() {
+  const h = createHarness({
+    durableText: DURABLE_TEXT,
+    chunkPeer: (request) => ({
+      requestId: request.requestId,
+      watermark: 'w-1',
+      neighbours: request.documentId === 'home'
+        ? [
+          { documentId: 'home', nodeId: live[1], kind: 'NextSection', direction: 'out' },
+          { documentId: 'architecture', nodeId: 'architecture/c1', kind: 'Link', direction: 'out' },
+        ]
+        : [],
+    }),
+  })
+  await h.settle(SETTLED)
+  await h.call('edit_set_content', { documentId: 'home', body: '# A\nalpha\n\n# B\nbravo' })
+  // THE IDS ARE THE LEDGER'S, never a guess: the fixture's own `home` chunk (a `#pre/1` block) was RETAINED when the body
+  // gained headings, so the live chunks are `c2`/`c3` — deriving them is what makes this row a proof of the id authority
+  // rather than a hard-coded expectation.
+  const live = liveChunks(await documentChunks(h, 'home')).map((chunk) => chunk.chunkId)
+  const answer = await h.call('rag_impact', { documentId: 'home', nodeId: live[0] })
+  const root = itemOf(answer, 'home')
+  const neighbour = itemOf(answer, 'architecture')
+  check('C3-1 one ask per call: the corpus emits exactly ONE chunk-impact-request for an impact answer',
+    h.requests().length === 1 && h.requests()[0]?.documentId === 'home' && h.requests()[0]?.nodeId === live[0]
+      && h.requests()[0]?.depth === 1 && typeof h.requests()[0]?.requestId === 'string',
+    short({ requests: h.requests(), live }))
+  check('C3-2 the chunk neighbours merge into ONE item per document with `bases` unioned (link + chunk)',
+    answer?.status === 'answered' && itemIds(answer) === 'architecture,home'
+      && Array.isArray(neighbour?.bases) && neighbour.bases.join(',') === 'link,chunk'
+      && Array.isArray(root?.bases) && root.bases.join(',') === 'chunk',
+    short(answer))
+  check('C3-3 the RULED precedence holds on a merged item: links-to (link) outranks crosslinks-to (chunk), and `basis` names the winner',
+    neighbour?.reason === 'links-to' && neighbour?.basis === 'link' && root?.reason === 'sibling-section' && root?.basis === 'chunk',
+    short({ neighbour: { reason: neighbour?.reason, basis: neighbour?.basis }, root: { reason: root?.reason, basis: root?.basis } }))
+  check('C3-4 `directions` is the union of both bases, and the chunk neighbourhood is ONE hop with its own path',
+    Array.isArray(neighbour?.directions) && neighbour.directions.sort().join(',') === 'in,out'
+      && neighbour?.distance === 1 && Array.isArray(root?.directions) && root.directions.join(',') === 'out'
+      && root?.distance === 1 && Array.isArray(root?.path) && root.path.join('>') === 'home'
+      && Array.isArray(neighbour?.path) && neighbour.path[0] === 'home' && neighbour.path[neighbour.path.length - 1] === 'architecture',
+    short({ directions: neighbour?.directions, root: { path: root?.path, directions: root?.directions } }))
+  check('C3-5 the answer names the engine state, the cache verdict and the watermark (counts name the chunk reasons)',
+    answer?.engineState === 'ok' && answer?.engineReason === '' && answer?.cache === 'miss' && answer?.watermark === 'w-1'
+      && answer?.counts?.siblingSection === 1 && answer?.counts?.crosslinksTo === 0
+      && answer?.counts?.crosslinkedBy === 0 && answer?.counts?.parentSection === 0
+      && answer?.counts?.chunkBasis === 2 && answer?.counts?.out === 2 && answer?.counts?.in === 1,
+    short({ engineState: answer?.engineState, cache: answer?.cache, watermark: answer?.watermark, counts: answer?.counts }))
+  check('C3-6 the `unstable` flag is PER NEIGHBOUR CHUNK: a heading chunk (path "A"/"B") is not flagged, the `#pre/1` one beside it is',
+    root?.unstable === undefined && neighbour?.unstable === true
+      && /#pre\//.test((await documentChunks(h, 'architecture')).find((chunk) => chunk.chunkId === 'architecture/c1')?.headingPath?.[0] ?? ''),
+    short({ root: root?.unstable, neighbour: neighbour?.unstable }))
+  // THE CACHE: the SAME corpus revision and the SAME watermark answer from the cache with NO second request.
+  const again = await h.call('rag_impact', { documentId: 'home', nodeId: live[0] })
+  check('C3-7 a repeated call answers cache:hit from the (revision, watermark) cache and emits NO second request',
+    again?.cache === 'hit' && h.requests().length === 1 && itemIds(again) === itemIds(answer)
+      && itemOf(again, 'architecture')?.reason === 'links-to',
+    short({ cache: again?.cache, requests: h.requests().length, ids: itemIds(again) }))
+}
+
+async function scenarioChunkReasons() {
+  const h = createHarness({
+    durableText: DURABLE_TEXT,
+    chunkPeer: (request) => ({
+      requestId: request.requestId,
+      watermark: 'w-2',
+      neighbours: [
+        { documentId: 'architecture', nodeId: 'architecture/c1', kind: 'Link', direction: 'in' },
+        { documentId: 'workflow', nodeId: 'workflow/c1', kind: 'DocChild', direction: 'in' },
+        { documentId: 'search', nodeId: 'search/c1', kind: 'Crosslink', direction: 'out' },
+      ],
+    }),
+  })
+  await h.settle(SETTLED)
+  const answer = await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  check('C3-8 basis:[\'chunks\'] alone answers ONLY chunk items: crosslinked-by (in), crosslinks-to (out) and parent-section (DocChild)',
+    answer?.status === 'answered' && (answer?.basis ?? []).join(',') === 'chunks'
+      && itemOf(answer, 'architecture')?.reason === 'crosslinked-by' && itemOf(answer, 'architecture')?.basis === 'chunk'
+      && itemOf(answer, 'search')?.reason === 'crosslinks-to'
+      && itemOf(answer, 'workflow')?.reason === 'parent-section'
+      && (answer?.items ?? []).every((item) => item?.basis === 'chunk' && item?.distance === 1 && item.path?.[0] === 'home'),
+    short(answer))
+  check('C3-9 the counts name every chunk-derived reason (a caller can see WHICH basis contributed)',
+    answer?.counts?.crosslinkedBy === 1 && answer?.counts?.crosslinksTo === 1 && answer?.counts?.parentSection === 1
+      && answer?.counts?.siblingSection === 0 && answer?.counts?.broken === 0 && answer?.counts?.documents === 3,
+    short(answer?.counts))
+}
+
+async function scenarioChunkUnstable() {
+  const h = createHarness({
+    durableText: DURABLE_TEXT,
+    chunkPeer: (request) => ({
+      requestId: request.requestId,
+      watermark: 'w-3',
+      neighbours: request.documentId === 'pre-doc'
+        ? [{ documentId: 'pre-doc', nodeId: 'pre-doc/c2', kind: 'NextSection', direction: 'out' }]
+        : [],
+    }),
+  })
+  await h.settle(SETTLED)
+  await h.call('create_document', { title: 'Pre Doc' })
+  await h.call('edit_set_content', { documentId: 'pre-doc', body: 'one\n\ntwo' })
+  const answer = await h.call('rag_impact', { documentId: 'pre-doc', basis: ['chunks'] })
+  const root = itemOf(answer, 'pre-doc')
+  check('C3-10 a `#pre/`-only document’s chunk item carries unstable:true (a positional id slides on a mid-document delete)',
+    root?.reason === 'sibling-section' && root?.basis === 'chunk' && root?.unstable === true,
+    short({ item: root, requests: h.requests().length }))
+}
+
+async function scenarioChunkCacheStale() {
+  const h = createHarness({
+    durableText: DURABLE_TEXT,
+    chunkPeer: (request) => ({
+      requestId: request.requestId,
+      watermark: 'w-4',
+      neighbours: [{ documentId: 'architecture', nodeId: 'architecture/c1', kind: 'Link', direction: 'in' }],
+    }),
+  })
+  await h.settle(SETTLED)
+  const first = await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  const warm = await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  await h.call('edit_set_content', { documentId: 'workflow', body: 'the corpus moved' })
+  const stale = await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  check('C3-11 a STALE corpus revision misses the cache and asks again (the chunk graph moves with the body)',
+    first?.cache === 'miss' && warm?.cache === 'hit' && stale?.cache === 'miss' && h.requests().length === 2,
+    short({ first: first?.cache, warm: warm?.cache, stale: stale?.cache, requests: h.requests().length }))
+}
+
+async function scenarioChunkTimeout() {
+  // THE CONSUMER OWNS ABSENCE (D-57): nobody answers, so the call answers 'no-reply' after ~3000 ms — never a hang, and
+  // never an invented item. The LATE reply then feeds the NEXT call's cache and is NOT retro-applied to the finished answer.
+  const h = createHarness({ durableText: DURABLE_TEXT, chunkPeer: 'none' })
+  await h.settle(SETTLED)
+  const started = Date.now()
+  const timedOut = await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  const waited = Date.now() - started
+  check('C3-12 with NO reply the corpus times out at ~3000 ms and answers engineState:unavailable + reason:no-reply with ZERO items',
+    timedOut?.status === 'answered' && timedOut?.engineState === 'unavailable' && timedOut?.engineReason === 'no-reply'
+      && (timedOut?.items ?? []).length === 0 && timedOut?.cache === 'miss' && waited >= 2_800 && waited < 8_000,
+    short({ waited, engineReason: timedOut?.engineReason, items: (timedOut?.items ?? []).length }))
+  const request = h.requests()[0] ?? { requestId: '' }
+  h.reply({
+    requestId: request.requestId,
+    watermark: 'w-late',
+    neighbours: [{ documentId: 'architecture', nodeId: 'architecture/c1', kind: 'Link', direction: 'in' }],
+  })
+  await h.flush()
+  check('C3-13 a LATE reply is never retro-applied to the finished answer (it named no items and still names none)',
+    (timedOut?.items ?? []).length === 0 && timedOut?.engineState === 'unavailable',
+    short({ items: (timedOut?.items ?? []).length, engineState: timedOut?.engineState }))
+  const next = await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  check('C3-14 the late reply IS usable by the NEXT call’s cache: it answers cache:hit with that neighbour and asks nothing',
+    next?.cache === 'hit' && itemOf(next, 'architecture')?.reason === 'crosslinked-by'
+      && next?.watermark === 'w-late' && h.requests().length === 1,
+    short({ cache: next?.cache, items: next?.items, requests: h.requests().length }))
+  // AN ID THIS HALF NEVER ISSUED IS NOT AN ANSWER TO ANYTHING — and it must not move the epoch (which would poison the
+  // cache it never filled): the watermark it carries would otherwise invalidate the entry above.
+  h.reply({
+    requestId: 'chunk-never-minted',
+    watermark: 'w-poison',
+    neighbours: [{ documentId: 'workflow', nodeId: 'workflow/c1', kind: 'Link', direction: 'out' }],
+  })
+  await h.flush()
+  const afterBogus = await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  check('C3-15 a reply whose requestId this half never issued is IGNORED (no cache write, no epoch move, no item)',
+    afterBogus?.cache === 'hit' && afterBogus?.watermark === 'w-late' && itemOf(afterBogus, 'workflow') === undefined
+      && h.requests().length === 1,
+    short({ cache: afterBogus?.cache, watermark: afterBogus?.watermark, ids: itemIds(afterBogus) }))
+}
+
+async function scenarioChunkCascadeEngineState() {
+  const off = createHarness({ durableText: DURABLE_TEXT })
+  await off.settle(SETTLED)
+  const partial = bundleOf(await off.call('cascade_create', { documentId: 'home' }))
+  check('C3-16 a cascade created while the engine cannot answer RECORDS engineState/engineReason on the bundle (M4: a partial cascade says so)',
+    partial?.engineState === 'unavailable' && partial?.engineReason === 'engine-unavailable'
+      && (partial?.items ?? []).every((item) => item?.basis === 'link'),
+    short({ engineState: partial?.engineState, engineReason: partial?.engineReason, items: (partial?.items ?? []).map((row) => row?.documentId) }))
+  const on = createHarness({
+    durableText: DURABLE_TEXT,
+    chunkPeer: (request) => ({
+      requestId: request.requestId,
+      watermark: 'w-5',
+      neighbours: [
+        { documentId: 'home', nodeId: 'home/c2', kind: 'NextSection', direction: 'out' },
+        { documentId: 'workflow', nodeId: 'workflow/c1', kind: 'Link', direction: 'out' },
+      ],
+    }),
+  })
+  await on.settle(SETTLED)
+  const bundle = bundleOf(await on.call('cascade_create', { documentId: 'home' }))
+  const ids = (bundle?.items ?? []).map((item) => item?.documentId).sort().join(',')
+  check('C3-17 a cascade with a live engine takes the chunk items too and still EXCLUDES the root (the bundle is per document)',
+    bundle?.engineState === 'ok'
+      && ids === 'architecture,workflow'
+      && (bundle?.items ?? []).some((item) => item?.basis === 'chunk' && item?.documentId === 'workflow')
+      && (bundle?.items ?? []).every((item) => item?.state === 'pending'),
+    short({ engineState: bundle?.engineState, ids, items: bundle?.items }))
+}
+
+async function scenarioLedgerBatchRestore() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  await h.call('edit_set_content', { documentId: 'home', body: '# Home A\nhome alpha\n\n# Home B\nhome bravo' })
+  const before = await documentChunks(h, 'home')
+  h.setWriteMode('refused')
+  const batch = await h.call('edit_batch', { ops: [{ op: 'setContent', documentId: 'home', body: '# Other\nother text' }] })
+  const after = await documentChunks(h, 'home')
+  check('C1a-15 a refused durable write restores the LEDGER with the body (no rotated ids, no half-minted chunk)',
+    batch?.ok === false && batch?.reason === 'corpus-write-failed' && JSON.stringify(after) === JSON.stringify(before),
+    short({ batch, before: chunkIds(before), after: chunkIds(after) }))
+}
+
+// ---- C1a: THE GNOSIS MIRROR KEEPS THE LEDGER ----------------------------------------------------------------
+// The gnosis half's `normalizeDoc` is a WHITELIST: a field it does not name is dropped from the mirror, and C1b builds
+// the engine payload from that mirror. The mirror is closure-private (no tool reads it), so the field is pinned at the
+// artifact's own source — labelled as such rather than dressed up as a behavioural row.
+function scenarioGnosisMirror() {
+  let artifactText = ''
+  try { artifactText = readFileSync(join(RUNTIME, 'modules', 'astrographer-gnosis.json'), 'utf8') } catch (error) { artifactText = '' }
+  let entry = ''
+  try { entry = JSON.parse(artifactText)?.entry ?? '' } catch (error) { entry = '' }
+  const normalize = (/function normalizeDoc\(d, old\) \{[\s\S]*?\n  \}/.exec(entry) ?? [''])[0]
+  check('C1a-16 the gnosis mirror’s normalizeDoc CARRIES chunks (its whitelist is what C1b builds the payload from)',
+    /chunks:/.test(normalize) && /Array\.isArray\(d\.chunks\)/.test(normalize) && /body:/.test(normalize),
+    normalize.slice(0, 300))
+}
+
+try {
+  await scenarioCensus()
+  await scenarioLoadingGate()
+  await scenarioRefusedRead()
+  await scenarioRefusedWrite()
+  await scenarioBatchRefused()
+  await scenarioCascades()
+  await scenarioCascadesDurability()
+  await scenarioLedgerStability()
+  await scenarioLedgerImport()
+  await scenarioLedgerAlias()
+  await scenarioLedgerPersist()
+  await scenarioLedgerBatchRestore()
+  await scenarioChunkMerge()
+  await scenarioChunkReasons()
+  await scenarioChunkUnstable()
+  await scenarioChunkCacheStale()
+  await scenarioChunkTimeout()
+  await scenarioChunkCascadeEngineState()
+  scenarioGnosisMirror()
+} catch (error) {
+  failures.push('corpus-unit')
+  console.error(`[verify-corpus-unit] ${error instanceof Error ? error.stack : String(error)}`)
+}
+
+if (failures.length > 0) {
+  console.error(`\n[verify-corpus-unit] FAILED: ${failures.length} check(s): ${failures.join('; ')}`)
+  process.exit(1)
+}
+console.log('\n[verify-corpus-unit] ALL CHECKS PASSED')

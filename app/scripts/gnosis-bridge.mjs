@@ -1,0 +1,212 @@
+import { tmpdir } from 'node:os'
+// scripts/gnosis-bridge.mjs — the consumer-side bridge to the Gnosis engine.
+//
+// Gnosis is a pure backend: its server requires a transport token that it prints ONCE on a framed
+// stdout line before the bind, and a module's declared `ctx.service` has no header position. This
+// bridge is the consumer's transport host: it spawns the engine, reads the token frame, injects the
+// Bearer header, and re-serves the routes the replica uses on a loopback port the manifest can
+// declare. With `--no-stub` it leaves the engine without an embedding provider (state Unavailable,
+// queries answer `engine_unavailable`); by default it also serves a deterministic Ollama-compatible
+// embedding stub so the engine boots READY and the query surface answers.
+//
+//   node scripts/gnosis-bridge.mjs [--port=3788] [--engine-port=3789] [--no-stub]
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { existsSync, mkdtempSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const argOf = (name, fallback) => {
+  const hit = process.argv.find((arg) => arg.startsWith(`--${name}=`))
+  return hit === undefined ? fallback : hit.slice(name.length + 3)
+}
+const PROXY_PORT = Number(argOf('port', '3788'))
+const ENGINE_PORT = Number(argOf('engine-port', '3789'))
+const STUB_PORT = Number(argOf('stub-port', '11435'))
+// EMBEDDING PROVIDER (2026-12-14): a LOCAL Ollama serving a real embedding model (`embeddinggemma-2:270m`) is preferred when
+// it answers — that is what makes the engine's vector/hybrid modes usable and their traces reachable. `--stub` forces the
+// deterministic stub (offline CI), `--no-stub` leaves the engine without a provider.
+const OLLAMA_URL = process.env.PROVIDENT_OLLAMA_URL ?? 'http://127.0.0.1:11434'
+const OLLAMA_MODEL = process.env.PROVIDENT_OLLAMA_MODEL ?? 'embeddinggemma-2:270m'
+async function ollamaReady() {
+  try {
+    const answer = await fetch(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(1500) })
+    if (!answer.ok) return false
+    const body = await answer.json()
+    return Array.isArray(body.models) && body.models.some((model) => model.name === OLLAMA_MODEL)
+  } catch { return false }
+}
+const EMBEDDINGS = (process.env.PROVIDENT_EMBEDDINGS ?? '').toLowerCase()
+const FORCED_STUB = process.argv.includes('--stub') || EMBEDDINGS === 'stub'
+const NO_PROVIDER = process.argv.includes('--no-stub')
+// D-43: the M2 engine performs a PROVIDER CALL BEFORE printing its transport token, so a real provider makes the handshake
+// depend on that call's duration (no token at 15 s; a 5 s bound answers a false width mismatch). The stub is the default until
+// the engine emits the token first; `PROVIDENT_EMBEDDINGS=ollama` opts in deliberately.
+const USE_OLLAMA = !FORCED_STUB && !NO_PROVIDER && EMBEDDINGS === 'ollama' && (await ollamaReady())
+const USE_STUB = !NO_PROVIDER && !USE_OLLAMA
+// THE ENGINE BINARY: the flag/env override wins; then the LOCAL COPY's build (scripts/sync-engine.mjs); then the engine tree's
+// ALREADY-BUILT binary, read-only (this project never builds inside the engine repo).
+const ENGINE_COPY_BIN = join(process.env.PROVIDENT_ENGINE_COPY ?? '/var/home/rarasey/.cache/gnosis-local', 'target', 'debug', 'gnosis-server')
+const ENGINE_BIN = resolve(argOf('engine', process.env.PROVIDENT_ENGINE_BIN ?? (existsSync(ENGINE_COPY_BIN) ? ENGINE_COPY_BIN : join(ROOT, '..', 'Gnosis', 'target', 'debug', 'gnosis-server'))))
+const FRAME = 'gnosis-server: transport token: '
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+if (!existsSync(ENGINE_BIN)) {
+  console.error(`[gnosis-bridge] no engine binary at ${ENGINE_BIN} — run "cargo build --bin gnosis-server" in ../Gnosis`)
+  process.exit(1)
+}
+
+/** A deterministic 16-dim embedding: same text, same vector; different text, different vector. */
+function embed(text) {
+  const vector = new Array(16).fill(0)
+  const source = String(text ?? '')
+  for (let index = 0; index < source.length; index += 1) {
+    const code = source.charCodeAt(index)
+    vector[(index + code) % vector.length] += ((code % 17) - 8) / 8
+  }
+  const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1
+  return vector.map((value) => value / norm)
+}
+
+const stubServer = USE_STUB
+  ? createServer((request, response) => {
+      if (request.method === 'GET' && request.url === '/api/tags') {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ models: [{ name: 'stub-embed', model: 'stub-embed' }] }))
+        return
+      }
+      if (request.method === 'POST' && request.url === '/api/embed') {
+        let body = ''
+        request.on('data', (chunk) => { body += chunk })
+        request.on('end', () => {
+          let input = ''
+          try { input = String(JSON.parse(body).input ?? '') } catch { /* the deterministic vector of '' */ }
+          response.writeHead(200, { 'content-type': 'application/json' })
+          response.end(JSON.stringify({ embeddings: [embed(input)] }))
+        })
+        return
+      }
+      response.writeHead(404, { 'content-type': 'application/json' })
+      response.end('{"error":"not found"}')
+    })
+  : null
+
+let token = null
+let engine = null
+let proxy = null
+
+async function waitForEngine() {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try {
+      const answer = await fetch(`http://127.0.0.1:${ENGINE_PORT}/engine/status`)
+      if (answer.ok) return true
+    } catch { /* not bound yet */ }
+    await sleep(250)
+  }
+  return false
+}
+
+async function main() {
+  if (stubServer !== null) {
+    await new Promise((resolve) => stubServer.listen(STUB_PORT, '127.0.0.1', resolve))
+  }
+  const env = { ...process.env }
+  if (USE_STUB) {
+    env.GNOSIS_SERVER_OLLAMA_URL = `http://127.0.0.1:${STUB_PORT}`
+    env.GNOSIS_SERVER_OLLAMA_MODEL = 'stub-embed'
+  }
+  if (USE_OLLAMA) {
+    env.GNOSIS_SERVER_OLLAMA_URL = OLLAMA_URL
+    env.GNOSIS_SERVER_OLLAMA_MODEL = OLLAMA_MODEL
+    // THE BOOT PROBE IS BOUNDED (D-43, measured 2026-12-14): with a provider configured the engine performs a provider call
+    // BEFORE printing its transport token, and the default provider timeout outlasts any handshake window — the bridge then
+    // reads no token and reports "the engine did not bind". A bounded timeout keeps the handshake immediate.
+    env.GNOSIS_SERVER_OLLAMA_TIMEOUT_MS = process.env.GNOSIS_SERVER_OLLAMA_TIMEOUT_MS ?? '15000'
+  }
+  // A FRESH ENGINE STORE PER BRIDGE unless one is handed in (2026-12-14): the store persists its vectors, and vectors
+  // embedded by a DIFFERENT provider (the 16-dim stub) make a real-model query a dimension mismatch — the engine then answers
+  // `embedding_unavailable`, which reads as a provider failure. One store per bridge run keeps the provider and the vectors
+  // in step; `PROVIDENT_ENGINE_STORE` reuses a path deliberately (a persistence probe).
+  if (env.GNOSIS_SERVER_STORE_PATH === undefined) {
+    const storeDir = mkdtempSync(join(tmpdir(), 'gnosis-store-'))
+    env.GNOSIS_SERVER_STORE_PATH = join(storeDir, 'store.json')
+  }
+  engine = spawn(ENGINE_BIN, ['--port', String(ENGINE_PORT)], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  engine.stdout.setEncoding('utf8')
+  let held = ''
+  engine.stdout.on('data', (chunk) => {
+    held += chunk
+    let newline = held.indexOf('\n')
+    while (newline >= 0) {
+      const line = held.slice(0, newline)
+      held = held.slice(newline + 1)
+      if (line.startsWith(FRAME)) token = line.slice(FRAME.length).trim()
+      newline = held.indexOf('\n')
+    }
+  })
+  engine.stderr.on('data', (chunk) => process.stderr.write(`[gnosis] ${String(chunk).trimEnd()}\n`))
+  engine.on('exit', (code) => {
+    console.error(`[gnosis-bridge] engine exited (${code ?? 'signal'})`)
+    shutdown(code ?? 1)
+  })
+
+  const ready = await waitForEngine()
+  if (!ready || token === null) {
+    console.error('[gnosis-bridge] the engine did not bind (or printed no token frame)')
+    shutdown(1)
+    return
+  }
+
+  proxy = createServer((request, response) => {
+    if (request.method === 'GET' && request.url === '/bridge/health') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ status: 'ready', enginePort: ENGINE_PORT, stub: USE_STUB }))
+      return
+    }
+    const path = String(request.url ?? '')
+    const allowed = path === '/engine/status' || path.startsWith('/rag/query') ||
+      path.startsWith('/rag/stream') ||
+      path === '/documents' || path.startsWith('/documents/') ||
+      path === '/wikis' || path.startsWith('/wikis/')
+    if (!allowed) {
+      response.writeHead(404, { 'content-type': 'application/json' })
+      response.end('{"code":"bridge_path_refused","message":"the bridge forwards /engine/status, /rag/query, /rag/stream, /documents and /wikis"}')
+      return
+    }
+    let body = ''
+    request.on('data', (chunk) => { body += chunk })
+    request.on('end', async () => {
+      try {
+        const upstream = await fetch(`http://127.0.0.1:${ENGINE_PORT}${path}`, {
+          method: request.method,
+          headers: { authorization: `Bearer ${token}`, ...(body === '' ? {} : { 'content-type': 'application/json' }) },
+          ...(body === '' ? {} : { body }),
+        })
+        const text = await upstream.text()
+        response.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/json' })
+        response.end(text)
+      } catch (error) {
+        response.writeHead(502, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ code: 'bridge_unreachable', message: String(error) }))
+      }
+    })
+  })
+  await new Promise((resolve) => proxy.listen(PROXY_PORT, '127.0.0.1', resolve))
+  console.log(`[gnosis-bridge] engine ready (${USE_OLLAMA ? 'ollama embeddings: ' + OLLAMA_MODEL : USE_STUB ? 'stub embeddings' : 'no embedding provider'}); proxy on http://127.0.0.1:${PROXY_PORT}`)
+}
+
+function shutdown(code) {
+  try { proxy?.close() } catch { /* ignore */ }
+  try { stubServer?.close() } catch { /* ignore */ }
+  try { engine?.kill() } catch { /* ignore */ }
+  process.exit(code)
+}
+
+process.on('SIGINT', () => shutdown(0))
+process.on('SIGTERM', () => shutdown(0))
+
+main().catch((error) => {
+  console.error(`[gnosis-bridge] ${error instanceof Error ? error.stack : String(error)}`)
+  shutdown(1)
+})

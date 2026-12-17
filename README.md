@@ -2,6 +2,17 @@
 
 TODO: Update text below away from project foundation fork
 
+## The application
+
+The production build lives in [`app/`](./app/): nine Electron/provident modules
+(`astrographer-shell`, `astrographer-corpus`, `astrographer-retrieval`, `astrographer-gnosis`,
+`astrographer-template`, `provident-stage`, `provident-editor-markdown`, `provident-editor-html`,
+`provident-graph-view`), the batteries that gate it (`npm run check` from `app/`), the specs
+(`SPEC-modular-split.md`, `SPEC-impact-cascade.md` + its three-agent review) and the live
+trackers (`FOUNDATION-UPDATE.md`, `FEATURE-MATRIX.md`, `DEFECTS.md`). It composes from the
+**published `provident-electron` package**; `app/README.md` is the operating guide, and
+`app/foundation-requests/` + `app/engine-requests/` are the upstream handoffs.
+
 Prebuilt Electron shell for apps using the Provident SSR framework
 ([`provident-ssr`](https://www.npmjs.com/package/provident-ssr)) — with full
 **synthetic-event access** and **rendered-HTML visibility** exposed as MCP

@@ -1,0 +1,8 @@
+{
+  "schema": "app-modules/1",
+  "modulesDir": "./runtime/modules",
+  "disable": [
+    "workspace"
+  ],
+  "update": "on-change"
+}

@@ -1,0 +1,2175 @@
+# DEFECTS — foundation customizability missing for a full Astrographer replication
+
+The replica in this project is the evidence: a set of modules loaded onto an otherwise
+unchanged Provident-Electron. Where a capability could not be expressed, it is recorded
+here with the symptom, the reproduction in this replica, the foundation cause (cited by
+file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
+
+## D-71 — **CLOSED `2026-12-15` (U7a); the entry kept below is the historical record — the closure row is in the CLOSED block after D-73.** HIGH (HOST-SIDE, `astrographer-shell`: the carried document page): the operator's document page still authors a mode CYCLE button that writes only a shell-local mode, and it never reaches the stage module's rendered surfaces
+
+**STATUS `2026-12-15` — OBSERVED on the published `provident-electron@0.1.10`, NOT patched (this repo's `modules/`,
+not a foundation defect).** Found by the blind re-run of W1/W2/G2/0.1.10/S1. The S1 unit moved `workspace.stageMode`'s
+control into the settings pane and retired `stage-mode-control` — measured true (`stage-mode-control` is in no artifact and
+no `list_targets` row). But **the page the OPERATOR reaches still authors its own mode control**: a tree click composes the
+shell's runtime page `doc-<id>` with
+
+```
+doc-architecture (block, 346 px)
+  h1#stage-title "Architecture" · p#stage-summary · div#stage-mode-text "mode: markdown"
+  button#stage-mode "Edit mode"   (its action: stageMode = read→markdown→rich→read, then renderStage)
+  textarea#stage-edit  (display block, height 166) ← the RAW markdown
+  div#stage-rich (contenteditable, display:none) · #stage-view · #stage-diff · span#stage-status
+```
+
+and **none of the stage module's authored surfaces exist in the DOM** (`editor-md-surface`, `editor-html-surface`,
+`editor-html-read`, the two source arms are all `null` until the stage's own door is used). A REAL press on
+`button#stage-mode` set the page's own label to `mode: rich` while `provident.data.read {path:['workspace'],tier:'file'}`
+still read `stageMode: 'markdown'` and `stage_read.setting.mode` read `read` — **three states disagree, and the press
+writes no record**. The stage module's page (`stage-doc`) is composed only through `stage_set`/`stage_show`/`stage_mode`,
+which is how every W1/W2 live row was measured (`stage_set` → `editor-md-surface` contenteditable with `h2` 27 px,
+`li` 24 px, `strong` 20 px; `editor-html-read` with `h1` 31 px, `li` 24 px).
+
+**Why it matters.** (a) S1's contract — *"the document page authors none … one writer, one apply"* — holds for the stage
+MODULE's page and not for the page the operator sees; the carried button is a second writer that bypasses the record.
+(b) W1's contract — *"the surface is the RENDERED document, not a textarea"* — holds for `editor-md-surface`, while the
+operator's markdown view is still `TEXTAREA#stage-edit` holding raw markdown. (c) This is exactly the RCA-12 class: an
+envelope-green (the module's page, driven by the stage tools) beside an assembled-app gap. It is **documented as carried**
+(`SPEC-modular-split.md` §4: *"the shell still carries the search/editor UI and three duplicate corpus-content panes (a U7
+port to the stage)"*), so the port is owed rather than a surprise — but the S1/FEATURE-MATRIX wording ("the stage page
+authors no mode button at all") reads as a statement about the operator's page and is contradicted by it.
+
+**Reproduction.** Fresh profile; boot; click the documents pane's `Architecture` row; read the assembled page
+(`section#doc-architecture` children) and `provident.list_targets`; press `#stage-mode`; compare the page label with
+`provident.data.read(['workspace'])` and `stage_read`. Then `module:provident-stage.stage_set` and re-read: the module's
+page (`stage-doc`) composes and its surfaces appear.
+
+**Ask.** Finish the U7 port: delete the shell's `stageForestFor` editor/mode nodes so a tree click composes the STAGE's
+page; until then, either hide the carried `#stage-mode` button or route it through the owner's `applyStageMode`
+(record write + `mode-applied`), so a press cannot leave three states disagreeing.
+
+---
+
+## D-72 — **CLOSED `2026-12-15` (U7a); the entry kept below is the historical record — the closure row is in the CLOSED block after D-73.** HIGH (HOST-SIDE, `provident-stage`'s mode repaint): pressing a settings mode option while the OPERATOR's document stands REPLACES the document with the workspace page
+
+**STATUS `2026-12-15` — OBSERVED on the published `provident-electron@0.1.10`, NOT patched (this repo's `modules/`, not a
+foundation defect).** The S1 route is `press → applyStageMode → mode-request/mode-applied → the stage adopts`. The stage's
+adoption ends in `repaintForMode()`:
+
+```js
+function repaintForMode() {
+  if (current) paintDocument();
+  else showWorkspace();
+}
+```
+
+`current` is the STAGE MODULE's own document model. When a document was opened the ordinary way — a TREE CLICK, which
+composes the SHELL's runtime page `doc-<id>` (D-71) — the stage module holds **no** document, so `current` is null and the
+mode repaint falls through to `showWorkspace()`. **Measured** (fresh profile, `Architecture` opened from the tree:
+`doc-architecture` 346 px, `textarea#stage-edit` 166 px, the module's surfaces absent):
+
+```
+real press on settings-stage-mode-read (hit-tests to its own id; rail at its clamped max 244)
+  @0.3 s … @9 s (sampled 0.3/0.7/1.0/2.0/2.5/3.0 s and again at 9 s — stable):
+    stage-workspace: 224 px, display block      ← the WORKSPACE page stands
+    doc-architecture: 0 px, display none        ← the operator's document is GONE
+    editor-md-surface / editor-html-surface / editor-html-read: absent from the DOM
+  record stageMode: 'read' · stage_read.setting.mode: 'read' · value row follows   ← the WRITE is right
+```
+
+So the setting is written correctly and the surface it is supposed to route never appears; the operator's open document is
+replaced by the stage's landing page. The same handler serves `stage_mode` (the agent door), so an agent mode change has the
+same effect on an operator-opened document. The S1 live evidence (presses switching to `editor-md-surface` /
+`editor-html-surface` / `editor-html-read` with no reload) was measured with a `stage_set` document standing (`current`
+non-null) and is reproduced there exactly — this is the operator route it did not cover (RCA-12's class).
+
+**Ask.** Make the stage's mode repaint page-aware: repaint the standing page (the shell's `doc-<id>` page is a stage page,
+so route on the STANDING page, not on this module's `current`), or refuse the adoption with a named reason when no stage
+document stands, or finish D-71's U7 port so the operator's open document IS the module's `current`. Until then the settings
+control cannot be used while a document is open without losing the document.
+
+---
+
+## D-70 — **CLOSED `2026-12-15` (U7a); the entry kept below is the historical record — the closure row is in the CLOSED block after D-73.** MED (HOST-SIDE, `astrographer-shell`: the boot): a persisted `workspace.defaultDocumentId` is NEVER opened on boot, so `verify:template` is 7/9
+
+**STATUS `2026-12-15` — OBSERVED on the published `provident-electron@0.1.10`, NOT patched (this repo's `modules/`,
+not a foundation defect).** `npm run verify:template` answers **7 PASS / 2 FAIL**, and the two failures are the third-boot
+rows: *"the third boot opens the default document"* and *"the third boot starts in the saved editing mode"*. Measured
+directly (fresh profile, boot 1 writes `{topK:7, defaultDocumentId:'workflow', stageMode:'markdown'}` through the agent's
+data route; boot 2 samples `provident.get_rendered_html`):
+
+```
+boot 2 @ 8 s   page doc-workflow: ABSENT · #stage-title: null · editor surfaces: none
+boot 2 @ 20 s  page doc-workflow: ABSENT · #stage-title: null · editor surfaces: none
+after a SECOND identical workspace write: unchanged
+after stage_mode {mode:'markdown'}:        unchanged
+settings pane status line: "topK 7 · default workflow · mode markdown"   ← the RECORD is right
+rag_list_documents: the corpus holds `workflow` (title "Workflow")       ← the DOCUMENT exists
+```
+
+So the settings pane paints the persisted record and the corpus holds the document, but the stage never opens it.
+**Suspected cause:** the open is a ONE-SHOT inside the shell's `onStageRendered` —
+`if (!bootOpened && current === null && workspaceSettings.defaultDocumentId !== '' && docById(...))` — and the first stage
+render fires before the corpus list is readable, so `docById` misses once and no retry is scheduled (D-61's class:
+readiness ≠ data readiness). **Ask:** re-attempt the default open when the corpus list / stage model arrives (a flag that
+clears on the first documents event), or gate the boot open on a corpus-ready signal, and name the miss when it happens.
+
+**Why it went unseen.** `verify:template` is absent from every recent green list (FOUNDATION #118/#119/#120/#121/#122
+name main/event/panes/display/rich/gnosis only), and `README.md`/`BUG-REPORT.md` still claimed **9/9** — the last recorded
+9/9 is the SIXTY-SEVENTH UPDATE (`2026-12-09`), i.e. before the modular split. The two files are corrected in this pass; the
+failure is recorded here rather than smoothed into the docs.
+
+---
+
+## D-36 — LOW (engine contract, not provident-ssr): the Gnosis wire is snake_case while its contract comments say camelCase
+
+**STATUS `2026-12-09` — OBSERVED; the replica adapts (no upstream change requested).** Filed for the engine project as
+[`engine-requests/GNOSIS-WIRE-SHAPE.md`](engine-requests/GNOSIS-WIRE-SHAPE.md) (the engine's handoff file). Found while making the engine the
+registry's second STORE: a live `stores:'all'` answered a `gnosis` context with **0** items while the engine held the
+mirror. The Rust DTO `RagResultItem` (`src/store/mod.rs`) derives `Serialize` with **no** `serde(rename_all)`, so the
+JSON rows are `document_id`/`node_id` — while the same file's doc comments (and the reference's contract text) spell them
+`{documentId, nodeId, …}`. The replica's mapping accepts BOTH spellings (`document_id` or `documentId`), so a transport
+that renames cannot silently empty a store, and `verify:gnosis` now proves the engine contributing to a fan-out.
+
+**Ask (documentation only, for the Gnosis project):** state the ACTUAL wire spelling in the DTO comments, or add the
+`rename_all` attribute — the contract text and the serialized shape currently disagree.
+
+**STATUS `2026-12-11` (final) — RESOLVED by the engine's §17.1 spelling rule + pin** (`ca1750c`,
+`docs/specs/engine-wire-contract.md` §17.1, `tests/wire_shape.rs`), no wire byte changed: request options and CRUD args are
+camelCase, body/result models snake_case, status/health and the change feed camelCase, `blocked_by` present-and-null. The
+replica's dual-spelling mapper is therefore the contract-backed shape. **RE-CONFIRMED `2026-12-11` against engine
+`67c35a1` (U14).** A direct probe of `/rag/query` through the bridge answers the
+snake_case wire throughout, and adds two more members to the same class:
+
+```json
+{"payload":{"query":"architecture","results":[],"engine":"gnosis","citations":[],
+  "trace":{"Flat":{"mode":"Flat","engine":"gnosis","top_k":3,"source":"Local"}},"blocked_by":null}}
+```
+
+so `top_k`/`blocked_by` (and, with data, `document_id`/`node_id`) are snake_case while the reference contract spells
+`topK`/`blockedBy`/`documentId`/`nodeId`; and the TRACE is an **externally tagged enum** (`{"Flat":{…}}` / `{"Graph":[…]}`)
+while the reference's is a flat object with `mode: 'flat'|'graph'`. The engine PARSES the reference's query options
+(`mode`, `maxHops`, `expand`, `filters` were accepted and the trace reflected `Graph` vs `Flat`) — so this is a
+NAMING/SHAPE mismatch on the wire, not a missing capability.
+
+## D-38 — LOW (engine contract, not provident-ssr): the query answer's `trace` is an externally tagged enum, so a consumer of the documented flat shape gets `undefined`
+**STATUS `2026-12-13` (final) — RESOLVED by the engine's documentation + pin** (`ca1750c`, §17.2, `tests/wire_shape.rs`); the
+consumer's normaliser covers all four variants and the honest refusal path. Ask: keep §17.2 beside the DTOs.
+[`engine-requests/GNOSIS-WIRE-SHAPE.md`](engine-requests/GNOSIS-WIRE-SHAPE.md) (the engine's handoff file). The replica does not read `trace` today, so nothing is broken
+here yet — recorded because the reference contract defines `trace` as `{mode:'flat'|'graph', engine, topK, source}`.
+
+**Measured.** `/rag/query` (payload `{query, topK}`) answers
+`trace: {"Flat":{"mode":"Flat","engine":"gnosis","top_k":3,"source":"Local"}}`; with `mode:'graph'` it answers
+`trace: {"Graph":[]}`. A consumer reading `payload.trace.mode` (the reference's field) gets `undefined` in both modes.
+
+**Ask (documentation only, for the Gnosis project):** state the trace's ACTUAL wire shape beside the contract's prose, or
+flatten it to the contract's object (variant as a `mode` string). Same class as D-36 (wire vs contract naming); grouped so a
+consumer reads both in one place.
+
+## D-44 — LOW (registry): the `tool` declaration domain is GLOBAL while the MCP name is module-qualified
+
+**EXTENSION `2026-12-14` (U6b, final shape).** After the split the deployment declares **87 ids** with exactly ONE duplicated pair — the
+editors' `editor_set`/`editor_read` (two modules, one tool name, each its own handler and leaf). That is the intended final shape; the
+global domain's cost is now just that pair.
+
+**EXTENSION `2026-12-14` (U4).** Three MORE bare ids join the domain: `rag_query`, `rag_stream`, `get_query_audit_log` are declared by
+both `astrographer-app` and `astrographer-retrieval`. Nothing is shadowed (the MCP names are module-qualified; handlers and public
+leaves are per-module); the cost is the `declaration-duplicate` log line.
+
+**STATUS `2026-12-14` — OBSERVED on `provident-electron@0.1.8`; the app works, the registry row is dropped.** Found while landing
+U1 of the modular split: two modules legitimately publish the same TOOL id (`editor_set`, `editor_read`) under different modules and
+different public names. The census answers `[provident-main] declaration: 'editor_set' refused — declaration-duplicate` (and
+`'editor_read'`) on the next census change, and one registry row is dropped — while both `module:provident-editor-*.editor_set`
+tools still answer. Cause: `declarationsOf()` keys the `tool` domain by the BARE `capabilities.tools` element, so two modules collide
+even though their published names do not. Nothing reads `declaredTools()` today, so the impact is a log line plus a missing row.
+
+**Ask (one of):** key the domain by `module:<name>.<tool>`; or refuse the duplicate at ADMISSION by published name and document the
+global-uniqueness rule in `docs/guides/modules.md` §3/§7. The consumer deliberately keeps the spec's §2 spelling rather than working
+around it with two names for one surface.
+**EXTENSION `2026-12-14` (U2 of the modular split): the global domain now costs 54 dropped rows.** `astrographer-app` (72 tools) and
+`astrographer-corpus` (54 of them, the same ids BY DESIGN during the strangler) produce **56** `declaration-duplicate` lines per census
+change. Measured: every `module:astrographer-corpus.*` tool is still published and answers (the create→get→links→tags→stats→delete
+round trip passes), so the impact remains a log line plus a dropped `declaredTools()` row.
+
+
+## D-45 — LOW (docs): the guide does not document cross-module EVENT SUBSCRIPTIONS
+
+**EXTENSION `2026-12-15` (graph view).** The guide documents neither the POST-APPLY ordering of `ctx.node` (a page-scoped read in the
+same turn answers the standing node) nor that a panes-less module's page enters the host's hide-arm only through its template's `stage`
+builder.
+
+**EXTENSION `2026-12-14` (U6c).** A second cross-module shape is now depended on by two wires and is documented NOWHERE in
+`docs/guides/modules.md` §4: a REQUEST whose answer is a write to the answerer's OWN family (`mode-request` → the shell validates +
+read-then-writes `workspace.stageMode` + answers `mode-applied`). The guide states the `store-foreign` refusal but names no route by
+which a UI module that RENDERS another module's family may get it written.
+
+**EXTENSION `2026-12-14` (U6b).** Two more undocumented public-name facts: `publicTools` admits two names for ONE tool
+(`{tool:'rag_query', name:'query'}` + `{tool:'rag_query', name:'search'}`), and `publicToolAliases` silently skips a `tool === name` mapping.
+Neither is stated in §4's public-names paragraph.
+
+**STATUS `2026-12-14` — OBSERVED: `docs/guides/modules.md` §2/§6 name only the module's own events.** The behaviour exists and is
+decided upstream (`D-375`: a listener may name ANY module event; `D-377`: delivery to the far side is unconditional) — but a
+downstream reading the guide cannot learn it, and U1's editors DEPEND on it (each client half subscribes to
+`module:provident-stage.editor-set`). **Ask (docs):** state the rule in the guide, with the naming form and the "a subscription is a
+hard dependency on another module's event name" warning.
+
+## D-58 — LOW (bus): a cross-module REQUEST/REPLY has no primitive, no declared subscription, and no named recipe in the guide
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.8` (the graph view's cluster channel).** The only cross-module route is the
+event bus (`ctx.call` is own-module). A request/reply is therefore two module events — the asker emits its OWN name, the answerer emits
+ITS OWN — with three gaps a downstream author meets: (a) **nothing declares a subscription** (`capabilities` has no event member), so
+naming another module's event is an UNDECLARED hard dependency on a string; a rename on one side is a silent dead wire; (b) the emit is
+namespaced to the emitter, which is what makes a reply unforgeable — and is stated nowhere, so a test fixture must impersonate the
+answerer's module NAME; (c) there is no delivery/absence signal (D-57), so the requester must time out for itself, and the guide spells
+out neither the recipe nor that obligation. **Ask (one of):** document the two-event recipe with the namespacing rule and the timeout
+obligation; or add `capabilities.events`/`subscriptions` so a dependency is reviewable; or project a `deliveredTo` count on the emit receipt.
+
+## D-60 — MED (render surface / assembly): an incremental stage apply can mint the authored forest OUTSIDE its page, leaving the page EMPTY
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.9`, NOT patched (foundation-owned).** With the graph view's tab focused, the
+page `stage-graph` inside `#stage` becomes an EMPTY `<section>` (height 34 px) while the four authored roots (`graph-title`,
+`graph-status`, `graph-controls`, `graph-viewport`) stand as direct children of the app root `#app` at `y=720` — below the 980×720
+window, so the operator sees a blank page. One further `graph_show` puts the forest back INSIDE the page (page height 701, roots 4) and it
+then stays. **Reproduction:** `npm run deploy -- --source-tree`; boot; `module:provident-graph-view.graph_show`; sample
+`document.querySelectorAll('[id="graph-viewport"]')[0].parentElement.id` every 400 ms — `stage-graph` on the first beat, `app` for the
+next ~2 s, `stage-graph` again after a second show. **Suspected cause:** the stage space's `targetId` is the authored page id and
+`apply()` destroys the previous roots before `layer-apply`ing at `state.targetId`; when the id index cannot resolve the CURRENT page
+element (the page was re-minted by the tab composition the show just triggered), the mint lands at the mount root and the page keeps the
+destroy with no mint. No refusal is answered, so the module cannot see it, and the SSR twin still nests correctly — the rendered html
+looks right while the assembled page is empty. **Ask:** resolve the stage target by the current element at apply time, or refuse
+`render-target-unknown` / name the stale target instead of minting at the mount root, and surface the condition on the render event so a
+module can re-assert. Until then a consumer must re-show after a composition (the live battery does, and logs why).
+
+**D-60, EXTENDED `2026-12-15` (G2 — the graph HUD).** The same assembly path also loses the operator's SCROLL: with the graph tab
+focused, `#stage.scrollTop` was set to 236 by `graph-hud.scrollIntoView()` (HUD at y=556, `elementFromPoint` → `graph-hud`); after one
+apply that re-mints the page the page's height collapses 664 → 34 px, the HUD stands at y=1197 under the app root and `#stage.scrollTop`
+reads **0** (a further `graph_show` restores the page — D-60's own recovery). This is why the graph view's HUD is anchored **TOP-RIGHT**:
+a bottom-anchored overlay measured `top 792 / bottom 828` against `innerHeight 720` at scrollTop 0 (bar centre (642,810) →
+`elementFromPoint` **null**), i.e. the operator could not see the slider on boot without a scroll the assembly path can take away; the
+top-right box is `top 324 / bottom 360` and its bar hit-tests to `graph-zoom-bar` with no scrolling. **Ask:** unchanged from D-60
+(resolve the stage target at apply time / refuse by name), plus: preserve the containing zone's `scrollTop` across an apply that
+replaces a page's forest. Until then the live battery re-scrolls the HUD into view before each probe (a no-op with the top-right box).
+
+**D-63, EXTENDED `2026-12-15` (W2 — second witness).** On the pre-W2 build, `stage_set` with an HTML payload left the assembled page
+carrying `<div id="editor-html-surface" contenteditable="true">` with an **EMPTY body** across an 8×14 poll (~34 s): the module's paint
+HAD run and was discarded by the composition, and nothing re-delivered it. W2's fix is W1's recipe applied in the html module —
+page-scoped wire ids, an authored-in-page fallback, ONE bounded 150 ms re-settle, a drift-only paint measured against the DOM.
+
+**D-66 / D-67 / D-68 — figures updated `2026-12-15` (U7b), then RE-MEASURED on the assembled app `2026-12-15` (the blind re-run).** The
+composed pane set is now **10 panes across four modules** (shell 2: `pane-search`, `pane-settings`; corpus 3; template 1; gnosis 4) instead
+of **13** (the shell declared 5 after U7a: 5 + 3 + 1 + 4), plus the host's top-zone `pane-menus` — **11 pane elements in the assembled DOM**
+across 5 zones. Measured zone order on 980×720 — `top`: `pane-menus`; `left`: `pane-corpus-crosslinks`, `pane-corpus-doc-nav`; `right`:
+`pane-gnosis-engine-documents`, `-query`, `-status`, `-wikis`, `pane-search`, `pane-settings`, `pane-template-editor`; `bottom`:
+`pane-corpus-history` — **D-67's illustration still holds: the settings pane IS 6th of 7 in the right rail** (y 690 in a 456 px viewport,
+rail `scrollHeight - clientHeight = 244`, and bringing it into view costs the rail's whole 244 px). The U7b retirement was in
+left/left/bottom, so the right rail's composition is unchanged; the earlier "the figure is stale" note was wrong. The defects themselves
+(an inert declared height, no declaration-level pane order, `dispatch` racing the id mirror) are unchanged on the deployed package.
+
+## D-66 — MED (module contract / pane declaration): `PaneDeclaration.width`/`height` is documented as the creation default and is NOT applied
+
+
+**STATUS `2026-12-15` — ANSWERED in the foundation's `0.1.10` TREE (`D-561`), PREPARED NOT PUBLISHED.** The pane mint applies the declared `width`/`height` and writes the declared `order` as the record's creation `index`; the operator's later record wins. The tree's own record says so verbatim (`strata/records/fr21-pane-order-size.md`: *"LANDED (tree at `0.1.10`, prepared not published)"*), so the DEPLOYED published package still behaves as the row below describes — re-measured `2026-12-15` (post-U7b): every right-rail pane mints at **100 px**, the settings pane's declared `height: 240` included.
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.10` (S1), NOT patched.** The type says of `width`/`height`: *"The axis
+defaults, used ONLY by a creation with no stored record"*. Measured on a fresh profile: `astrographer-shell` declared `height: 240` on
+`pane-settings`; the created record is the foundation's **100 px** (`body 72`, `scrollHeight 814`), identical to every other pane. A
+module therefore cannot size its own pane, and a pane whose content is taller than 100 px is a scrollport with ~8× overflow from birth.
+**Ask (one of):** apply the declared figure at creation; or state in the guide that a pane's figure is the operator's record only; or
+project the figure a declaration asked for so the gap is visible.
+
+## D-67 — MED (module contract / pane order): no declaration states a pane's PLACE in its zone, and a zone composes in activation order
+
+
+**STATUS `2026-12-15` — ANSWERED in the foundation's `0.1.10` TREE (`D-561`), PREPARED NOT PUBLISHED.** The pane mint applies the declared `width`/`height` and writes the declared `order` as the record's creation `index`; the operator's later record wins — in the tree only (see D-66's status line). The DEPLOYED package still composes in activation order; re-measured `2026-12-15` (post-U7b) the order is unchanged (the figures note above carries the measurement).
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.10` (S1), NOT patched.** Measured on 980×720: the right rail composes
+`pane-gnosis-engine-documents`, `-query`, `-status`, `-wikis`, `pane-search`, `pane-settings`, `pane-template-editor` at y =
+190/290/390/490/590/690/790 inside a 456 px viewport — **activation order**, not declaration intent — so the settings pane stands 6th of
+7, ~244 px below the fold (the rail's clamped max scroll). `PaneDeclaration` has `zone/width/height/head/body/constraints/listeners` and
+**no `order`**; the record's `index` is reachable only through the operator's own drag. A module that must be reachable at the top of a
+zone cannot say so. **Ask (one of):** add a declaration-level `order` (validated per zone); or sort a zone by declaration order across
+modules; or document that zone order IS the activation order and a pane's place is the operator's.
+
+## D-68 — LOW/MED (dispatch / id resolution): `provident.dispatch` answers `unresolved target` for an id `list_targets` reports `inTree`
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.10` (S1), NOT patched.** During a suite run a dispatch of an authored
+stage-page button threw `tool error: unresolved target: {"kind":"cssId","cssId":"stage-mode-control"}` while the immediately preceding
+`list_targets` listed that id `state:"in-tree"`; a fresh boot dispatched the same id 6/6 times with no failure. So resolution races the
+mirror: `resolveTarget → nodeByCssId` misses the id for a beat after a page re-mint (D-60/D-63's class — mirror and renderer briefly
+disagree). **Ask (one of):** resolve against the RENDERER at dispatch time (as the paint paths do); or answer `render-target-stale` with
+the reason instead of throwing; or document the retry obligation ("poll a dispatch by cssId, as you poll a write").
+
+## D-69 — LOW/MED (render surface / mount parent): `render.mount(parentId, …)` accepts ONLY the pane's declared body id
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.10` (S1), NOT patched.** `ownership.ownsNode(module, nodeId)` answers true
+only for `declaration.pane.body`, a runtime stage row id, or a stage page; an authored CHILD of the pane body (a module's own group
+container beside its static controls) is refused `render-target-unknown`, and the mount answers `accepted` on the remembered intent while
+nothing lands (no `render-refused` line, the container stays empty — measured with `settings-stage-mode-group`). A module that wants a
+painted sub-group beside a scrollport's static controls must paint its authored nodes one property at a time. **Ask (one of):** accept an
+authored descendant of the module's own pane body as a mount parent; or answer the intent's refusal synchronously; or say in the guide that
+a pane has exactly ONE mountable parent.
+
+## D-64 — LOW (docs): the D-560 record promises "the pane keeps its internal scroll", but a COLLAPSED zone hides every pane's body
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.10` (and 0.1.9), NOT patched (foundation-owned; a documentation gap).** The
+record (`strata/records/right-sidebar-pane-growth.md`) titles CH-296 *"The rail's collapse control overlays; a manually shrunk pane still
+scrolls"* and its second section says *"the pane keeps its internal scroll"*. In the assembled app a COLLAPSED zone writes
+`collapsed="true"` on every pane it holds and the foundation sheet's `:has(> .pane-head)[collapsed="true"] > :not(.pane-head) {
+display: none; }` hides the pane's body: measured on 980×720, the left zone's `doc-nav` body goes `clientWidth 105 → 0`,
+`clientHeight 72 → 0`, `display:none`, `scrollTop` frozen at 0 — on BOTH releases. The claim holds only for the OPERATOR's own shrink
+(`['panes', <pane>, 'height'] = 60` → body 32, `scrollHeight 339`, body scrolls 0 → 30 while the zone stays at 0), which is what `RS-4`
+pins. **Ask:** say "a pane the operator shrinks keeps its internal scroll; a collapsed zone's panes keep only their rotated heads", so
+the two behaviours are not read as one.
+
+## D-65 — MED (packaging / docs): the published package ships NO `docs/` — the guides a consumer is told to read exist only in the source tree
+
+**STATUS `2026-12-15` — OBSERVED on the published `provident-electron@0.1.10` tarball.** `node_modules/provident-electron/` contains
+`dist/`, `LICENSE`, `package.json`, `README.md` and nothing else: **no `docs/`** — no `guides/modules.md`, no `guides/*`, no `L1`/`L2`/`L3`
+spec layers — although the source tree carries them (`../Provident-Electron/docs/{guides,L1,L2,L3}`) and this repo's own agent briefings
+have repeatedly pointed at `node_modules/provident-electron/docs/guides/modules.md` as the authoritative guide for authored nodes,
+handlers, events and `requests`. Consequence: a consumer that installs the package (the sanctioned way — the tree is read-only) has no
+in-artifact contract to read; agents and humans must know to go find the source tree, and a downstream repo can silently drift from the
+guide it thinks it is following (measured twice in this repo's passes, where a sub-agent's "read the guide" step had to fall back to
+`dist/renderer/renderer.js` and a dist diff). **Ask (one of):** publish `docs/` in the tarball (or a `docs/` subset named in
+`package.json.files`); or add the guide's path to `README.md` with the version it corresponds to; or state in `README.md` that the
+contract lives in the source repo and name the tag.
+
+**D-60, EXTENDED `2026-12-15` (W2 — a NON-DESTRUCTIVE re-assert).** The editor battery must repair an emptied page WITHOUT rewriting
+the document (a `stage_set` would clobber the operator's edits). `stage_show {page:'document'}` does exactly that: it re-opens the
+stage's CURRENT model and repaints, so a composition's empty page is restored with the edits intact.
+
+## D-62 — LOW/MED (render surface / form controls): an authored `content` on a `<textarea>` is in the SSR twin and NOT in the renderer's DOM, and a `.value` write is invisible to both reads
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.9` (W1).** The stage authors `<textarea id="editor-md-source">` with
+`content: doc.text`. `provident.get_rendered_html` answers `<textarea …></textarea>` (no text child) in `renderedHtml` while `ssrHtml`
+answers `<textarea …>## a heading\n\nthe body line</textarea>` — the two reads DISAGREE on a form control's content — and neither shows
+the module's painted `.value` (a property, not a serialization). Consequence: a `list_targets`-authored textarea's content is observable
+only over CDP, so a node-suite row cannot assert "the textarea holds the source" (the live battery does). **Ask (one of):** apply
+`content` to a textarea as its text child on both realms; or refuse/normalize it; or state in `docs/guides/modules.md` that a form
+control's value is in no agent read.
+
+**D-62, EXTENDED `2026-12-15` (W2 — the second source arm).** The same holds for `<textarea id="editor-html-source">`:
+`get_rendered_html` answers `<textarea …></textarea>` in `renderedHtml` and `<textarea …>escaped html</textarea>` in `ssrHtml`, and
+neither shows the module's painted `.value`. So the node suite asserts only the authored row and its `display`, and the LIVE battery
+asserts `sourceValue === editor_html_read.html`. Ask unchanged.
+
+**D-54, EXTENDED `2026-12-15` (W2 — the third authored arm's cost).** The html read arm and its sheet add **6,777 B** of `ssrHtml` and
+**14,135 B** of payload on the unit's screen (`766,360 → 780,495`, `ssrHtml` `632,770 → 644,865`). The never-purged buffer grows with
+AUTHORED NODES, not with paint turns — the read arm repaints on drift only.
+
+## D-63 — MED (render surface / composition): a composition that follows a stage apply RE-MINTS the page's nodes and tells the owning module nothing, so the owner's paint is silently discarded
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.9` (W1; the sibling of D-60 and the sharp end of D-56).** After
+`stage_set` the stage authors its page and resolves page-scoped wire ids, then the host's tab composition lands and REPLACES the page's
+nodes: measured `receipt.surfaces.markdown = node-57336` while the DOM's surface carried `data-node-id="node-57403"`, the surface
+EMPTY (its authored `content: ''`), and every receipt in the window one generation behind. `ctx.node(...)` answers a handle that was
+right when it resolved and is dead a frame later; nothing tells the owner to re-resolve, and the module painted nothing with no
+refusal anywhere (the SSR twin still nested correctly — renderer-only failure). **Reproduction:** boot; `stage_mode {mode:'markdown'}`;
+`stage_set`; compare `stage_read.receipt.surfaces.markdown` with the live DOM's `data-node-id` on `#editor-md-surface`. **Suspected
+cause:** the composition's mint destroys and re-creates the page's forest without emitting `stage-rendered` for a DECLARED stage page
+(`emitRenderEvent('stage', …)` only runs for the `stage:<pageId>` runtime-row arm and the legacy `space === 'stage'` arm), so a declared
+page's apply has NO descriptor at all — 0 `stage-rendered` events observed across a full suite run. **Ask (one of):** emit the
+`stage-rendered` descriptor for a DECLARED stage page's apply (the documented anchor, and D-56's missing readiness signal); or make
+`ctx.node(...)` re-resolve at paint time; or refuse/name a handle whose node was destroyed (`render-target-stale`). Until then a
+consumer must re-settle after a composition and resolve by authored id INSIDE the page, never by `getElementById`.
+
+## D-79 — FIXED `2026-12-16` (replica; `astrographer-corpus` 1.4.0) — (HOST-SIDE, cascades record): `persistCascades` NEVER LANDS — a durable FAMILY root written through the ADDRESS door throws a refusal nobody sees
+
+**STATUS `2026-12-16` — OBSERVED (C3's gate), NOT fixed.** Every `cascade_create` logs `module:astrographer-corpus: cascades record write
+threw: [object Object]` — **8× in one `verify` run**, and the same in Slice 0's own rows. `ctx.store.write(['cascades'], 'file', record)`
+answers a **refusal object** (the module treats a durable *family* root as an address write; the store's address door refuses it and `writer.act`
+rethrows), and `persistCascades` swallows the throw. **Consequence:** bundles are activation-local, so `cascade_get` after a relaunch answers
+`cascade-unknown`, `cascade-stale`'s cross-session half is unreachable, and `durable: true` on that family is **aspirational**. C3's
+`engineState`/`engineReason` are recorded in the same record and inherit the gap. The unit harness cannot see it (its fake store answers
+receipts). **Fix shape (one host-side unit):** write the family through the framework's family/data surface (owner-only), have
+`persistCascades` answer a receipt, and surface it in `rag_health.lastWrite`-style evidence; add a row that reads the bundle back **after a
+relaunch**. **Second option, if the framework has no family write door:** declare bundles activation-local in both the contract and the answer
+(`durable:false`, `cascade_get` naming `activation-unknown`), and drop the claim rather than keep a silent one.
+
+**D-79 STATUS `2026-12-16` — FIXED (replica). THE FILED CAUSE WAS HALF RIGHT, and the measurement corrects it:** the refusal is **not** a
+family-root/address refusal (the store's `writeScope` admits a declared family root) — it is **`ValueRefusedAtBoundary`**: *"'null' is not a
+value the JavaScript crossing admits … the value at member 'bundles'/'cs-1'/'preImages' … is null"*, and every OPEN bundle carries
+`preImages: null`. Proved counterfactually against a live profile store: a null-free object at the same address **commits**; a JSON **string**
+leaf at a root also lands (which is how the journal works); a family root cannot be *read* with the literal door at all
+(`AddressNotFound`/`ReadTargetBranch`). **The record's durable home is now the module's own storage record `cascades.json`** (beside
+`corpus.json`, through `ctx.storage('corpus')`, the F1 awaited-receipt corridor, main-readable at activation, absence answered as empty text
+rather than a throw). A refused record write answers **`cascade-record-failed`** + `hostReason` on the tool that caused it (and `recordWrite`
+on commit/rollback) with the bundle kept in memory — no swallow, no `[object Object]`. The `cascades` family is **reduced** (no `durable`): it
+is the agent's read-only boundary + the record's seed shape. `cascade_list` marks a foreign-epoch bundle `stale:true` while `cascade_rollback`
+still refuses `cascade-stale`. Measured: two-boot relaunch reads the committed bundle back (`status:'answered', state:'committed'`, same
+`commitRevision:3`), `cascade-persist` **10/10**, corpus-unit **84/84** (20 new), `verify` **820/820**; no run logs `cascades record write
+threw`.
+
+## D-80 — MED (PACKAGE, diagnostics): the store crossing's refusal is UNPRINTABLE, and a JSON record with a `null` member cannot be written as a value
+
+**STATUS `2026-12-16` — OBSERVED (`provident-electron@0.1.10` / `provident-storeroom`, while fixing D-79).** The JavaScript crossing throws a
+plain object (`{status, message, log, address}`), so a host that logs `'… threw: ' + error` prints **`[object Object]`** — D-79 survived a whole
+unit behind that one string, and its own defect entry recorded the wrong cause because of it. Second half: the crossing's value vocabulary
+("strings, booleans, finite numbers, plain objects and arrays") **admits no `null`**, so a record whose shape legitimately holds a null (an open
+bundle's `preImages`) cannot be written as a value **or** an address — only a JSON **string leaf** lands. **Ask (one of):** make the JS arm's
+refusal renderable (`toString`/`Error`-like) so a log line names the member and the status; and state in `docs/guides/modules.md` that a
+nullable JSON record cannot be a store VALUE and that a string leaf is the route (the same wall awaits any module with a nullable record shape).
+
+## D-77 — FIXED `2026-12-16` (replica: the boot open is READ-DRIVEN; the stage's settle is a watch) — (HOST-SIDE, boot open / boot timing)
+
+**STATUS `2026-12-16` — OBSERVED (C1b's gate), proven independent of that unit by an A/B run.** With the persisted workspace record landing at
+**≥6.5 s** (D-61's realm-port window; measured 6,512 ms) the shell's bounded boot-open poll misses it and `stage-doc` stays `display:none` for
+the rest of the poll, so two rows read `pageDisplay:none, h:0`. An A/B with the PRE-C1b module rebuilt and redeployed is red on the same row;
+record landings at 4.4–4.9 s give 156/156 twice. **Ask:** await the workspace read in the boot open instead of polling a fixed budget, or let
+the battery write its record earlier (the rows are correct; their readiness is not). D-61/D-70's class.
+
+**D-77 STATUS `2026-12-16` — FIXED, and the filed diagnosis named only one of two gates.** **(1) The budget:** `scheduleBootOpen` /
+`bootOpenAttempt` was a 300 ms × 100 wall-clock poll whose expiry was **terminal**, so a `workspace` record landing after it was never opened,
+and the give-up was **silent** when the record named nothing. It is now re-armed by the **completion of the three reads it depends on** — the
+corpus event (the mirror `docById` answers from; the authored seed is never opened), the workspace record's read (boot **and** the store
+listener's re-read), and the session record's read (whose `current` outranks `defaultDocumentId`) — with **both records settled** before
+anything opens. The timer is the **slow path only** (a read that never answers; a named id the corpus has not delivered), bounded at 30 s; its
+give-up **names** the reason, stops the timers, and is **revived by a later read completion** — so a record landing after the conclusion still
+opens. **(2) The visibility half (`pageDisplay:none, h:0`) was the host's own landing settle**, not the boot open: `provident-stage`'s
+`settlePageFocus` stopped at the FIRST sighting, while the foundation settles its landing row **~2.3 s after the modules load** (measured
+10.5–11.1 s wall clock in every boot) — a document opened *before* that settle had its page hidden afterwards with nothing left to re-focus it.
+It is now a bounded **watch** (7 checks ≈ 4.9 s) that re-focuses only when the page is off screen **and only while its own row is still the
+active tab**. **Evidence:** `verify:boot-open-unit` **19/19** (12 RED on the old gate), `verify:boot-open` **9/9** (2 were red), and the two
+U7a boot rows green in `verify:rich` with a record landing at **10,354 ms**.
+
+## D-82 — LOW (HOST-SIDE, `astrographer-corpus`): the `set_doc_meta` folder-move row flakes against the shell's coalesced content save
+
+**STATUS `2026-12-16` — OBSERVED (E1a's gate and earlier passes), NOT patched.** `verify` intermittently loses one corpus-write row —
+`set_doc_meta moves a document between folders` (E1a) or `rag_replace_in_corpus rewrites the corpus` (C2-lite) — and both re-run green with no
+code change. The competing write was measured **1 ms** old and the `corpus-busy` gate answered correctly, so the gate is doing its job; the
+contention is between an AGENT mutation and the SHELL's coalesced trailing content save (the only asynchronous corpus writer). **Fix shape
+(host-side):** shorten the shell's coalescing window, or have the corpus gate **retry a `corpus-busy` write once** before refusing. Recorded
+because two handovers named it and `DEFECTS.md` carried no row.
+
+## D-81 — MED (FOUNDATION, stage landing settle): the host settles its landing row ~2.3 s AFTER the modules load, hiding a page a module opened before it
+
+**STATUS `2026-12-16` — OBSERVED while fixing D-77, workaround in our stage, NOT patched (foundation-owned).** Measured in **every** boot of a
+nine-module deployment: the foundation settles its own landing row at **10.5–11.1 s wall clock**, i.e. **~2.3 s after the modules load**, and
+that settle re-shows the landing tab — so a document a module opened into the window before it has its page set `display:none` with **no event,
+no refusal and nothing left to re-focus it**. The consumer has to run a bounded watch and re-focus when the page is off screen while its own row
+is still the active tab (what `provident-stage` now does, 7 checks ≈ 4.9 s). **Consequence for any downstream:** "open a page on boot" is a
+race against a settle that arrives after the module set is ready, and the only symptom is a hidden page. **Ask:** settle the landing row
+**before** the modules load (or emit a settle event a module can observe, and do not re-show the landing tab over a tab a module has since
+made current). Related: **D-63** (a declared stage page's apply emits no descriptor at all), which is why this had to be discovered by
+measurement.
+
+## D-78 — MED (HOST-SIDE, cascade integrity): an engine `archive` of a linked target orphans its linkers, and the delete-heal does not cover archive
+
+**STATUS `2026-12-16` — OBSERVED (C1b), NOT patched.** C1b emits one `Link` per `links[]` entry, so a linker becomes **unpublishable** when
+its target is broken (`UnresolvedReference`). The engine-side **delete** is healed (the mirror forgets, the next pass re-creates the document,
+and the linker's `Link` re-points to the new head chunk). **Archive is not:** an archived target's nodes leave the live set, so the linker's
+`Link` derives broken with no heal path. **Ask:** mirror the delete-heal for archive (re-create on the next pass, or treat an archived target as
+a skip with `reason:'target-archived'`), and surface it in the cascade's impact text so an operator sees it before committing.
+
+## D-74 — HOST HALF OPEN / REPLICA FIXED `2026-12-16` (Slice 0 F1+F4) — (HOST-SIDE, corpus durability): a refused durable write is unobservable — `persist` swallows it and the host answers a RESOLVED refusal
+
+**STATUS `2026-12-16` — OBSERVED (post-review of `SPEC-impact-cascade.md`), NOT yet fixed.** `modules/astrographer-corpus/index.ts:132-135`
+writes the corpus as `store.write('corpus.json', …).catch(function () {})`, but the storage door is `async` and answers a **resolved**
+refusal (`{status:'refused', reason:'storage-body-refused'|'storage-failed'|…}`, `provident-electron/dist/main/main.mjs:38707-38734`) — so
+the `.catch` never fires and **no code path in the corpus can observe a failed durable write**. The 1 MiB `STORAGE_FILE_LIMIT`
+(`main.mjs:38648`) is therefore a silent cliff: past it, every edit is remembered in memory and lost on restart. **Ask (host-side fix
+shape):** the storage door should reject on a refused write (or the guide must say a refusal is a value and every caller must check it) —
+and the port should write temp+rename, since a crash mid-`writeFile` leaves `corpus.json` truncated and the boot path replaces the whole
+corpus with the authored seed (`:146`). Fixed in this repo as part of Slice 0 F1 (awaited receipt) and F4; the torn-write half remains
+host-owned.
+
+## D-75 — FIXED `2026-12-16` (Slice 0 F3, replica) — (HOST-SIDE, corpus readiness): the boot seed window lets a write persist the authored seed over the durable corpus
+
+**STATUS `2026-12-16` — OBSERVED (post-review), NOT yet fixed.** `byId` is the authored 5-document seed until the async
+`store.read('corpus.json')` settles (`modules/astrographer-corpus/index.ts:136-150`), and the realm data port committed its first write
+**4.3–4.8 s after boot** in the D-61 re-measurement. A mutation in that window mutates the seed and persists it over the real corpus; the
+shell already had to *poll* for corpus readiness at boot (D-70). **Fixed in this repo as Slice 0 F3** (a `loaded` gate on every mutating
+tool + `rag_health.corpusState`); recorded here because the hazard is structural and any new mutating surface inherits it.
+
+## D-76 — FIXED `2026-12-16` (Slice 0 F4, replica) — (HOST-SIDE, corpus journal ordering): the journal is written BEFORE the corpus, so history can claim an edit that never landed
+
+**STATUS `2026-12-16` — OBSERVED (post-review), NOT yet fixed.** Every mutation calls `journalAdd(...)` and then `persist(...)` (e.g.
+`:312-313`, `:967-968`), and the journal is a **separate durable record** (`ctx.store.write(['astrographer-journal'], 'file', …)` with a
+real receipt, `:95-119`). A refused corpus write therefore leaves durable history asserting an edit the corpus never took — and the History
+pane and `rag_related`'s recency read that history. **Fixed in this repo as Slice 0 F4** (corpus first, journal after the receipt).
+
+## D-73 — MED (HOST-SIDE, `astrographer-corpus`'s tree fold): a collapsed folder's members were re-painted as UNFILED rows, so the fold hid nothing
+
+**STATUS `2026-12-15` — FIXED in this repo (U7b), regression-tested; not a foundation defect.** Observed while porting the shell's folder
+collapse into the tree's owner. `renderNav`'s placement set was filled only inside the UNCUT member loop, so a folded folder's documents
+were never marked placed and the trailing "unfiled" pass painted them again as loose rows at the end of the tree. Symptom (live,
+`provident-electron@0.1.10`): a real press on `corpus-nav-slot-0` (`Guides`) flipped the head to `▸ Guides (3)` and the member row
+`Architecture` STAYED on screen — the fold was cosmetic. **Repro:** `npm run verify:rich`'s U7b fold row on the pre-fix build
+(`headCollapsed:true, architecture:true`). **Cause:** `modules/astrographer-corpus/index.ts` `renderNav`, the `seen[...]` assignment after
+the `if (collapsed[folder]) continue;` branch — inherited from the shell's version, so the capability had never actually worked. **Fix:**
+every member is marked placed BEFORE the fold branch, and the folded branch skips only the ROW emission. **Rows:** `verify:rich`'s "a REAL
+press on a folder head collapses it … the OWNER records the state" and "a second REAL press expands it"; `verify:template`'s fold/restore
+rows.
+
+## D-71 — CLOSED `2026-12-15` (U7a) — the operator's document page is the STAGE module's
+
+**Was:** opening a document composed the shell's legacy page (`stage-title`/`stage-mode`/`stage-edit` … `stage-conflict`) while the module
+surfaces were absent, and its `stage-mode` button changed a label without writing the record (three states disagreed). **Now:** the shell
+authors no document page at all (`stage-document` removed from the graph, with its whole forest, its 7 actions, its DOM reads and the
+`pane-editor` pane), and an open is the quiet event `module:astrographer-shell.document-open
+{documentId,title,summary,body,html,mode,caret,scroll,source}` which `provident-stage` adopts on its `stage_show {page:'document'}` path
+and paints as `stage-doc`. Measured: no retired id is authored, composed, a `list_targets` row or an action; the mode the operator reads
+(`stage-shell-mode`) is the setting's, and `stage_read.setting.mode` = the record = the page line. Regression: `verify.mjs`'s U7a block
+and `verify:rich`'s 12 live U7a rows.
+
+## D-72 — CLOSED `2026-12-15` (U7a) — a mode press no longer replaces the open document
+
+**Was:** on the shell-opened route the stage's `current` was null, so `mode-applied` → `repaintForMode()` fell through to the landing page
+(`doc-architecture` 0 px). **Now:** `repaintForMode()` is page-aware and never navigates (`if (current) paintDocument(); else if (pageId
+=== PAGE_WORKSPACE || pageId === '') paintLanding();`), and since the operator's open IS the module's `current`, a mode press re-routes
+the standing surface. Live regression: a REAL press on each of the three settings options keeps `stage-shell-title`/`stage-doc` standing.
+
+## D-70 — CLOSED `2026-12-15` (U7a) — the persisted default document opens on boot
+
+**Was:** a one-shot open inside `onStageRendered` fired before the corpus was readable, so `defaultDocumentId` never opened and
+`verify:template` was 7/9. **Now:** a bounded, polled, re-armed attempt (`scheduleBootOpen`/`bootOpenAttempt`: 300 ms poll, 30 s bound,
+re-armed by the corpus event, the workspace read, the session read and every stage render; a miss is logged by name) waits for the
+corpus, opens the session's last document first and then `defaultDocumentId`, and carries the setting's mode. `verify:template` **9/9**.
+
+## D-61 — MED (data tool / readiness): the realm data port starts answering ~11 s AFTER the app reports readiness, and every ask before it costs a 3 s `realm-timeout`
+
+**STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.9` (nine-module deployment), deterministic (3/3 runs).** Measured by asking
+`provident.data.write {path:['workspace'], tier:'file'}` as soon as MCP answers and then every ~400 ms: `no-store-host` at 2.9 s →
+`realm-timeout` at 3.4 s → `realm-timeout` at 6.9 s → `realm-timeout` at 10.3 s → **`committed` at 13.7 s** (runs: 13,743 / 13,749 /
+13,685 ms; MCP up at 2.84–2.89 s; preflight's own readiness fires at 936 ms). Each refusal is the port's bounded wait
+(`REALM_DATA_TIMEOUT_MS = 3000`), so a consumer polling the write burns 3 s per attempt. Two consequences: (a) a battery that waits a
+fixed interval lands ON the boundary — `verify:rich`'s 11 s wait failed intermittently (2 of 8 back-to-back runs) on its FIRST row and
+passed in isolation, which is the shape of a green suite that is not actually ready; (b) the refusal vocabulary cannot distinguish
+"the renderer is still booting" from "the renderer is gone" — `no-store-host` only marks the window before the port exists, and after
+that `realm-timeout` is the same answer a dead renderer gives. **RE-MEASURED `2026-12-15` (the same probe, five fresh boots on `provident-electron@0.1.10`):** the first
+`provident.data.write {path:['workspace'], tier:'file'}` commits after **4.3 / 4.5 / 4.5 / 4.7 / 4.8 s** (2 attempts each at the
+400 ms poll), i.e. faster than the 13.7 s recorded above on 0.1.9 but still ~2 s AFTER MCP readiness (2.8-2.9 s in that
+record; preflight at 936 ms) — the obligation ("poll a write until it commits; readiness ≠ realm readiness") is unchanged, the
+figure on this deployment is now ~4.5 s. **Ask (one of):** carry a realm-data readiness member on the census /
+`provident.status` (or make preflight's readiness wait for it); or retry inside the port's wait while the renderer reports loading; or
+state the obligation in the guide ("poll a data call until it commits; readiness ≠ realm readiness") and name the boot-to-realm bound
+on this deployment (~11 s).
+
+**D-58, EXTENDED `2026-12-15` (W2 — an emit cannot be addressed to ONE subscriber).** Both editors subscribe to the single
+`module:provident-stage.editor-set`; a payload shaped for one is delivered to both, and pre-W2 the markdown editor adopted an HTML
+document's plain text as its model and re-announced it (feeding the stage an up-converted body on the next paint). Workaround: the
+payload NAMES its route (`editor`) and each editor ignores a mismatch. **Ask (addition):** a declared subscription filter or a
+per-subscriber target, or name the obligation in the guide ("a module sharing an event name must filter by a payload field").
+
+## D-59 — LOW (broker journal): an event payload over 2048 chars is journaled as the string `[over-cap]`
+
+**STATUS `2026-12-15` — OBSERVED (the cluster channel).** `provident.broker.journal` REPLACES a record's payload with the literal string
+`"[over-cap]"` instead of truncating it, so a legitimate answer (a 275-node cluster reply) is unreadable on the one surface built to show
+the wire: no `requestId`, no counts, no `truncated`. **Ask (one of):** truncate to `{truncated:true, bytes, head}`; or raise the bound per
+row with the ring's total bounded; or state the projection beside the journal tool's description.
+
+## D-57 — LOW (broker journal): a REALM-ONLY wire reads `unrouted`, so a cross-module REQUEST has no delivery signal
+
+**STATUS `2026-12-14` — OBSERVED on `provident-electron@0.1.8` (U6c).** The stage's mode is a REQUEST/REPLY pair between two CLIENTS
+(`module:provident-stage.mode-request` → the shell's client → `module:astrographer-shell.mode-applied`). Delivery works (four requests
+→ four answers, the record written each time), but every request row in `provident.broker.journal` reads `outcome:"unrouted"` — the MAIN
+side's verdict (D-48's class), for a wire the realm DID deliver. Two consequences: (a) a requester has no positive delivery signal;
+(b) there is no refusal/timeout arm at all — with the owner module ABSENT the request goes to nobody and the requester waits forever,
+indistinguishable from "in flight". **Ask (one of):** project a per-side `deliveredTo`/`subscribers` count on the emit receipt and the
+journal row; or spell the realm-only arm separately (`delivered-realm`); or state in `docs/guides/modules.md` §4 that a request/reply
+carries no delivery/absence signal and that a requester must time out for itself.
+
+## D-56 — MED (render surface): a render intent issued BEFORE the pane/stage composition lands is refused `render-target-unknown`, with no readiness signal
+
+**EXTENSION `2026-12-15` (graph view).** The same path is taken by a page-owning module's boot paint (`graph-page` at evaluation);
+the retry is host-side (anchor on `stage-rendered`).
+
+**STATUS `2026-12-14` — OBSERVED on `provident-electron@0.1.8` (U6b).** A module's first `ctx.render.mount(...)` from its CLIENT evaluation
+answers `{status:'refused', reason:'render-target-unknown'}` because the host has not composed the pane space yet; nothing tells a module
+when its space stands (the only later signal is `pane-rendered`, AFTER an apply). Reproduced: `astrographer-shell`'s boot paint ran from
+evaluation and the tree stayed blank until the first `pane-rendered` event; fixed HOST-side in the replica by anchoring the first paint on
+the composition event. **Suspected cause:** `render.mount` checks `runtime.liveNodeHandle(parent)` at call time
+(`src/renderer/render-pipeline.ts` ~L459) and queues nothing for a not-yet-composed target. **Ask (one of):** queue intents per module until
+the space is composed; or document the `pane-rendered`-anchored boot paint in `docs/guides/modules.md` §3.1.
+
+## D-54 — MED (SSR fragment): the dynamic stylesheet is NEVER purged, so `ssrHtml` grows for the life of a session and diverges from the DOM
+
+**STATUS `2026-12-14` — OBSERVED on `provident-electron@0.1.8` (U5).** `ssrHtml` is 99.5% one `<style id="preempt-dynamic-styles">`
+block (287,747 of 289,333 chars at boot) and grows monotonically while the DOM does not: one app-suite run takes it **203,096 →
+654,895 chars** (DOM 60,619 → 72,362); with four more panes **338,699 → 883,646** by 60% of the same run. **Cause (read):**
+`SSRFragmentAdapter` pushes a rule per minted element and has no inverse — `removeEl` detaches the node but leaves the element's rule in
+the buffer, and `toString()` emits the whole buffer. **Consequence:** the agent's SSR view carries rules for nodes that no longer exist
+(C-10's "`ssrHtml` cannot diverge from the operator's DOM" broken in the direction that matters), and the read crosses the MCP guard
+(D-55). **Ask (one of):** purge an element's rules in `removeEl`; emit only in-tree elements' rules; or state the growth beside C-10.
+**UPDATE `2026-12-15` (graph view, third measurement).** A 55-node authored page costs **~600 KB of `ssrHtml` across three paints**
+(112 → 712 KB) — ~16× its own ~12 KB markup — and the buffer is **not monotonic** (it FELL 155 KB between two reads), consistent with
+`floating` being whatever is detached at that instant. Two measured rules keep a graph view alive: a HIDDEN page is not repainted
+(deltas mark it dirty), and the shared body look lives in the module sheet rather than inline style.
+
+**UPDATE `2026-12-14` (U6a, re-measured on `0.1.8` as deployed).** With the duplicate panes retired the suite is green and ends its read at
+**renderedHtml 73,127 / ssrHtml 641,896 / payload 767,921** of 1,000,000 (boot 50,185 / 153,810 / 218,712; `truncated:false`). The GROWTH
+claim holds; the *named mechanism* does not reproduce here: at boot `ssrHtml` carries **no** `<style id="preempt-dynamic-styles">` block
+(`stylesBuffer` empty; one 358-byte module stylesheet, 14,878 chars of inline `style=` attributes) and it stayed empty across 36
+dispatches. Read from the deployed build, `SSRFragment.toString()` emits `stylesPrefix + rootHtml(root) + floating`, where `floating` is
+**every created fragment with no parent** — the surplus (103 KB at boot, **569 KB** by the suite's end) is **detached SUBTREE MARKUP**, not
+accumulated CSS. **Ask (one of):** emit only in-tree fragments; purge on detach; or state in C-10 that `ssrHtml` is a superset carrying
+detached subtrees.
+
+
+## D-55 — MED (MCP read): over the 1 MB guard `provident.get_rendered_html` drops `renderedHtml` entirely instead of refusing by name
+
+**STATUS `2026-12-14` — OBSERVED (U5).** Over the guard the tool answers `{census, digest, preview, truncated:true}` with **no
+`renderedHtml` and no `ssrHtml`**; every consumer reads `payload.renderedHtml`, so this repo's main battery died with
+`Cannot read properties of undefined (reading 'slice')` and lost its remaining rows. The bound (`largePayloadBytes = 1e6`) is not
+settable by a deployment and the description does not say the DOM disappears. **Ask (one of):** digest only `ssrHtml` and keep
+`renderedHtml`; answer a NAMED refusal (`payload-over-cap`) naming the bound; expose the bound and document the arm.
+
+**Measured capacity for this app (U5 finding, not a defect):** the app's own suite ends at **727 KB of payload — 273 KB of headroom**,
+and a pane costs ~110 KB across a run, so the app carries **at most ~13 panes** against the 1 MB guard while the strangler's map now
+needs **18**. The DUPLICATE pane sets are the binding constraint: retiring the app's four gnosis panes (U6's pane half) puts the suite
+back under the ceiling (measured).
+**UPDATE `2026-12-15` (graph view).** A SINGLE 120-node authored page reaches the digest arm on a session already at ~680 KB; the graph
+view's own cap (120 nodes / 240 edges, `counts` + `truncated`) exists because of it.
+
+**UPDATE `2026-12-14` (U6a).** A guard row now measures this arm at BOTH ends of every main-suite run (`the agent read is under the 1 MB
+guard`): it fails by name with `renderedHtml=… ssrHtml=… payload=… truncated=true` instead of letting a later row die on `reading 'slice'`.
+With the duplicate panes retired the suite ends **232 KB under the bound**; the bound still arrives between 10 and 14 panes at this suite's
+length.
+
+
+## D-51 — LOW (store crossing): a write whose value carries `null` anywhere is refused, naming only the FIRST offender
+
+**STATUS `2026-12-14` — OBSERVED (U4); the replica canonicalizes.** The family's writer is the CLIENT half, so every record crosses
+the realm→main channel, whose value vocabulary is "strings, booleans, finite numbers, plain objects and arrays": a `null` member
+refuses the WHOLE write (the family keeps its previous record) while naming one path. `null` is the natural spelling of "no filters"/
+"no current document", so a nullable record member is unrepresentable unless every writer canonicalizes. **Ask:** admit `null` (it is
+JSON-portable), or document "absent means no value" in `docs/guides/modules.md` §4.1, and report EVERY offending path.
+
+## D-52 — LOW (data tool): an unqualified `provident.data.read` of a `mem` family answers `realm-timeout`
+
+**STATUS `2026-12-14` — OBSERVED (U4); the battery names the tier.** The guide says an omitted read tier is "the store's own
+UNQUALIFIED read (the lowest persistence present)", so a `mem` family should answer without a tier — measured: no tier →
+`{"status":"refused","reason":"realm-timeout"}`; `tier:'mem'` → `{"status":"read", …}` in the same instant. **Ask:** answer the
+unqualified read from the tiers that exist, or name the tier requirement in the refusal; and note that members come back as the
+store's `{_tier, value}` tree (a consumer unwraps once).
+
+## D-53 — LOW (docs/diagnosability): `provident.broker.journal` replaces any `data` projection over 2048 chars with `'[over-cap]'`
+
+**STATUS `2026-12-14` — OBSERVED (U4).** The journal projects each record's `data` through a 2048-character cap and replaces a larger
+payload with the string `'[over-cap]'` (not truncation), documented nowhere; the tool description says only "a bounded portable `data`
+projection". A result set exceeding the cap makes the crossing read carry no payload at all. **Ask (docs-first):** state the cap and
+the marker, and consider a `dataSeq`/`dataOmitted` member so a reader can tell "no data" from "data withheld".
+
+## D-48 — LOW (broker journal): a recorded row names the EMITTER, never the SIDE that recorded it
+
+**STATUS `2026-12-14` — OBSERVED on `provident-electron@0.1.8` (U3).** A half-local surface event (`provident-stage.editor-set`)
+is emitted by the realm, delivered to both editors' realm halves, and recorded **7× `unrouted`** in `provident.broker.journal` — every
+row is the FAR (main) side's record, and the realm's `delivered` record is not in the main journal, so a reader cannot tell which side
+answered. `BrokerRecord.from` is the emitter side; no member states the recording side. **Ask:** carry `side`/`wrote` on the projection,
+or answer both sides' outcomes as two rows for one span. **Why it matters:** the split review's instrument "assert `unrouted` is zero"
+is unusable for a surface event as written; U3 asserts the crossing wires instead.
+
+## D-49 — MED (renderer composition): a template whose `stage` action is not installed at the composition instant is refused FOREVER, silently
+
+**STATUS `2026-12-14` — OBSERVED on `provident-electron@0.1.8` (U3), on a RETAINED profile (second boot).**
+`template stage: 'stage-workspace'|'stage-doc'|'stage-runtime' refused — template-stage-unresolved` on every composition, while
+`get_rendered_html` shows the stage's authored page (the author applies) and `stage_read` answers `pageId:""`, `surfaces:{}`,
+`receipt:null` — the module cannot read its own nodes back, so no receipt and no editor routing follow, with no journal record.
+**Cause (suspected):** the stage table is composed once per shape turn over the action table as it then stands; nothing re-composes
+when a later activation installs actions. **Ask:** re-run the composition after an activation installs actions (or retry a refused
+template when a new action appears), and record the refusal in the journal, not only the console.
+
+## D-50 — LOW (census projection): `module.list` does not project `requires`
+
+**STATUS `2026-12-14` — OBSERVED (U3).** The census row is the capability record, so a dependency edge and its range are only readable
+from the deployed artifact (U3's battery reads `runtime/modules/provident-stage.json`). **Ask:** add `requires` to the census row (it is
+part of the admitted declaration), or state the omission in `docs/guides/modules.md` §3.
+
+## D-46 — MED (store): `capabilities.addresses` has NO cross-module co-ownership check, so two live modules write one address silently
+
+**STATUS `2026-12-14` — OBSERVED on `provident-electron@0.1.8` (U2).** `astrographer-app` and `astrographer-corpus` both declare
+`addresses: [['astrographer-journal']]` and both legitimately write it during the strangler. Nothing refuses the second claim and
+nothing logs it: both receipts are returned and the profile holds ONE record whose last writer wins. The store's scope rule (`D-468`)
+answers `store-foreign` for an UNDECLARED prefix, but has no notion of a prefix already claimed.
+
+**Ask (one of):** project the claim set (a `provident.address.readers`-style read) so a consumer can assert one writer; or log
+`address-shared` at admission naming both modules; or state the co-ownership rule in `docs/guides/modules.md` §4.1 beside "Declare the
+data first".
+
+## D-47 — LOW (panes): two modules declaring the SAME `panes[].paneId` is resolved by CENSUS ORDER, silently
+
+**STATUS `2026-12-14` — OBSERVED BY READING (U2 avoids it by declaring its own pane ids).** `paneDeclarationsOf` keeps BOTH
+declarations, the composition seats the first and short-circuits later ones, and `paneBody(module, paneId)` answers ONLY the first
+declarer. So a second declarer's `render.pane(...)` is `render-foreign` at every mutation, with no boot-time note that its pane was
+never its own — exactly the shape a strangler hits when a pane moves between modules.
+
+**Ask (one of):** name the duplicate at composition (`pane-claimed`, subject `paneId:module`); or state in `modules.md` §4 that a
+`paneId` is globally owned by the FIRST declaration and that a second declarer owns nothing.
+
+## D-43 — MED (engine boot): with a provider configured, `gnosis-server` prints its transport token only AFTER a provider call, so the documented handshake fails
+
+**STATUS `2026-12-14` — OBSERVED on the engine tree's `ontology/rename-migration` build (`4a26bf1`, binary 13:57); the consumer
+defaults to the stub until this is ordered.** The engine prints `gnosis-server: transport token: …` on stdout as its handshake
+(the replica's bridge reads exactly that frame). With a local Ollama provider configured, the frame does not appear inside any
+reasonable window:
+
+| configuration | measured |
+| --- | --- |
+| no provider env | token **immediately**; status Ready |
+| `GNOSIS_SERVER_OLLAMA_URL` + `_MODEL` (provider reachable: `/api/tags` 200) | **no token in 25 s** (stdout empty, stderr empty) |
+| … + `GNOSIS_SERVER_OLLAMA_TIMEOUT_MS=2000` | token **immediate**, but the engine settles **Degraded** — `lastError: "the store's vector width does not match the provider's"` (the bounded probe cannot measure the provider width) |
+| … + `TIMEOUT_MS=15000` | **no token** within the consumer's window (the boot waits for the probe) |
+
+So the handshake and a real provider are mutually exclusive on this build: the consumer must choose "no token" or "degraded".
+Earlier builds (pre-`4a26bf1`) emitted the token first and then settled Ready with the same provider.
+
+**Ask (boot ordering, one of).** emit the transport token FIRST and perform the provider probe/migration afterwards (readiness is
+already a separate state); or bound the boot probe internally to a small ceiling and keep the width measurement lazy (the
+mismatch is already detected at the first embed boundary per D-41); or run the probe in the background and let `state` start
+`Degraded`/`Starting` until it completes (the status surface already has the vocabulary).
+
+**ENGINE FIX `2026-12-14` — FIXED in Gnosis `cbd8a8b` (branch `fix/d43-handshake`).** The token is now the boot's first work:
+`generate → validate → hand-over (write + flush) → provider probe / width measurement / R-3 probe → store open → boot wiring
+→ layer installation → bind`. Measured against a stub whose `/api/tags` is delayed 4 s: the token is readable in **34.9 ms**
+and at that instant `tags_seen=1`, **`embeds=0`** — no embed was requested before the handshake. The no-provider boot emits the
+token in 7.9 ms; a store-open refusal still prints its one-line diagnostic and exits 1 (the token has already been emitted; the
+consumer discards it on EOF/exit). `§8.3` carries the dated order amendment and the rationale. Status latency is still bounded by
+the provider calls (up to 4 × the per-request timeout; token unaffected), so keep polling `/engine/status` for readiness. No wire
+change; D-41's mismatch logic is untouched.
+
+**Consumer state (in place).** `scripts/gnosis-bridge.mjs` defaults to the deterministic stub (a working engine under test), takes
+`PROVIDENT_EMBEDDINGS=ollama` to opt into the real provider, and sets `GNOSIS_SERVER_OLLAMA_TIMEOUT_MS=15000` when it does. The
+live battery's vector/hybrid rows accept either the answered trace or the honest refusal, so the suite stays meaningful in both
+modes.
+
+## D-42 — MED (packaged tooling): `preflight`'s BOOT half spawns with stdin IGNORED, so a stdio MCP app exits before the census line
+
+**STATUS `2026-12-14` — FIXED in the `0.1.7` tree (foundation `D-551`).** Both spawn forms now use `['pipe','pipe','pipe']` and the parent never writes or ends stdin, so a stdio-MCP app keeps its client and stays up; the timeout verdict now carries the last stderr lines. `D42-1`/`D42-2` pin both. The real gate on the foundation's tree is GREEN with a 1,270 ms boot. Both halves are **published**: 0.1.7 carries the stdin pipe; **0.1.8 (`latest`) carries readiness** as `[provident-census]` **or** `[provident-main] renderer ready` (and `--ready=<regex>`). The published 0.1.8 shim, run from THIS deployment with the external Electron, reaches the full gate GREEN via `[provident-main] renderer ready` (4,788 ms) with the stale `runtime/` untouched. Recomposing `runtime/` from 0.1.7+ still supplies the census line as the primary marker but is no longer required; `--static-only` is no longer required.
+
+**FIXED and PUBLISHED in `provident-electron@0.1.8` (2026-12-14), verified here through the shim:** the boot gate now reaches
+readiness on the app's OWN marker — `live boot reached readiness via "[provident-main] renderer ready" in 2811 ms` →
+**`PREFLIGHT: GREEN`** — with the static half unchanged. `npm run preflight` is the FULL gate (static + live boot, using
+`PROVIDENT_ELECTRON` for this repo's external Electron) and `npm run check` runs it before typecheck, so every trio is boot-gated;
+the batteries keep `--static-only` for speed. Both halves of D-42 are therefore closed: the stdin fix (`0.1.7`) and the readiness
+marker (`0.1.8`).
+
+**STATUS `2026-12-14` — OBSERVED on `provident-electron@0.1.6`.** The external-Electron pass-through that `0.1.6` added works
+(`PROVIDENT_ELECTRON`/`--command=<exe>` is accepted), but the boot half then answers, in order:
+
+```
+PREFLIGHT: FAILED — live boot failed: timeout — no readiness line within 15000 ms          (default ceiling)
+PREFLIGHT: FAILED — live boot failed: early-exit — exit=0 — [provident-mcp] stdio transport ready
+                                                     | [provident-main] stdin closed — MCP client disconnected; exiting
+```
+
+**Cause (read from the gate and from the app's own lines).** `preflightBoot` spawns with `stdio: ['ignore', 'pipe', 'pipe']` —
+**stdin is /dev/null** — while it passes `--mcp-transport=stdio` to the very app. A stdio MCP app reads stdin as its transport
+client; a closed stdin IS "client disconnected", so this repo's app exits cleanly (exit 0) immediately after announcing
+`stdio transport ready`. The census line (on stderr, which the gate reads correctly) is never printed because the app has
+already decided there is no client. The default 15 s ceiling then reads as a timeout on the first attempt and as early-exit once
+the ceiling is raised — neither names the real cause.
+
+**Ask (one line).** Keep stdin OPEN for the boot (`stdio: ['pipe', 'pipe', 'pipe']`, never ending it until readiness or the
+ceiling), or offer `--transport=http`/a readiness-by-port mode; and include the last stderr lines in the timeout verdict as well
+(the early-exit branch already does, which is how the cause was found).
+
+**UPDATE `2026-12-14` (`0.1.7`) — the STDIN half is fixed; the READINESS MARKER is the remaining half.** On `0.1.7` the app no
+longer exits on the gate's stdin: the boot now reaches `[provident-mcp] stdio transport ready` → `title bar overlay` →
+**`[provident-main] renderer ready — MCP backend armed`**, and the verdict is `timeout — no readiness line within 15000 ms` (exit 1)
+— i.e. the app boots and the gate's `/\[provident-census\]/` marker never fires for this deployment. Two candidate causes, both
+cheap to settle upstream: the census line is emitted only in some boot paths (it is not in this run's stderr), or 15 s is below
+this app's seeding+hydration window. Proposed fix (one of): print the census line unconditionally at boot (it is the gate's
+contract, so it should not be conditional); accept a broader readiness marker (`renderer ready — MCP backend armed`); or let the
+caller pass `--ready=<regex>`. Consumer state unchanged: the static gate is our proof and the batteries' own boots are the live
+proof.
+
+**Consumer state.** Our gate stays `--static-only` (green, both A5 directions) and the live boot proof lives in the batteries'
+own boots — so nothing is blocked here; only the packaged boot half is unusable for a stdio app until this lands.
+
+## D-41 — LOW (engine diagnosability): a PERSISTED-vector dimension mismatch is reported as `embedding_unavailable` ("provider unreachable")
+
+**MERGED (2026-12-14): `f49692d` — PR #4 merged `fix/d41-dimension-mismatch` into `main`.** The owning project's `main` now
+carries the fix; this consumer's engine worktree is on `main` @ `f49692d` (built), and the live battery is **34/34** with the
+engine `READY` and `vector`/`hybrid` answering their traces. The pre-verification `ontology/rename-migration` WIP is preserved in
+`stash@{0}` for its own worktree (`Gnosis-m2`), untouched by this verification.
+
+**ENGINE-SIDE VERIFICATION (this repo, `2026-12-14`, engine `6e55214` on `fix/d41-dimension-mismatch`).** Reproduced the exact
+scenario and got the named outcome, both halves:
+
+| step | measured |
+| --- | --- |
+| run 1 — bridge forced to the 16-dim stub, a FIXED store (`GNOSIS_SERVER_STORE_PATH`), corpus sync | store holds 16-dim vectors; `vector`/`hybrid` answer normally |
+| run 2 — same store, provider now the local Ollama (`embeddinggemma-2:270m`) | `POST /rag/query mode=vector` → **HTTP 503** `{"code":"embedding_dimension_mismatch","message":"embedding dimension mismatch: stored vector width 16, provider width 768"}` |
+| engine status in that state | `state: Degraded`, `subsystems: {store:true, graph:true, lexical:true, vector:false, embedding:true}`, `lastError: "the store's vector width does not match the provider's"` |
+
+Boot stayed up (Degraded, not refused), the mismatch names both widths, and `embedding_unavailable` is no longer used for it — the
+diagnosability D-41 asked for, verified on the consumer side. The engine tree was returned to `ontology/rename-migration` with its
+work restored (stashed and popped around the verification).
+
+**PRIOR STATUS `2026-12-14` — OBSERVED on engine `ca1750c` + a local Ollama (`embeddinggemma-2:270m`); cause worked around on the
+consumer side, the MESSAGE is the finding.** With the engine pointed at a real embedding provider but a STORE whose vectors were
+written by a DIFFERENT provider (our stub's 16 dims), every `vector`/`hybrid` query answered
+`{"code":"embedding_unavailable","message":"embedding provider unreachable"}` — a **provider** claim for what was a **vector
+dimension / index** problem: the provider was reachable (the `/api/tags` probe passed, the model was installed, and `flat` queries
+worked). The consumer found it only by giving the bridge a fresh store per run (`GNOSIS_SERVER_STORE_PATH` in a temp dir), after
+which `vector` and `hybrid` answered with their §17.2 traces (`{"Vector":{…}}`, `{"Hybrid":{legs:[graph,vector,lexical]}}`) on the
+first try.
+
+**Ask (diagnosability, not behaviour).** Name the mismatch: e.g.
+`{"code":"embedding_dimension_mismatch","message":"stored vector width 16, provider width 768"}` (or `store_incompatible`), and keep
+`embedding_unavailable` for a genuinely unreachable provider. A consumer otherwise re-provisions providers and stores blindly —
+exactly what happened here.
+
+**ENGINE FIX `2026-12-14` — FIXED in Gnosis `6e55214` (branch `fix/d41-dimension-mismatch`).** A persisted-vector width
+mismatch is now its own outcome: `{"code":"embedding_dimension_mismatch","message":"embedding dimension mismatch: stored vector
+width 16, provider width 768"}` (HTTP 503), and `embedding_unavailable` is reserved for a genuinely unreachable/refusing
+provider. `GET /engine/status` gains a fourth fixed `Degraded` sentence, `the store's vector width does not match the
+provider's` (`vector:false`, `embedding:true`), with precedence invalid-ontology > width-mismatch > unusable > unreachable. The
+durable boot reads the persisted width from relate's index catalog (`node_vec`'s `vector.dimensions`) and serves `Degraded`
+instead of claiming unreachable; the vector/hybrid legs then answer the named 503. The in-memory boot cannot know the persisted
+width and names the mismatch at the first embed boundary. Engine §11 grew 22→23 rows; full suite 939/0/1. Consumers should adopt
+the 23rd code and the fourth sentence (the engine-side ask is filed in Gnosis `docs/HANDOFF.md`).
+
+**Consumer side (in place).** `scripts/gnosis-bridge.mjs` gives every bridge run a fresh engine store unless
+`PROVIDENT_ENGINE_STORE` names one, and prefers a local Ollama (`embeddinggemma-2:270m`) when it answers (`--stub` forces the
+deterministic stub for offline runs). The live battery now exercises `vector` and `hybrid` — the four-variant trace normaliser is
+measured, not merely compiled.
+
+## D-39 — LOW/MED (packaged tooling): `provident-electron/preflight`'s static scan flags OPTIONAL dependencies inside a materialized deployment
+
+**STATUS `2026-12-14` — FIXED and PUBLISHED in `provident-electron@0.1.4` (`latest`, 2026-12-14T02:07:53Z; foundation `D-543`/`D-545`).** The static half now scans the app's ENTRY GRAPH (`main/main.mjs`, `main/preload.cjs`, `renderer/renderer.js`), follows only relative imports inside the deployment, never descends into `node_modules`, and checks the app's declared `dependencies` as a second net; a materialized deployment may only resolve inside its own `node_modules`, and an app-declared optional peer is skipped and NAMED. A5 verified both ways on this deployment: untouched `runtime/` → GREEN (3 entry files, no `@cfworker`/`re2`); `runtime/node_modules/provident-storeroom` removed → FAILED naming it. The package is `latest`; this deployment can now drop its local preflight and call `provident-preflight`.
+
+**Measured here (the packaged gate, both A5 directions; invoke it by REAL PATH until D-40 is fixed):**
+
+| direction | result |
+| --- | --- |
+| clean deployment | `entries=main/main.mjs, main/preload.cjs, renderer/renderer.js  files=3 checked=3` → **`PREFLIGHT: GREEN`**, exit 0 |
+| `runtime/node_modules/provident-storeroom` removed (foundation install present) | **`PREFLIGHT: FAILED`**, exit 1, naming `runtime/main/main.mjs: provident-storeroom does not resolve from the deployment (bare)` |
+
+Both A5 directions hold, so the consumer's local `scripts/preflight.mjs` is DELETED and the chains call the package's gate (see
+D-40 for the invocation caveat).
+The package's `preflight({root})` walks every `.js` file in the deployment — including `runtime/node_modules` — and reports
+`ok:false` for two specifiers this app does not use and does not need:
+
+```
+unresolved: @cfworker/json-schema   (runtime/node_modules/@modelcontextprotocol/sdk/dist/{cjs,esm}/validation/cfworker-provider.js)
+unresolved: re2                     (runtime/node_modules/ajv/dist/runtime/re2.js)
+```
+
+Both are **optional** peers (`peerDependenciesMeta.optional` / guarded `require`) of a transitive dependency, and the app boots
+and passes every battery with them absent (our own deployment-local gate and the live boot both green). A materialized
+deployment therefore gets a FALSE POSITIVE from the shared gate, which is the worst kind for a gate whose whole purpose is to be
+believed.
+
+**The mechanism, read from `dist/bin/preflight.mjs`.** `deployedFiles(dir)` enumerates EVERY file in the deployment; for each,
+`bareSpecifiersOf(text)` extracts import/export specifiers by pattern and each is resolved from that file; the miss list is the
+verdict. `SKIPPED` is a FIXED two-name set (`electron`, `esbuild`) — the file's own comment states the intent: *"Stated, never
+silently skipped."* So the scan's unit is the FILE while the load graph's unit is the REACHABLE module — and both misses above are
+files a Node boot never reaches:
+- `cfworker-provider.js` is a **Cloudflare-Workers-only** provider module; nothing else in the SDK imports it (verified: the path
+  appears in that file alone), so it never enters the load graph;
+- `ajv/dist/runtime/re2.js` does `require("re2")` at TOP LEVEL, but the **guard lives at its importer** (ajv wraps that require and
+  falls back to native `RegExp`), which a per-file scanner cannot see.
+
+**Proposed fix shape (one of).** (a) **entry-graph scope** (recommended): start from `dist/main/main.mjs` + the app's declared
+`dependencies`, walk the imported files inside the deployment, and check their bare specifiers — this is what the consumer's gate
+does, and it still caught the storeroom case in seconds; (b) **optional-peer awareness**: skip a specifier when the importing
+package's manifest marks it `optionalDependencies`/`peerDependenciesMeta.optional`, and NAME it in the verdict beside `skipped`;
+(c) a caller-supplied skip list printed in the verdict (the weakest: it pushes the judgement to every app). (a)+(b) together is the
+recommendation. The BOOT half (`preflightBoot`, the `[provident-census]` READY marker) is unaffected and stays valuable — only the
+static half's scope is wrong.
+
+**Acceptance row for the fix (A5, both directions).** On an untouched materialized deployment the gate is GREEN; with the
+foundation's install present and `runtime/node_modules/provident-storeroom` removed, it FAILS in seconds naming it. Green-on-clean
+plus loud-on-broken is the whole property; a gate that is red on clean is unusable.
+
+## D-40 — MED (packaged tooling): the CLI guard makes `provident-preflight` a SILENT NO-OP when invoked through the bin shim
+
+**STATUS `2026-12-14` — FIXED and PUBLISHED in `provident-electron@0.1.5` (`latest`, 2026-12-14T04:06:37Z; foundation `D-546`/`D-547`).** Every callable tool's entry guard compares REALPATHS (`realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))`), so `node_modules/.bin/provident-preflight` runs the body and its exit code is the gate. Verified through the PUBLISHED shim on a 20-file install: clean → `PREFLIGHT: GREEN` exit 0; `runtime/node_modules/provident-storeroom` moved away → `PREFLIGHT: FAILED` exit 1 naming it; restored → GREEN. Unit rows D40-1 spawns the shim (not the file) and D40-2 pins the five tools. The one-line `provident-preflight --static-only` is now safe; `package.json` can drop the real-file path on its next chain edit.
+
+**PRIOR STATUS `2026-12-14` — OBSERVED on `provident-electron@0.1.4` (fixed in 0.1.5; kept for the record).** The packaged gate's CLI body runs only when
+`import.meta.url === pathToFileURL(process.argv[1]).href`. Node's bin shim sets `argv[1]` to the **symlink** path
+(`node_modules/.bin/provident-preflight`) while `import.meta.url` is the **real** file — so the comparison fails, the CLI body
+never runs, and the process prints nothing and exits **0**:
+
+```
+$ ./node_modules/.bin/provident-preflight --static-only          # clean deployment
+(no output)   exit=0
+$ mv runtime/node_modules/provident-storeroom /tmp && ./node_modules/.bin/provident-preflight --static-only
+(no output)   exit=0        # <-- a BROKEN deployment passes
+$ node node_modules/provident-electron/dist/bin/preflight.mjs --static-only   # the real path works
+[preflight] … PREFLIGHT: GREEN   exit=0 ; and FAILED/exit=1 on the broken tree
+```
+
+**Why MED, not LOW.** The consumer's scripts wire the gate ahead of every battery. Through the shim the gate answers "pass" in
+silence — the exact failure mode the gate exists to prevent (a green run over a broken deployment), and worse than no gate because
+the run claims to have passed one.
+
+**Proposed fix (one line).** Compare REAL paths: `process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)`;
+or gate the CLI on `createRequire(import.meta.url).resolve(process.argv[1]) === fileURLToPath(import.meta.url)`; or make the module
+detect a bare invocation via `process.env.npm_execpath`/`process.argv[1]` basename and always run when invoked as a bin. A unit test
+that spawns the **shim** path (not the file) would have caught it — the same "the deployment, not the tree" lesson.
+
+**VERIFIED FIXED THROUGH THE SHIM (2026-12-14, `0.1.5`).** The acceptance test D-40 asked for, run on the shipped package:
+
+| direction | result |
+| --- | --- |
+| `./node_modules/.bin/provident-preflight --static-only`, clean | `PREFLIGHT: GREEN`, **exit 0** |
+| `runtime/node_modules/provident-storeroom` moved away (foundation install present) | `PREFLIGHT: FAILED`, **exit 1**, naming `runtime/main/main.mjs: provident-storeroom does not resolve from the deployment (bare)` |
+| restored | `PREFLIGHT: GREEN`, **exit 0** |
+
+The shim now runs the body and its exit code IS the gate. `package.json`'s chains therefore use the one-line `provident-preflight
+--static-only` (the real-path workaround below is retired).
+
+**Consumer workaround (in place).** `package.json` calls the real file path
+(`node node_modules/provident-electron/dist/bin/preflight.mjs --static-only`) in `preflight` and in every battery chain, so the gate
+is loud today. When the guard is fixed, the call becomes `provident-preflight --static-only` — a one-line swap, and the A5 negative
+direction is the acceptance test (it must FAIL through the shim).
+
+## D-37 — MED (operator surface): a module-contributed control is PAINTED into the settings section and INERT — its handler never runs
+
+**STATUS `2026-12-10` (final) — RESOLVED.** The lane is green end to end once three DOWNSTREAM blockers were cleared (the
+catalogue's own): the fill handler's placeholder **body** (a bodyed handler is the module's own — CH-246's rule, now warned),
+the missing **`provident-storeroom`** deployment dependency (the foundation externalizes it; the consumer installs it), and
+the action dereferencing a **ctx the operator lane does not pass** (`fn(void 0, …args)` — the action is ctx-safe now and
+paints its own pane status). Measured live: control → `workspace.topK` (read back), refusal on
+`settings-status-<module>-<id>` with the store standing, success clearing the line, the module's pane repainting, the agent
+closed out, security host-only (`verify:rich` 35/35). History below is kept for the record.
+
+**STATUS `2026-12-10` — REOPENED / PARTIALLY RESOLVED (superseded by the row above).** FR-18 landed upstream as **CH-244 (`377e640`, `D-505`)**, and the
+downstream's OC-4 row was then run against it: the LANE lands (host section frame + pinned region + the host's refusal
+line `settings-status-<module>-<id>`; the module's fill seats inside the region; the agent is still closed out; the security
+controls stay host-only) — but the module's ACTION never runs for a fill contributed at RUNTIME, which is the only path a
+client half has. Measured: a real input event on the contributed control leaves `workspace.topK` at **10**, the module's
+status node empty and the host's line empty. Filed as
+[FR-19](foundation-requests/FR-19-runtime-settings-fill-actions.md) (the install pass runs in the constructor and in
+`fillPlaceholders`, neither of which a runtime fill passes through; the constructor's pass also reads an EMPTY action table
+because `securePanelsActions` is assigned after `new SecurePanels(...)`).
+
+**Symptom (measured, one live run).** The module declares `capabilities.settings: [{id:'search', label:'Search'}]` and
+authors its own controls into the pinned fill (`app.graph({parent:'settings-astrographer-app-search', nodes:[… an input
+with handlers [{name:'settings-topk', event:'input'}] …]})`, with `app.action('settings-topk', …)` beside it). The section
+is composed (`settings-section-astrographer-app-search` **441×81**), the fill is seated (`settings-astrographer-app-search`
+**194×73**, 3 children — the hint, `settings-topk`, `settings-status`) — and a REAL input event on the control leaves the
+module's record untouched (`workspace.topK` stays **10**). `provident.dispatch` to `settings-topk` answers
+`unresolved target` — the node is not in the MAIN graph's registry.
+
+**Foundation cause.** The operator surface is a SECOND, ISOLATED graph (`src/renderer/secure-panels.ts`, whose header
+states the app Runtime cannot reach it — deliberate: the agent must not drive security). That graph's envelope carries the
+foundation's handler BODIES (`TOGGLE_BODY`, `TOKEN_GEN_BODY`, …); a contributed node whose handler is a NAME (resolved
+against the contributing module's action table in the main graph) has no resolver there. So the guide's promise — "the
+control and its handler are the module's, and the section is the frame the host composes" (`docs/guides/modules.md` §4,
+`D-408`/`C-21`) — holds for the PAINT and not for the CONFIGURATION.
+
+**Proposed fix shape.** Resolve a contributed node's NAMED handler against the CONTRIBUTING module's action table inside
+the operator graph (its `ctx` that module's), keeping the isolation: the agent still cannot dispatch the operator graph,
+and the security controls stay host-only (`FR-11` §4). Acceptance rows in FR-18.
+
+**Why MED.** Every module that declares a settings section hits it the moment its control must actually change something —
+which is the only reason to contribute one. The replica works around it with its own Settings PANE (two surfaces where the
+reference has one).
+
+## D-35 — HIGH (runtime tabs): every runtime stage page carries the SAME authored node ids, and no page-scoped lookup answers — a module reads an earlier page's node
+**STATUS `2026-12-13` (final) — RESOLVED upstream** by **CH-243** (`0ae41fc`, `D-504`: `RenderNodeDescriptor.pageId`), and
+ADOPTED here: the open path mints runtime rows and authors their pages, every stage read/write is page-scoped, and the suite is
+green with several runtime pages standing. The timing rule (`read AFTER the apply`) is in `FR-17`. The historical narrative
+below is kept for the record.
+
+**PRIOR STATUS `2026-12-08` — was OPEN upstream; kept for the record.** Found while adopting CH-242's runtime tabs (`ctx.tabs.open(key, {target,label,id})`
++ `ctx.render.stage(pageId).author(forest)`); the failed adoption attempts and the isolating probes are the evidence
+(`FOUNDATION-UPDATE.md` SIXTY-SEVENTH, `RCA-runtime-tabs.md`, `foundation-requests/FR-17-runtime-page-scoped-lookup.md`).
+
+**Symptom.** With two or more runtime pages standing, the module's stage content is authored **for the active page but
+read from the first page**: a DOM read by the authored id (`document.getElementById('stage-rich')`, or a `byId(tree, id)`
+walk over `tree.allNodes()`) resolves an EARLIER document's page. In the replica's rich flow this made the no-arg
+rich-text read return the wrong page's editor (empty) and write that empty value back to the model — two checks failed
+while every model-driven check passed. The authored-id index itself is ambiguous: the runtime's own id lookups answer the
+first node with that id across the staged pages.
+
+**Reproduction (measured, three probes).**
+1. `Tab probe`: `open('document', {target:'probe-page', label:'Probe Row', id:'probe'})` → committed, `focus` → committed,
+   `list` shows the row active, `close` removes it; `ctx.render.stage('probe-page').author([...])` → accepted and the
+   content reached the DOM. **The door is sound.**
+2. `Page probe` (one document): open → author → mode switches → rich save → external edit — the page and its forest
+   survive every step.
+3. Multi-page probe: open `home`, `architecture`, `workflow` (three rows, three pages, each authored with the SAME ids
+   `stage-title`/`stage-view`/`stage-edit`/`stage-rich`/`stage-diff`), then a rich save: the pages **accumulate** and none
+   is removed. A read of `stage-rich` then returns the FIRST page's node, not the active one's.
+
+**Foundation cause.** The runtime-tab contract makes the module author the SAME forest shape into every row's page
+(`ctx.render.stage(pageId).author(forest)`), and the contract offers no way to scope a node lookup to a page/space:
+`ctx.node(descriptor)` resolves the module's stage handle for the *composed* stage, not a page's node by id; the client
+`tree.allNodes()` walk and the runtime's id index both answer the first node carrying an id. So a module with N runtime
+pages has N times the same authored ids and no sanctioned way to address one of them — `D-503`'s pages are per-row data,
+but the *node vocabulary* inside them is not.
+
+**Proposed fix shape (upstream; one of).**
+(a) **A page-scoped node resolver**: `ctx.node({kind:'stage', pageId})` answering a handle whose `tree`/`clientAPI` are
+scoped to that page's forest, so `getElementById`-style reads (or `elementForNodeId`) resolve within the page.
+(b) **An authored-id namespace per page**: the foundation composes each runtime page's shell with a page-scoped id
+prefix (the module's authored ids remain its own, the DOM ids carry the page), and the module's `ctx.node(pageId)` handle
+translates.
+(c) **A documented rule plus a scoped query**: the id index answers a LIST of nodes per authored id (with the page/space
+on each), and the render surface exposes `nodesIn(pageId)`; the module then never uses a global getElementById.
+
+**Acceptance rows.** Two runtime pages authored with the same authored ids; a page-scoped read of `stage-rich` on page B
+returns B's node (not A's); a global read either refuses or answers per-page with the page named; the replica's rich flow
+passes with two or more pages standing.
+
+**UPDATE `2026-12-09` — CH-243 (`0ae41fc`, `D-504`) landed the resolver, and the replica measured it.** The guide's own
+descriptor shape (row id as `template`, authored id as `nodeId`, the page as `pageId`) answered **null** for all four
+variants tried, from a UI action, on a row whose open/focus committed and whose page was authored (`author accepted`,
+seven nodes). The resolver's own guards (`runtimeStageRow` by target, `runtimeStageRow.row.id === template`,
+`resolveString(pageId)`) narrow it to the descriptor's row-id spelling, the page shell's authored id, or the record
+reading at the call's instant — recorded in `FR-17` with the exact calls. The gap is therefore **narrowed, not closed**:
+the accessor exists, the documented form does not answer in the replica.
+
+**UPDATE `2026-12-09` (final) — RESOLVED by measurement; no upstream change needed.** The descriptor the resolver wants
+is the guide's own, with one timing rule: `{kind:'stage', module, template:<the runtime ROW id>, nodeId:<authored id>,
+pageId:<the row's target>}`, read **after** the pipeline's apply (a same-turn read finds no page in the tree — the earlier
+null). With it, the replica's open path is the runtime row (`tabs.open('document', {target:'doc-<id>',…})` → `focus` →
+`render.stage(pageId).author(forest)`), `stageHandle`/`stageEl` resolve the ACTIVE page's node, and the suite is green with
+several runtime pages standing (`doc-architecture`, `doc-storage`). The remaining red was a **host-side painter defect**:
+the apply re-installs the authored (empty) contenteditable and `paintRich`'s caret guard skipped the repaint, so the editor
+was blank over a non-empty model; `reconcileRich()` (repaint on drift, after the apply) plus a blank-read guard fixed it
+(`FOUNDATION-UPDATE.md` SIXTY-NINTH). FR-17 carries the readings; the guide keeps the timing note.
+
+**Why HIGH.** Every module that wants the reference's multi-document tabs hits this the moment a second page stands with
+a shared editor/read node — which is exactly the pattern the replica (and any document-tab app) uses.
+
+## D-34 — MED (module surface): a tool handler could not answer a promise (the door returned it raw) — RESOLVED at `afcb142` (CH-231)
+
+**STATUS `2026-12-07` — RESOLVED upstream** in CH-231 / foundation decision `D-493` ("async module tools: the door
+awaits a thenable and a rejection is the same `handler-threw` refusal"). The replica adopted it the same pass and
+retired its workaround (`FOUNDATION-UPDATE.md`, FORTY-SEVENTH).
+
+**Symptom.** A main-half tool whose handler answered a promise reached the executor's door as the promise itself:
+`invoke` returned `handler(args)` raw, only a SYNCHRONOUS throw became the closed `handler-threw` refusal, and the MCP
+dynamic handler did `const value = invokeModuleTool(...)` then `text(value)` — `text` is `JSON.stringify`, and
+`JSON.stringify(Promise.resolve(x))` is `{}`. An async tool answered `{}` (and its rejection escaped as an unhandled
+rejection), never its value.
+
+**Reproduction in this replica.** Every engine tool needs `ctx.service('gnosis').request(...)`, which is a promise. The
+replica had to answer a cache/pending marker and deliver the real value from a module event (`gnosisCrudCache`,
+`gnosis.last`, `inflight`, the `gnosis-crud`/`gnosis-result` events) — an agent had to poll, and the pane had to listen.
+Measured: with `verify-gnosis-live.mjs`'s single-call assertions, the query tool answered
+`{"status":"pending","query":"architecture"}` and six CRUD tools answered `pending`/`refused` on their first call.
+
+**Foundation cause (as it stood).** `src/main/modules/index.ts`'s `invoke` returned `handler(args)` unawaited and its
+`catch` saw only a sync throw; `src/main/mcp-server.ts`'s dynamic tool and alias handlers rendered
+`invokeModuleTool(...)`'s answer without awaiting it; `src/shared/module-contract.ts`'s `ctx.tool` declared a sync
+return.
+
+**Fix shape (as landed upstream).** The door recognises a thenable and settles it —
+`Promise.resolve(answer).then(v => v, e => refuse('handler-threw', toolName, message(e)))`; the two MCP handlers await
+the door; `ctx.tool`, `ModuleExecutor.invoke`, `ModulePort.invoke` and the handler maps state
+`unknown | Promise<unknown>`; the `keys` chord's act awaits the same door. Evidence: the foundation's `I-9b`
+(integration) and `M-6` (live MCP) rows — an async value, an async rejection read as the SAME refusal value, and the
+sync control.
+
+**Replica outcome.** The 14 engine tools are `async`, the cache/pending machinery and the `gnosis-crud` event are
+deleted, and the live battery asserts a FIRST-call settled answer (main **150/150**, live Gnosis **12/12**).
+
+## D-33 — MED (performance): node-state resolution is recomputed on every read (the click's largest remaining frame)
+
+**STATUS `2026-12-07` — RESOLVED in provident-ssr 0.7.1 (`d344b2f`, CH-230: "the state memoization is pinned,
+verified and measured"), with CH-229's single-read press-time pane census.**
+
+**Resolution, measured.** The click CPU profile's `stateFrom` fell from **53 ms to 4.5 ms**; the real click's DOM
+paint is **152 / 91 / 91 ms** (first / after-idle / immediate, was 255 / 181 / 174) and the open's internal total is
+**132 ms** first / **67 ms** warm (get 130 / 66 + paint 2 / 1). The remaining render frames are `diffMinimal`
+17.7 ms, `emitOne` 11 ms, `emitElements` 10 ms, `contentHtml` 7.8 ms.
+
+**Symptom.** After CH-225 the click's render is ~180 ms of CPU, and its single largest frame is `stateFrom`
+(**53 ms**), followed by `diffMinimal` (36), `emitOne` (20), `emitElements` (17) and `contentHtml` (13). The app's
+own paint is 2–4 ms.
+
+**What `stateFrom` is.** It is the node's **tree-state resolution** — `prototype` / `unplaced` / `in-tree` /
+`destroyed` — the answer to "does this node stand in the displayed tree?", read by the supervisor's dispatch,
+compile, diff and emit passes:
+
+```js
+// node_modules/provident-ssr/dist/core/node.js (~596)
+get state() {                                  // a GETTER: every read recomputes
+  const child = this.stateChildAnchor()        // anchors.find(...) — a scan, every read
+  return this.stateFrom(child, 0, new Set())   // a fresh Set per read, then the walk:
+}
+stateFrom(child, depth, seen) {
+  const parentAnchor = linkOf(child).anchorsOf('parent')[0]
+  ...
+  return owner.stateFrom(ownerChild, depth + 1, seen)   // walks to root / component / content anchor
+}
+```
+
+**Why it is expensive.** The getter is **unmemoized**: every `node.state` / `node.isInTree` read allocates a
+`Set`, scans the node's anchors for the state child, and walks the **entire ancestor chain** (O(depth) anchor
+lookups). The runtime reads the state repeatedly per render — the dispatch paths (`supervisor.js:402/473/1478/
+1915`), the compile pass, the diff and the emit — so the cost is `nodes × reads × depth`. The replica's graph is
+**206 live nodes** with a click that **dirties 41**, at a depth of ~6–10 (root → zone → pane → body → list → row):
+tens of thousands of anchor hops and thousands of short-lived `Set`s per click. The state itself only changes on
+**structural** events (attach/detach/reparent/component resolution), not on a content/dirty turn.
+
+**Why it compiles 41 times.** The flush's pass-2 is **per dirty node**, not one pass over the dirty set:
+`runPass2AndFlush()` (`node_modules/provident-ssr/dist/core/supervisor.js` ~706) iterates `pass2Dirty` and calls
+`node.compilePath()` / `node.compile(focusedSlice(node))` **once per node**. The replica's document change dirties
+41 nodes because its `renderAll` re-mounts **every pane forest and the stage** on an open — measured ids:
+`tabs-landing-page`, `stage-document`, `nav-slot-0`, `doc-nav-list`, the nav row nodes, `tab-rows`,
+`crosslinks-list`, `search-list`, `history-list`, `gnosis-query-list`/`status`, and the stage/tab ancestors. So 41
+compiles × ~80 state reads each ≈ **3,280 reads**, exactly the multiplier seen.
+
+**What produces ~80 reads per compile — and why they repeat.** Each dirty node's compile is not node-local:
+`focusedSliceFor(node, all)` (`supervisor.js:89`) builds the slice as the **node + its whole ancestor chain +
+every descendant** (a stack walk over `node.children`). `compile(slice)` then resolves the states of the slice's
+members. So every dirty node re-reads the **same ancestors** (`app-surface`, `tab-rows`, the zones, the panes,
+the body slots) and the **same container subtree** again:
+- the nav/cross list containers are dirty *and* their rows are dirty, so the container's compile reads the rows and
+  then each row's own compile reads them again (and its ancestors);
+- the `left`/`stage` ancestors are in every descendant's slice, so their state is re-resolved on each of the 41
+  compiles.
+That overlap — the identical ancestor and container states recomputed per dirty node — is the 3,280, and it is
+exactly what a **generation-keyed getter cache** removes (the state is unchanged by a content turn).
+
+**Two levers, one on each side.** The foundation's **getter cache** removes the repeat reads (the 53 ms). The
+consumer lever has landed: `renderForOpen` paints the tree (marker + Recent), the cross-links and the stage and
+**skips** the search pane, the history forest and the gnosis status — dirty 41 → **39**, open 128 → **93 ms** warm,
+click 172–277 → **111–182 ms**. The remaining dirty nodes are the changed surfaces **and their ancestors** (the
+runtime dirties the ancestor chain of every authored root), so the compile count and the state getter are the rest.
+
+**Fix shape.** Memoize the resolved state per node for the current attach generation (invalidate on attach/detach/
+reparent/component-resolution, not on content writes), or resolve all states in one pass with a shared stack/`seen`
+and cache the parent-anchor lookup. A cached generation key would remove the 53 ms from every click.
+
+**Replica impact.** None directly (the render is the host's); the app's graph size is what makes the unmemoized
+walk measurable (206 nodes). The consumer-side lever is the node count/depth, not the app's own work (2–4 ms).
+
+## D-32 — MED/HIGH (performance): a real DOM click re-renders the whole graph; `provident.dispatch` diffs
+
+**STATUS `2026-12-06` — RESOLVED in the foundation at `75340b1` (CH-225, "one render strategy for a click and a
+dispatch: dirty-slice DOM events, batched applies, gated after-turns"), verified at `e3054ea`.**
+
+**Resolution, measured (`npm run profile:click`, page-side paint).** Real clicks now paint in **255 ms** (first from
+the landing), **181 ms** (after an 11 s idle) and **174 ms** (immediate) — from 1949 / 1227 / 1209 ms. The MCP
+dispatch path and the DOM path share one render strategy. A consumer consequence: an apply made from an event
+handler is gated to an after-turn, so the gnosis pane's status moved to a pipeline mount (green again).
+
+**Symptom.** Every document switch made by a **person's click** takes >1 s, although the same switch driven
+through `provident.dispatch` is ~90 ms. The pane/tools layouts are correct; the cost is the click's render.
+
+**Measured (page-side MutationObserver, `npm run profile:click`; the stage title's actual change).**
+
+| interaction | DOM paint |
+|---|---|
+| first click from the landing (cold) | **1949 ms** |
+| click after an 11 s idle | **1227 ms** |
+| immediate click | **1209 ms** |
+
+The same open through `provident.dispatch` (the app's own timings): get 90 ms + paint 1 ms ≈ **91 ms**; after the
+stage moved to `ctx.render.stage().author`, its paint is 1–2 ms. So the ~1.2 s is **not** the app's work.
+
+**CPU profile of the click** (`Profiler`, 2.2 s around `element.click()`): `diffMinimal` **390 ms**, `emitOne`
+**254 ms**, `emitElements` **212 ms**, `renderProducingProcess` 69, `contentHtml` 54, `rebuildIdIndex` 53,
+`compileLocal` 49, `compile` 35, `applyCommand` 21 ms — a **full render** of the graph, warm. The MCP
+`provident.dispatch` path on the same page diffs (~30–90 ms), so the two entry paths render differently.
+
+**Cause.** The DOM event path (`DomAdapter` → `handleDomEvent` → `dispatchEvent` → `flush()` → `mergePass2()` →
+`render()`) takes a full render after the click; the `provident.dispatch` tool's path does not (it diffs the
+dirty slice). CH-224 version-gated the **layout** paint but did not make the DOM click's graph render incremental.
+
+**Fix shape.** Route the DOM event's post-dispatch render through the same dirty-slice/incremental path the
+dispatch tool uses (or the pipeline's apply) — one render strategy for both causes. A module cannot affect this:
+the render is the host's, and the app's action is already ~90 ms.
+
+**Reproduction.** `npm run profile:click` (its own profile and instance; prints the three paint figures).
+
+## D-31 — MED (performance): a client half's broker call pays ~750 ms while the same tool over MCP is 2–13 ms
+
+**STATUS `2026-12-07` — RESOLVED at CH-229/CH-230 (`d344b2f`), verified on provident-ssr 0.7.1: the client read is
+**66 ms warm / 130 ms cold** (was ~750–970 ms) and the after-11 s-idle click is **91 ms**; the 750 ms wake-up no
+longer reproduces.**
+
+**Symptom (the record).** Opening a document (a `rag_get_document` call, a session write and a tab focus from the
+client half) took **1.65 s** end to end, and the user's measurement was ">1 s". Direct MCP calls to the same tools take
+**2–13 ms**, so the main half is not the cost; the client half's calls are.
+
+**Measured (`npm run profile:open`, fresh profile, real dispatch).**
+
+| step | cost |
+|---|---|
+| direct `module:astrographer-app.rag_get_document` over MCP | **7 ms** |
+| direct `rag_health` / `data.read` / `data.write` over MCP | 2 / 13 / 9–11 ms |
+| client `app.call('rag_get_document')` inside the open | **797–848 ms** |
+| client realm-store write (`['session']`) | ~755–880 ms |
+| client `app.tabs.focus('doc-current')` | ~760–880 ms |
+| the app's paint (`renderAll`) | **136–149 ms** |
+| stage title visible to the probe's read | ~1.9 s |
+
+**Post-CH-225 figures (the click render is now the largest remaining):** the client→main read is **110 ms** warm
+and **197 ms** cold (the cold wake-up), the app's paint is **2–4 ms**, and the click's **render** is **~180 ms** of
+CPU (`stateFrom` 53, `diffMinimal` 36, `emitOne` 20, `emitElements` 17, `contentHtml` 13 ms). The cold read wake-up
+is this defect; the render is the runtime's own pass.
+
+**The round trip, isolated — and the RCA (measured with the broker journal).** The broker journal puts the tool
+event and its reply at the **same millisecond**: `module:astrographer-app.rag_get_document` arrives at the main at
+`t0 + 58–74 ms`, and its `:reply` is written at the same `at`. The client's promise still resolves at
+`t0 + ~1000 ms`, and the **dispatch that carried the click took 832 ms**. Dispatch timings in the same app:
+**first dispatch after boot 783 ms, second 33 ms**; a second document open (after the first) 59–91 ms. So the
+document call is **not** the 800 ms: the first graph dispatch's render (the cold first turn) is, and the async
+read/session/tab replies queue behind it in the renderer. A warm-up call at 0.8 s cost 10 ms but did not stop the
+next cold turn; Chromium's background/occlusion-throttling flags do **not** change it.
+
+**The after-idle case (the "switch Home → Architecture after reading" report).** The first client call after the
+renderer has been idle pays a wake-up that grows with the idle: measured **808 ms** first after boot, **382 ms**
+after a 12 s dwell, **81–90 ms** immediately after another call. A no-op `requestAnimationFrame` keep-alive in the
+app's client (it runs only while the window is visible) kept the page's task pipeline active: after the same 12 s
+dwell the open is **73–75 ms** (get 73 + paint 2). The first open from the landing still pays the cold first
+dispatch (~800 ms).
+
+**What the replica did about it.** The open path now starts the tab focus and the session write **in parallel**
+with the document read (neither needs the body), which cut the internal total from **1654 ms to ~940 ms** (the
+cold first turn's ~800 ms and the paint's ~140 ms remain).
+
+**Two consecutive opens (same instance, fresh profile; the corrected figures).** The whole open, not the dispatch:
+
+| open | get (client call) | paint (renderAll) | total |
+|---|---|---|---|
+| 1st, from the landing page after the app render | **810 ms** | 134 ms | **944 ms** |
+| 2nd, switched to another document 3 s later | **125 ms** | 133 ms | **260 ms** |
+
+So the second open was **~260 ms, not <100 ms** (the earlier "59–91 ms" was the dispatch time only), and the first
+open from the landing was **~940 ms**. **AFTER the stage moved to the pipeline** (the app's stage is one
+`ctx.render.stage().author` intent instead of fifteen applies): the second open is **91 ms** (get 90 + paint 1)
+and the first is **813 ms** (get 811 + paint **2 ms**) — the app's paint is gone from the open path; the remaining
+cold ~800 ms is the first dispatch's full render (below). The 2.5 s CPU profile of an open splits it in two: the runtime's first
+render frames (`stateFrom` 277, `diffMinimal` 241, `emitOne` 158, `emitElements` 131, `renderProducingProcess`
+79 ms) and **`(idle)` 1335 ms** — the renderer waiting on the client-call IPC, not on the data (the read is
+answered at the door in the same millisecond it arrives).
+
+**Where the cold first dispatch's 800 ms goes (CPU profile, `npm run profile:dispatch`).**
+
+| frame (runtime bundle) | self time |
+|---|---|
+| `stateFrom` (state resolution over the graph) | **447 ms** |
+| `diffMinimal` (the diff/commit plan) | **382 ms** |
+| `emitOne` (DOM markup emission) | **255 ms** |
+| `emitElements` (element emission) | **202 ms** |
+| `renderProducingProcess` | 66 ms |
+| `rebuildIdIndex` | 46 ms |
+| `compileLocal` / `compile` | 43 / 35 ms |
+| `contentHtml` (HTML serialization) | 40 ms |
+
+The second dispatch is **33 ms**: it diffs only the dirty slice. So the first turn pays a **full render of the whole
+app graph** (state resolution + diff + emission), not the data path — the read is answered at the door in the same
+millisecond.
+
+**Why it is a foundation concern.** The tool is proven fast at the door (MCP 7 ms); the delay is on the
+client-half → main → client reply path (preload IPC / broker turn), and it is charged per call at interaction
+time. A fix on the channel's first-turn scheduling would remove it from every client action; a consumer cannot
+avoid the read (the document body) or the paint.
+
+**Reproduction.** `npm run profile:open` (launches its own profile and instance; prints
+`get=… paint=… total=…` and the per-call timings).
+
+## D-30 — HIGH (framework integrity): a module's registration timing disables every pane affordance, including the foundation's own
+
+**STATUS `2026-12-05` — RESOLVED in the foundation at `878f259` (CH-218, "pane affordances resolve on the press
+they receive, not by a page-wide re-bind"), verified live at `099c6fc` (CH-220) after a whole-dist refresh and on
+a fresh profile.**
+
+**Resolution, measured (real DOM, CDP drags; now `npm run verify:panes`, 4/4).** The zone strip drag widened
+`#left` 120 → 180; pressing the `pane-doc-nav` grip revealed its drop (90 × 520) and the drag moved the pane
+from `pane-in-left` to `pane-in-right` (and the return drag put it back). The foundation's own `menus` pane is wired again in the same run. The guide (CH-220 / D-482)
+now states the guarantee: the controls resolve on the press they receive; a dead grip after a fresh install
+points at a stale renderer/profile, not a missing wiring step. The client-only UI split the replica had planned
+as a workaround is **not required** — a late full-stack module leaves the foundation's affordances intact.
+
+The RCA below is kept as the record of the defect.
+
+**Symptom.** With the demo's modules seeded, every host-composed pane's affordances are inert — grips do not
+drag, the four drops never act, the pane strip does not resize, the collapse control does nothing. **The
+foundation's own `menus` pane is dead too.** Nothing in the app can restore it; the zone strips (authored in
+the envelope) still work.
+
+**The isolation (same build, same fresh profile, only the seeded set varied).**
+
+| seeded set | `move-pane-menus` listeners | panes wired |
+|---|---|---|
+| `menus` (foundation only) | `pointerdown,pointermove,pointerup,pointercancel` | yes |
+| `menus` + `astrographer-gnosis` (client-only) | same | yes |
+| `menus` + `astrographer-template` (client-only) | same | yes |
+| `menus` + `template` + `gnosis` | same | yes (all three panes) |
+| `menus` + **`astrographer-app`** (entry **+** client) | `(none)` | **none — including `menus`** |
+
+Deterministic. The only variable that kills the framework's own affordances is the presence of the
+full-stack module; client-only modules never do.
+
+**Measured (real DOM, CDP `DOMDebugger.getEventListeners`).**
+
+| Node | Foundation's own app | The replica with the full-stack module |
+|---|---|---|
+| `move-pane-menus` (grip) | `pointerdown,pointermove,pointerup,pointercancel` | `(none)` |
+| `move-pane-<pane>-right` (drop) | `click,click,click,pointermove,pointerup,pointercancel` | `(none)` |
+| `resize-pane-menus` (strip) | `pointerdown×4, click, pointerover/out/move` | `(none)` |
+| `collapse-pane-menus` | `click,click` | `(none)` |
+| `zone-left-vertical` (zone strip) | `pointerdown,click` | `pointerdown,click` |
+
+`provident.list_targets` agrees (`handlers: []` on the grip/drop/strip), and the renderer console says
+`pane census: '<pane>' not composed — no-container` for every composed pane, including `pane-menus`.
+
+**RCA (the chain, each link measured).**
+
+1. The boot affordance install (`startPaneMove`, the strip/collapse installers) runs after the first envelope
+   load, over the panes that exist **then**. With client-only modules the whole set is composed at ~3.4 s and
+   everything wires.
+2. A full-stack module's client frame is delivered in a **later batch** (~9 s): its entry (main half) is
+   activated first, and the client frame follows. With it present, no pane is composed at the install time —
+   not even the foundation's `menus` pane (the timeline shows 0 grips at 3.9 s, 35 at 9.1 s).
+3. The late `startModuleShape` composes the chrome, but `composePaneTemplates` registers `hostTemplates` **only
+   when its own `runtime.contribute` added nodes** (`if (answer.added.length > 0)`). The templates composed on
+   the first document load add nothing on the later pass, so `hostTemplates` stays unset;
+   `composePaneCensus` takes the `no-container` arm and refuses the panes.
+4. `startPaneMove` is only re-run `if (census.added.length > 0)`; the census refused, so it is not re-run. The
+   same holds for the strip/collapse installers.
+5. The full-stack module's late document reload also detaches any JS listeners already installed; authored
+   graph handlers survive (the envelope's zone strips keep working), which is why only the JS-installed pane
+   affordances die.
+
+**Why this is a framework defect, not a consumer bug.** The foundation's own pane is collateral: the pane
+affordances are framework-owned chrome, and a different module's *declaration shape* (entry + client vs
+client-only) must not be able to switch them off. The invariant should be: **every composed pane is wired,
+regardless of module registration order or shape, and the wiring is restored after any document reload.** The
+seed/refresh guidance cannot fix this — the same failure reproduces on a whole-dist refresh with a fresh
+profile and no descriptor.
+
+**Fix shape (foundation).**
+
+- register `hostTemplates` whenever the template's container stands — the `live.has(templateId)` early arm
+  already does; the “already composed, `contribute` added 0” case does not;
+- re-run the move/strip/collapse installers on every composition where the **composed set changed**, not only
+  when the census added panes (or make the installers total and idempotent over `composedPanes`);
+- re-install the boot listeners after any document reload, including the ones `Runtime.replace` performs, or
+  resolve elements lazily inside the installers;
+- add the regression to the pane-drag battery: a full-stack module registered after boot must leave the
+  foundation's own pane affordances wired.
+
+**Replica impact.** The demo's pane drag/resize/collapse are dead; zone resizing works (`zone-left-vertical`
+answers `zone resize`, left 120 → 160) and pane placement still moves through the realm `panes` record. The
+replica's planned workaround is architectural on its side (split the UI into a client-only module and keep a
+thin data/tools client), but the framework must not require that shape of a downstream.
+
+## D-29 — MED (synthetic surface): the pane chrome's controls carry no graph handlers
+**STATUS `2026-12-13` (final) — RESOLVED upstream** (the two-route design; `CH-247`, landed in `0.1.3`), and MEASURED here: the
+host-composed chrome control now appears in `provident.list_targets` WITH a graph handler (`collapse-pane-crosslinks`), so an
+agent can reach the same act an operator's click performs. Pinned by the suite row
+`the pane chrome control carries a graph handler (D-29 two-route)`. Original finding below.
+
+**PRIOR STATUS `2026-12-05` — was OPEN; kept for the record (resolved by the two-route design, CH-247).**
+
+**Symptom.** The foundation now composes every host-arm pane's chrome: the head row, the grip, the four
+positioned drops, the collapse control and the resize strip (`composePaneTemplates`). The controls are real
+DOM elements with ids (`move-<pane>-<position>`, `collapse-<pane>`, `resize-<pane>`), but their
+`provident.list_targets` rows show `handlers: []`, and `provident.dispatch` on them answers `results: []`:
+the pane does not move, collapse or resize. The moves are installed as DOM listeners, so the MCP synthetic
+surface cannot reach them — the project's whole "full synthetic-event access" premise fails for the new
+pane/zone controls.
+
+**Measured.** `provident.list_targets` → `move-pane-inspector-left`, `collapse-pane-inspector`,
+`resize-pane-inspector` each carry `handlers: []`; `provident.dispatch {cssId:'move-pane-inspector-left',
+event:'click'}` → `{results:[]}` and `pane-inspector` stays `pane-in-top`. `provident.dispatch` on the app's
+own authored `pane-collapse` handler still answers, so the gap is the host-composed chrome, not dispatch.
+
+**The store IS the agent route (verified).** Placement is a realm record: `provident.data.read
+{path:['panes']}` shows every pane's `{zone, height, width, bounds}`; `provident.data.write
+{path:['panes','pane-doc-nav','zone'], value:'right', tier:'file'}` commits (the `panes-must-stand`
+constraint passes) and the pane repaints into `pane-in-right`; writing `'left'` returns it. So an agent can
+move and size a pane, but not through the controls an operator uses.
+
+**Proposed fix shape.** Either (a) install a live graph handler on the drops/collapse/strip alongside the
+DOM listener, so `provident.dispatch` runs the same act (the drops' authored `props.pane`/`props.zone` are
+already the operands), or (b) state in the guide that the chrome is DOM-only and the store records are the
+supported synthetic route — with the same sentence in the pane/zone section.
+
+**Replica impact.** The replica drives pane placement through `['panes']` in its suite (moved right and
+back). Its four panes are now the content-only arm, so their chrome is the host's — and with it the
+DOM-only controls: collapse/move/resize are not `provident.dispatch`-reachable (the store is the route).
+**D-30 is the more severe neighbour:** when a full-stack module registers late, even the DOM listeners were
+missing, so the controls were dead to a person as well. **CH-218 fixed that path** (the controls resolve on the
+press they receive); this finding is the *synthetic* one and remains open — re-measured at `099c6fc`: the four
+nodes still carry `handlers: []`, `provident.dispatch` on the drop answers `results: []`, and the pane stays in
+its zone.
+
+## D-28 — LOW (documentation): the DOM→handler argument rule is unstated (DOM access itself is lawful; measured)
+**STATUS `2026-12-13` (final) — RESOLVED upstream (docs)**: the argument rule is stated in `docs/guides/modules.md:205-209` — a
+value-bearing control (`input`/`textarea`/`select`) passes its `value` as the handler's first argument, and a contenteditable
+passes none. The measurement below stands as the record of how it was found.
+
+**PRIOR STATUS `2026-12-05` — was OPEN (docs only); resolved by the guide's argument-rule section.** `REVISED`: the first filing's "no module-side DOM read" was WRONG and is
+withdrawn — see the measurement. The replica now ships the rich editor on the DOM read; what remains is the guide's
+silence on the handler-argument rule (and the optional HTML content binding).**
+
+**Symptom.** The DOM→graph bridge computes a handler's arguments from the event target:
+
+```ts
+// src/renderer/runtime.ts:384-392 (handleDomEvent) — the same rule in secure-panels.ts:838-843
+const extra = domEvent?.target && 'value' in domEvent.target
+  ? [String((domEvent.target as HTMLInputElement).value)]
+  : []
+this.supervisor.dispatchEvent(node.id, eventName, ...extra)
+```
+
+So only a control with a `value` (`<input>`/`<textarea>`/`<select>`) hands its text to the handler.
+A `<div contenteditable>` `input` calls the handler with **no arguments**. The guide never states this
+rule (`docs/guides/modules.md` §3.1), so a module author learns it only by measurement.
+
+**The correction (measured).** A client half **can** read the DOM. The client half is evaluated with
+`new Function` in the renderer's realm (`extensions.ts` `evaluate`), and the admission scan
+deliberately permits the bare `window` — *"a DOM global a client half may lawfully use"*
+(`src/main/modules/admission.ts:44-50`, D-15); it refuses only the privileged bridge spellings
+(`window.provident`, `ipcRenderer`, …), and the guide says the gate is not a sandbox. Measured from
+the replica: a client handler reading `document.getElementById('stage-title').textContent` wrote
+`dom: Architecture / object` into the status row. A contenteditable's `innerHTML` is therefore
+reachable the same way; the missing handler argument is a convenience, not a capability boundary.
+
+**What IS still missing (the honest rich-text limit).** The runtime's DOM adapter renders a node's
+`content` as `textContent` (`node_modules/provident-ssr/dist/core/adapters.js:179, 190, 211`), so
+**HTML cannot round-trip through the graph**: `content` is text, and there is no authored HTML
+content binding. A module can set `element.innerHTML` directly — but that content is no longer
+graph state: `provident.get_markdown` and the app's own diff/persistence read the model, and this
+repo's UI constraint treats DOM-authored UI as a review finding. So a *rich-text* surface needs one
+of: a sanitized HTML content binding in the graph (foundation feature), or an explicit decision that
+a module may own an authored element's `innerHTML` and sync it into its model.
+
+**Reproduction.** Author a `div` with `contenteditable` and an `input` handler: the handler receives
+no args; reading `document.getElementById(<authored id>).innerHTML` returns the edited markup. The
+replica's textarea works because `value` is forwarded.
+
+**Proposed fix shape.** Document the handler-argument rule in the guide (one sentence; the current
+silence is the actual defect). If rich text is wanted as first-class framework UI, add a sanitized
+HTML content binding; otherwise a module-managed `innerHTML` is app-layer and outside the "graph is
+the surface" rule.
+
+**Replica impact.** The markdown textarea stands; the page diff needed no DOM read (`rag_diff`).
+No foundation patch.
+
+## D-27 — LOW (documentation): the render-surface section contradicts itself (RESOLVED at `e73b8e8`)
+
+**STATUS `2026-12-05` — FIXED by the guide regeneration (CH-211); the stale sentence is gone.**
+
+**Symptom.** `docs/guides/modules.md` §3.1 says, at the end of the event/handle paragraph: *"A
+full dynamic forest-replacement API is still not exposed; the event/handle path is the supported
+live repaint surface."* The next paragraph introduces the runtime forest surface (`D-464`) as
+exactly that API, with `pane`/`stage`/`mount`/`withdraw`. A reader who stops at the first sentence
+concludes the opposite of what the page then documents.
+
+**Cause.** The sentence predates D-464 and was not removed when the surface landed (the same
+commit corrected the builder and settings paragraphs).
+
+**Proposed fix shape.** Replace the sentence with the two-route statement: the event/handle path
+is the live repaint surface for authored nodes; the runtime forest surface is the full-control
+route for replacing a pane body/stage page. One sentence, docs-only.
+
+**Replica impact.** None; the replica uses the surface and the guide's next paragraph is correct.
+
+## D-26 — LOW/MED (observability): a module that fails to activate is listed as installed, with no refusal (RESOLVED at `87c294f`)
+
+**STATUS `2026-12-05` — FIXED IN THE FOUNDATION (`87c294f`, CH-200 / D-463), VERIFIED.** Each
+`module.list` row now carries `status` read from the executor's activation table at the call.
+Measured from the replica on a fresh profile:
+
+- `astrographer-app` → `status: {"loaded":true}`;
+- a probe module installed valid → `status: {"loaded":true}` and its tool published;
+- the same module updated to a malformed `entry` → the update answers
+  `rejected: entry-malformed`, and `module.list` now answers the row with
+  `status: {"loaded":false, "refusal":{"reason":"entry-malformed","subject":"Unexpected token ')'"}}`
+  and the tool is gone.
+
+The stored record still carries no verdict; only the answer projects. The suite asserts the
+app row's `loaded:true` (`module.list projects the activation status`). The body below is the
+filed reading.
+
+**PRIOR STATUS `2026-12-05` — OPEN; measured at `74f75d9`.**
+
+**Symptom.** A module whose `entry` (or `client`) fails to compile is still returned by
+`module.list` as an ordinary census row. Its tools are absent from `listTools`, its panes are
+absent from the graph, and the only statement of the cause is a stderr line from the boot:
+`[provident-main] boot census: 'astrographer-app' refused — entry-malformed: Invalid or
+unexpected token`. An MCP client (the natural consumer) cannot see the refusal, so the failure
+reads as "the module's features silently disappeared".
+
+**Reproduction.** This pass: a backslash in a template-literal-hosted `entry` produced a real
+newline inside a JS string. `module.list` returned the row
+`{name:'astrographer-app', version:'3.0.0', capabilities:{…}}`; `listTools` had no
+`module:astrographer-app.*`; the renderer graph had no `pane-doc-nav`; the verify suite failed
+with those absences (not with the compile error).
+
+**Cause.** `src/main/mcp-server.ts`, the `module.list` handler (line ~637) projects the census
+store rows to `{name, version, capabilities, disabled, quarantined}`. The executor's activation
+answer — `{ok:false, reason:'entry-malformed', subject: message(error)}` from
+`src/main/modules/activation.ts` — is consumed by the boot and logged, but is **not** part of
+the row the tool answers, and there is no `module.status`.
+
+**Proposed fix shape.** Add a `status` field to each `module.list` row (or a `module.status`
+tool): `{loaded: boolean, refusal?: {reason, subject}}`, read from the executor's activation
+table at the call. Keep the stderr line. Add an acceptance row: install a module whose entry is
+malformed; `module.list` names `entry-malformed` for it and the tool is not published.
+
+**Replica impact.** None to the shipped build; the module compiles. The app cannot mitigate
+the missing surface; it can only be careful to compile its halves (it now does in a battery
+step).
+
+## D-24 — BLOCKER: a standing module's event subscriptions are dropped by the ready-handshake re-send (RESOLVED at `74f75d9`)
+
+**STATUS `2026-12-05` — FIXED IN THE FOUNDATION (`74f75d9`, CH-199 / D-462), VERIFIED.** The two
+shapes were taken: `frameKey` (a canonical, key-sorted spelling of client/policies/constraints/
+requests) makes an identical re-delivery a non-bump, and `clearEventSurface` is now the only
+path that withdraws `ctx.events` handlers (on `withdraw(module)` or a changed client source).
+The replica deleted its 250 ms re-subscribe watchdog and the fresh-session event battery now
+passes 14/14 (app batch added a History-pane row) with no workaround (`npm run verify:event`). The body below is the filed reading.
+
+**PRIOR STATUS `2026-12-04` — OPEN in the foundation (`c42b41a`, CH-198); worked around.**
+This is the root cause behind every "the event never repaints" reading in D-23.
+
+**Symptom.** A module's client half registers `ctx.events.on(...)` handlers during module
+evaluation. A main-half tool then emits a module event (`ctx.events.emit('corpus-changed', …)`);
+the event is dispatched, recorded by the broker journal (`delivered peer`) — and never
+reaches the client handler. A client-originated event (one the realm itself raises) still
+works, so the paint path and the bus look healthy while every main-originated model event
+is lost.
+
+**Reproduction.** The replica's client subscribes to `module:astrographer-app.corpus-changed`
+and logs the event's `span`. In one fresh session:
+- the boot event (`span=event-1`, the 5-document seed) is handled once;
+- `create_document` via MCP emits the second event (`span=event-3`, 6 documents, journaled
+  `delivered peer`) and **the handler never runs**;
+- a main-half `setTimeout` ping at 2.5 s is journaled and never handled either;
+- adding an off-then-on re-subscribe watchdog makes the same create event arrive 1 ms after
+  emission and the new row appears with no click (`PASS the create repaints the tree on the
+  event`).
+
+**Cause.** Two halves compose the defect:
+1. `src/renderer/module-channel-client.ts`, the `provident.registration` handler: for a
+   module whose declaration already stands it calls `bump(frame.module)` **before**
+   `options.evaluate(merged)`. `bump` runs `for (const off of eventSubscriptions.get(module)
+   ?? []) off()` and then deletes `eventSubscriptions` and `eventSurfaces` — every
+   client-half subscription the module made, including `pane-rendered`/`stage-rendered`.
+2. `src/renderer/extensions.ts`, `CapabilityRouter.registerModule`: a re-delivery of the
+   SAME client source is an explicit no-op (`if (standing === source) return { registered:
+   false }`), so the module is **not** re-evaluated and the subscriptions `bump` dropped are
+   never restored.
+
+The frame that triggers this is the `IPC_READY` boot re-send (`src/main/main.ts`: one
+`moduleChannel.pushRegistration(full ?? …)` per active module). So every module that
+subscribes in its client half loses its subscriptions shortly after boot; the boot corpus
+event that lands before the re-send is the only one that arrives.
+
+**Proposed fix shape.** Choose one, in order of preference:
+- **Do not bump an identical re-delivery.** Compare the frame's `client` source (and the
+  rest of the frame) with the standing declaration before `bump`; a same-source frame only
+  merges metadata and leaves the evaluated half, its actions and its subscriptions alone.
+- **Preserve the subscription set across `bump`.** `bump` exists to drop *policies, pending
+  calls and once-marks*; the module's own `events.on` registrations are not turn state and
+  should survive a metadata re-send.
+- **Re-evaluate after a bump**, so the dropped subscriptions are re-made by the module's
+  own evaluation (heavier, and it would reset the module's closure state).
+
+Add an acceptance row: a module registers `ctx.events.on` in its client half, the
+`IPC_READY` full frame is re-delivered, and an event the main half emits **after** the
+handshake still reaches the handler.
+
+**Replica workaround (used `c42b41a`..`c42b41a`; REMOVED at `74f75d9`).** While the defect
+was open, the client half re-registered its three subscriptions on a 250 ms off-then-on
+watchdog. CH-199 landed the fix, the watchdog is deleted, and the client now subscribes once
+at evaluation. The filed workaround is kept here as the record of what the defect cost.
+
+## D-25 — LOW (documentation): the stage-builder return contract is unstated (RESOLVED at `721b798`)
+
+**STATUS `2026-12-05` — FIXED IN THE GUIDE (`721b798`, CH-201).** The template section now states
+that the builder is called once with no arguments and must answer a non-empty page-id string;
+anything else is `template-stage-not-a-page`, with no stage-table entry and no `stage-rendered`.
+The settings fill region is stated beside it (`settings-<module>-<id>`). The filed body follows.
+
+**Symptom.** A module's declared `templates[].stage` names an action. The host calls that
+action with **no ctx** at composition time and requires a non-empty page-id string; an action
+that returns an object (or throws on undefined ctx) is refused `template-stage-not-a-page`,
+the template gets no entry in the stage table, and the module never receives a
+`stage-rendered` event. Nothing in `docs/guides/modules.md` states the builder's call shape
+or return value, so the failure is silent at the module (no event) and only visible in the
+composition's refusal list.
+
+**Cause.** `src/renderer/renderer.ts` `composeStageTable` calls `action.fn(undefined as never)`
+and accepts only a non-empty string. The replica's `tab-view-current` action did real render
+work and returned `{status}`; it had to be rewritten to tolerate an absent ctx and answer
+`'stage-document'`.
+
+**Proposed fix shape.** Document the builder contract beside the `templates` capability row
+("called once at composition with no ctx; returns the authored stage page's id"), and/or
+surface the refusal in the module's own journal so a module can see that its stage was not
+seated. **Replica status:** fixed in the replica (`tab-view-current` returns the page id and
+only does render work when a ctx is present).
+
+## D-23 — P0: the module cannot repaint on an event (RESOLVED in the replica; root cause D-24)
+
+**STATUS `2026-12-04` — RESOLVED IN THE REPLICA; THE REMAINING FOUNDATION ROW IS D-24.** The
+fresh-session event battery (`npm run verify:event`) passes 13/13: an agent create, a delayed
+second create, rename, import and delete repaint the tree and the open stage with no click and
+no Refresh, and the subscription outlives the ready handshake (CH-199). The handle,
+descriptor, current-runtime resolution, write/render turn and host re-emission all work; the
+long-standing failure was that the client-half subscriptions were dropped by the ready
+handshake (D-24). The rows below are the read-through that led to that measurement.
+
+**PRIOR STATUS `2026-12-04` — PARTIALLY RESOLVED, CHECKED.** CH-189/191 landed the targeted
+`pane-rendered`/`stage-rendered` events, the live `ctx.node(descriptor)` handle, and replaced
+the render-path `structuredClone` with a function-preserving container copy. The replica now
+uses the events and `ctx.node`, and the clone is no longer the issue. **The event repaint
+still fails in a fresh open+create session** (the render event handle exists but the module
+client/descriptor state is split across instances; the corpus event paints in one instance
+and the render event in another). The rows below are kept as filed, read through this note.
+
+**Original symptom.** The replica renders every pane/stage value from the module and the main half
+pushes the whole corpus on `corpus-changed`, but the event cannot paint: event/delivery
+callbacks receive data only, `onRender` is gone, and a captured action ctx is stale after
+its dispatch. An MCP-created/imported document updates the module's model but the tree row
+appears only on the next action (or the Refresh control). The module owns the data and the
+model, not the paint.
+
+**Reproduction.** `create_document` via MCP; the broker journal shows the event delivered
+with the new corpus; the module sets its model and `pending`; `renderAll` on the captured
+runtime does not change the DOM; the Refresh action (a fresh ctx) paints it. A second
+measurement: the module's render function **does** emit `module:astrographer-app.onRender`
+(the event is observable in the broker journal), and an authored `render-trigger` action
+clicked by the event does run — but its closure sees `current:null` while the open action
+had set `current:architecture`: the tab/stage composition had re-evaluated the module's
+client half, splitting its state/action closures. The event handler's own log reads
+`event no-runtime` even after the open action ran `begin(ctx)` — the event subscription and
+the action table are not one closure. A second attempt read the current id off the authored
+`stage-document` node (the tree the module wrote) and asked an action to fetch and repaint;
+the action/tree binding was not the live one. The render writes to a different state/tree
+than the live one.
+
+**Cause.** `src/shared/module-contract.ts` (`ClientHalfCtx`: `graph` at registration only,
+no runtime mount/patch/withdraw); `src/renderer/extensions.ts` (no host `onRender`; the
+module emits its own bus event, which is not the same seam); `provident-ssr` `ops.js`
+(`children`/placement blocked at the state-slice boundary); the event callback has no
+`tree`/`clientAPI`. **AND** a module client half's state/actions are not one authority
+across a tab/stage shape recomposition: the later render action sees a reset closure.
+
+**Requested fix.** See `foundation-requests/FR-14-module-render-surface.md`: a live render
+handle in event callbacks, a host `onRender` hook, or a runtime pane/stage `render(forest)` /
+`mount`/`withdraw` surface that composes authored nodes through the host's merge path, **and**
+module client state/actions that survive a shape recomposition (or are re-bound to the same
+state).
+
+**CH-193 check (`7b48949`).** The handle is now documented as persistent across turns and
+compositions (`tree`/`clientAPI` resolve the current runtime on every read). The replica
+holds the handle from `pane-rendered` and paints from `corpus-changed`. The instrumentation
+reads `corpus event handles=4` and `corpus painted=true`, **but the visible DOM is
+unchanged**. So the turn-scoped-handle cause is fixed in the API; the remaining failure is
+that the handle/paint belongs to a different module client instance/runtime than the
+visible one (the two closures from the registration/recomposition split). The data handoff
+is not the issue. **CH-198 check (`c42b41a`).** The singleton/verbose apply/SSR/re-emit surface is landed; a
+direct handle apply renders the visible node. The module’s event-paint attempts (handle paint,
+render-event flag, second module event, compact/class variant) did not make the event row
+deterministic; the class/compact variant regressed the main suite and was reverted. The
+remaining gap is the module event subscription/paint ordering, not the foundation surface.
+
+**CH-195 check + module-side pass (`f37a2b6`).** Slot visibility is now class-based (the
+handle's apply ignores `css.style` but applies content/classes); the event payload is compact
+(the full corpus exceeded the broker cap). The fresh event row still does not show; the direct
+row apply (content+classes) lands, so the residual is the module’s event paint invocation.
+ The event handler now sends a compact payload
+(the full corpus exceeded the broker cap), contains per-slot writes, resolves the known pane
+descriptor at event time and retries once. The fresh create still does not show the row; the
+direct handle apply does (`applied`, `dirtied node-629` = visible `nav-slot-0`). The residual is
+the module's slot style/content paint sequence, not the foundation surface.
+
+**CH-195 check (`f37a1b6`).** The event-path apply is the runtime's synchronous write/render
+turn. Direct measurement: applying content to `nav-slot-0` from `corpus-changed` returned
+`{"status":"applied","dirtied":["node-629"]}` and `node-629` is the **visible** slot. The
+foundation handle/write/render is correct. The module's normal `renderAll` in that handler is
+still not observed (a later paint or a stale-doc pane event wins); the residual is module-side
+event-paint sequencing, not the foundation surface.
+
+**CH-194 check (`92c1699`).** `ctx.node` resolves the current renderer (resolver
+`resolveCurrentNode`); the replica gets a live handle for the known pane descriptor in the
+`corpus-changed` handler (`painted=true`). **`provident.get_node_state` for `nav-slot-7`
+still reads `content:""` and `style:"display: none"` after the event** — the handle is
+current, but the event-path `clientAPI.apply` did not write/render. The remaining ask is a
+write/render turn for the event path (or an apply that schedules the render).
+
+**Earlier handle contents measured:** `node=node-627`, `tree.allNodes().length=207`,
+`nav-slot-0` present — so the handle is the live node tree with the pane internals, not a
+clone. The paint still does not reach the DOM because the handle closes over the **runtime
+object of the instance that called `ctx.node`**; the visible DOM belongs to the other
+instance/runtime. The node is right; the runtime binding is wrong.
+
+**Replica status after the update.** The module stores the portable descriptor from
+`pane-rendered`/`stage-rendered` and calls `ctx.node(descriptor)` on `corpus-changed`; the
+clone fix and the live handle are in place. A fresh open+create still does not repaint
+(the descriptor resolves in one client instance, the event arrives in another); the
+Refresh control or the next action paints. The remaining ask is one stable module client
+instance/state across the render-event and corpus-event paths.
+
+## STATUS AFTER THE SECOND 2026-12-04 UPDATE (`8098709`, CH-178..187)
+
+- **D-21 — CLOSED** by CH-178 (the ready frame re-sends whole). Verified: a UI edit reaches
+  the main half and `rag_get_document` reads it back.
+- **D-22 — CLOSED** by CH-178 (`TabsDoor.focus`). Verified: a document tab is active and
+  its stage target shows.
+- **D-10 — CLOSED for the HTTP half and the public names** (CH-180/183/187): HTTP POST 2/3
+  publish/call module tools; `--app-namespace=rag` + `publicTools` publishes `rag.query`
+  while `module:` names remain. The internal `:` spelling and the SDK warning remain.
+- **D-9 — SUPERSEDED by ruling (CH-182/185), and USED:** native menu items are declined;
+  the app's menu is the `menus` **pane**, and the replica injects a File → Import item
+there (tool + dialogue).
+- **D-15 — RESOLVED as a guide correction (CH-179):** the scan already names bridge
+  tokens, not the bare word.
+- **D-16 — CLOSED** by CH-184: `app.modules.json` + `update:on-change`, fresh-profile
+  disable, path refusal.
+- **D-3 / UR-09 — still open:** family shape/authority/constraints did not land.
+- **D-14 / UR-08 — DECLINED:** `ctx.call` remains own-module; the event bus is the
+  inter-module channel.
+- **D-12/D-13/D-17/D-18/D-19 — partial:** installed census/HTTP/aliases landed; the
+  remaining fidelity items are still open.
+
+The earlier status block and rows below are the prior reading.
+
+**Feature requests drafted from this list:** [`foundation-requests/README.md`](foundation-requests/README.md)
+(FR-01..FR-13, with a defect↔request mapping and a suggested landing order).
+
+---
+
+## STATUS AFTER THE 2026-12-04 FOUNDATION UPDATE (`df5a5a5`, D-439 / CH-177)
+
+The foundation landed most of the drafted requests. This section is the current reading;
+the rows below are kept as filed and read through it (`RCA-8(c)`).
+
+**Landed and verified by the replica:**
+- **D-2** — `capabilities.storage` + `ctx.storage` (C-18/D-403, client D-426). The replica's
+  corpus is persisted at `profile/modules/astrographer-app/corpus/corpus.json`.
+- **D-3** — `capabilities.families` (C-19/CH-150). Landed; not exercised.
+- **D-4** — `capabilities.styles` (C-20/CH-152) + published tokens (CH-166). The replica's
+  `.astro-*` sheet is composed by the host.
+- **D-5** — the stage carries the id `stage` (D-397/CH-143); `demo-contents` is retired.
+- **D-7** — pane completeness (FR-07 closes at CH-145; pane-zone check CH-172; axis CH-146).
+- **D-8** — `capabilities.zones` (CH-156).
+- **D-11** — `capabilities.settings` section (C-21/CH-154).
+- **D-20** — `npm run build:foundation` (D-439/CH-177) excludes the sample; the deploy
+  re-measures the artifact set (`menus`, no `demo`) and fails by name. A fresh profile has
+  nothing to uninstall.
+- **D-14 (partial)** — the module event bus (D-375) gives module-to-module notifications;
+  call/request remains own-module only.
+
+**Partially landed / still open:**
+- **D-1 → D-21 (new, HIGH)** — `ctx.call` exists (D-367) but is **refused for UI actions
+  after `IPC_READY`**: the ready-time census re-send pushes `{module, client}` only and
+  replaces the full registration frame, emptying the realm's `requests`. The replica does
+  not use `ctx.call`; it uses the client storage door. See D-21 below.
+- **D-6 → D-22 (new, MED)** — the tab door (C-22/CH-155) can open/close a module's declared
+  template but has **no activation/focus member**; `open` commits `active:false`, so the
+  landing row stays active and the stage paint hides the opened target. See D-22 below.
+- **D-9 (partial)** — dialogues landed (C-23/CH-159/164); **native menu items are still
+  absent**.
+- **D-10** — public tool names still `module:<n>.<t>`; the HTTP dynamic-tool capture-map bug
+  is unchanged (the replica's verify still uses stdio).
+- **D-12, D-13, D-15, D-16, D-17, D-18, D-19** — not re-measured in this retry; read them as
+  the pre-update filings.
+
+---
+
+## D-21 — HIGH: `ctx.call` from a module action is refused after the ready handshake
+
+**Symptom.** A client half's `ctx.call('rag_get_document', …)` from an **action** answers
+`{status:'refused', reason:'call-undeclared'}` even though the manifest declares the
+request; the same call made at **client registration time** answers correctly.
+
+**Reproduction (the replica's first retry).** The tree/search/editor actions called
+`ctx.call`; every action call was refused. A registration-time probe to the same tool
+answered (broker journal: `call-1` → `call-1:reply`, `status:'answered'`). The action's
+answer was written to the history node: `call:refused:call-undeclared`. The broker journal
+carried **no call event** for the action (the client refuses before dispatching).
+
+**Cause.** At `IPC_READY` main re-sends one frame per active module as
+`{module, client}` only (`src/main/main.ts`, the census re-send). The realm's
+`declarations.set(frame.module, frame)` **replaces** the full activation frame — which
+carried `requests`, `policies` and `constraints` — so `declarations.get(module).requests`
+is `[]` and `callFor` answers `call-undeclared` without a broker event. The foundation's own
+call test calls at registration, so it cannot see this arm.
+
+**Proposed fix shape.** At `IPC_READY`, send `registrationFrame(record.manifest)` (the same
+builder the activation uses), or merge the frame rather than replace it. Add an acceptance
+row that calls from an **action after** `IPC_READY`.
+
+**Replica workaround.** The app uses the **client storage door** (`ctx.storage('corpus')`,
+C-18/D-426) for the corpus; the main tools remain for MCP.
+
+## D-22 — MED: a module cannot activate/focus its own tab
+
+**Symptom.** A declared template is seated in the strip, but `tabs.open(key)` commits a row
+with `active:false` and the `TabsDoor` has no focus/activate member. The landing row stays
+active and the stage paint hides the opened document target. A document-tab replica is
+therefore not expressible: fixed templates only, and no way to make one current.
+
+**Cause.** `src/renderer/tabs-door.ts` (`open` → `record.commit({... active:false})`) and
+the `TabsDoor` interface (`list`/`open`/`close` only). The guide states "no activation
+member exists".
+
+**Proposed fix shape.** Make `open` activate the row, or add `focus(key)`; define what the
+paint does for a module-opened key. Add a row that opens a module template and asserts the
+target is shown and the row is active.
+
+
+Severity: **BLOCKER** = an entire Astrographer subsystem cannot be built as a module;
+**HIGH** = a visible/core behaviour is missing; **MED** = a feature is degraded;
+**LOW** = an ergonomic or honesty gap.
+
+---
+
+## D-1 — BLOCKER: a module's client half cannot call its own main half (no renderer→main request route)
+
+**Symptom.** A module UI cannot ask its main half for anything. The only sanctioned
+client surface is `graph`, `action`, `onDelivery`, `store`, `log`
+(`src/renderer/extensions.ts`, `ClientHalfCtx`). A main half's `tool` is reachable only
+from MCP (`module:<name>.<tool>`), never from the renderer. The client's `store` is the
+renderer's separate WASM store (`src/shared/store-realm.ts`, no `filePath`;
+`src/renderer/renderer.ts` passes `realmStore`), while the main half's `store` refuses
+every verb `reentrant-call` (`src/main/modules/activation.ts`, `refusingStore`).
+Main→client deliveries exist (`src/main/module-channel/writer.ts` →
+`src/renderer/module-channel-client.ts`), but only a write to the **main** store fires
+them, and nothing a module can do writes that store.
+
+**Reproduction in this replica.** Every pane is client-side data because a UI request
+cannot reach `astrographer-tools`' seven tools; the replica carries an independent
+in-memory corpus in the client and a second one in main. The gnosis pane cannot call the
+engine; the editor cannot commit through the main store; search cannot use the main
+retrieval engine.
+
+**Cause.** `src/shared/module-contract.ts` (`ClientHalfCtx`: five keys, no invoke);
+`src/main/modules/activation.ts` (main `store` refusals; listener `main` receives only
+the address); the two halves stand on different stores by design (`D-343`).
+
+**Proposed fix shape.** Add a client→main request route scoped to the module that owns
+it (e.g. `ctx.request(tool, args)` routed through the channel to the module's own
+`tool` handlers, gate-checked at the turn), or expose a per-module RPC member in the
+manifest whose address and payload the host validates. The two halves should share one
+module-scoped data surface (D-3) rather than two stores.
+
+---
+
+## D-2 — BLOCKER: no sanctioned persistence or filesystem capability
+
+**Symptom.** A module cannot read or write a file, and cannot persist anything across a
+restart. There is no `fs`/`storage` capability; the `file` tier is durable "with no
+path" (`src/shared/store-realm.ts`); the main `store` refuses all verbs; the main half
+has no read path at all.
+
+**Reproduction.** Astrographer's RAG store (`provident-rag*.json`), template store
+(`provident-template.json`), operator settings and module registry are all file-backed.
+In the replica the corpus, edits and template live in graph state and vanish on restart;
+`astrographer-tools.edit_set_content` writes only an in-memory map.
+
+**Cause.** `src/shared/module-contract.ts` (`StoreSurface` is the host's profile store;
+`activation.ts` refuses it); `src/main/data/types.ts` (durability without a path);
+`src/main/data/surface.ts` (declared roots/tier guard); no capability in
+`ModuleCapabilities` (`src/shared/types.ts:271-295`).
+
+**Proposed fix shape.** A declared, host-owned storage capability with a per-module
+root (e.g. `capabilities.storage: {root: 'astrographer'}` + a synchronous main-half
+`ctx.storage.read/write`), bounded and path-contained by the host, with an inverse at
+deactivate. The contract already has the service door as the precedent for a
+host-owned capability with an allow-list.
+
+---
+
+## D-3 — BLOCKER: modules cannot declare data families, store roots or record shapes (PARTIAL; the shape half advanced at `1d00780`)
+**STATUS `2026-12-13` — RESOLVED** for this project's needs: families are declared, minted and repaired (`D-466`/`D-467`), and
+their `authority` member is documented (`module` default, `module+agent`; `docs/guides/modules.md:313-315`, UR-09's closure). The
+replica uses both (`workspace`, `session`, the template store). Original text below.
+
+**STATUS `2026-12-05`.** **The constraint is the shape.** Both halves register their own store
+constraints at the module's start (D-466 client, D-467 main); the `workspace` family declares no
+`record`, and the record is **created by registering `workspace-shape`** — the registration's
+repair writes the default `{topK:10}` (a boot-only profile proves it). No declarative
+`shape`/`placeholder` member is requested. **Landed since:** the agent write route (D-469, `authority:module+agent` + omitted-host root
+routing), the pair/listener lifecycle (D-468/D-470; released on withdraw and on a changed client
+source), and the store listener that repaints on an agent write (D-470). No family item remains;
+the corpus stays in the storage door by design. The body below is the filed reading.
+
+**Symptom.** The app's declared roots are a literal union handed at boot
+(`src/main/main.ts`, `declaredRoots: [...tabsDeclaredRoots(), ...viewDeclaredRoots()]`).
+A module cannot add a family (documents, links, display state) or a declared root; the
+data surface refuses a declared root at another tier and only a *declared* root is
+validated.
+
+**Reproduction.** Astrographer's `display` family, document records, links and
+templates have no module expression. The replica stores all documents as authored graph
+content, so the record engine, the MCP `provident.data.*` surface and the tab/display
+persistence cannot see them.
+
+**Cause.** `src/main/view-record/index.ts` (roots and families are foundation-owned);
+`src/main/tabs-record/index.ts`; `src/main/data/surface.ts`;
+`src/main/data/types.ts:150-153,212`.
+
+**Proposed fix shape.** A `capabilities.families` declaration `{address, tier, shape,
+placeholder?, constraints?}` admitted by the registry and composed into
+`declaredRoots`, with ownership checks and per-family write authority. This is the
+data-layer analogue of the pane declaration.
+
+---
+
+## D-4 — HIGH: no CSS, stylesheet or theme-token contribution
+
+**Symptom.** A module cannot add a rule or a token. It may only author `css.style`
+(inline) and classes that already exist in the shell's single `<style>` block
+(`src/renderer/index.html`). Astrographer's pane/editor/hover-preview styling depends on
+app CSS and its 15-token theme layer.
+
+**Reproduction.** Every replica node uses the foundation's classes (`pane-frame`,
+`pane-head`, `pane-body`, `card`, `hint`, `btn`) plus inline `css.style`. There is no
+way to express `.pane-head`, `.stage-doc`, current-row, hover or disabled styles; the
+replica uses inline font/colour properties and accepts that it cannot add the app's
+own rules.
+
+**Related engine inconsistency (workaround recorded):** a runtime `apply` of
+`css.style` with an **object** adds an un-serialised layer and the attribute renders
+empty; authored `css.style` objects work. The replica passes a **string**
+(`'display: block'`) instead. See `provident-ssr` `dist/core/node.js` (`apply` adds
+`{css:{style:value}}` raw) vs `dist/core/legacy-handlers.js` (`cssValue` serialises
+objects).
+
+**Cause.** `src/renderer/index.html` is the only stylesheet; `ModuleCapabilities` has
+no style member (`src/shared/types.ts`); the theme mechanism is foundation-owned
+(`src/shared/theme.ts`, `view-shape.ts`).
+
+**Proposed fix shape.** A module stylesheet capability, scoped by a module attribute
+(the host injects a `<style data-module="...">`), plus a token-override declaration
+that composes into the theme family. Short of that, document that a module may only
+use the foundation's class vocabulary.
+
+---
+
+## D-5 — HIGH: the stage is a single foundation-owned placeholder; no app-owned stage
+
+**Symptom.** The stage has no id, record or paint; the foundation authors exactly one
+id in it, `demo-contents` (`src/shared/demo-envelope.ts`), and the demo module fills it.
+A module can contribute under `demo-contents`, but cannot create its own stage region,
+own the stage, or suppress the foundation's demo pages.
+
+**Reproduction.** The replica's landing and five document sections are contributed
+under `demo-contents`; the foundation demo's landing, counter, gutter, echo and theme
+cards remain in the same stage. A clean app stage would require disabling the `demo`
+module (an operator/profile action, not a module capability).
+
+**Cause.** `src/shared/demo-envelope.ts` (`DEMO_CONTENTS_ID`); `docs` D-328;
+`PLACEHOLDER_IDS` is a closed four (`src/renderer/secure-panels.ts`) and the stage id is
+not among them.
+
+**Proposed fix shape.** Declare stage regions (`capabilities.stage` or a placeholder
+domain with an app-owned id), and a documented way for an app to replace/suppress the
+demo contents (e.g. a profile seed that disables shipped modules, or an
+`app-contents` placeholder the demo only fills when unclaimed).
+
+---
+
+## D-6 — HIGH: tabs cannot be driven by an app — no dynamic document tabs
+
+**Symptom.** Modules may declare **fixed** tab templates at boot
+(`capabilities.templates`), but the tabs record's seats (`order`, `landing`) and six
+constraints are foundation-owned; a module may not append or reorder; a template
+declared by a post-boot `module.install` never stands (templates are seated at boot
+only, `src/main/main.ts`; the realm's stage table is boot-census-only); and there is no
+client API to open/focus/close a tab for a document.
+
+**Reproduction.** Astrographer opens a tab per document, persists tab order, restores
+display state per tab and focuses via `provident.focus`. The replica has no document
+tabs: the tree/editor swap stage sections. A single fixed "Documents" template could be
+declared, but it cannot track the open document.
+
+**Cause.** `src/main/tabs-record/index.ts` (seats/constraints, `template-key-owned`);
+`src/renderer/renderer.ts` (stage table composed at boot from census templates).
+
+**Proposed fix shape.** A module tab API: `ctx.tab.open({key,target,label,stage})`,
+record writes routed through the owning module with inverse at withdraw, and post-boot
+template registration (re-seat + realm re-read).
+
+---
+
+## D-7 — HIGH: module panes are second-class in the layout
+
+**What a module pane does get:** record mint, head/body/collapse/grip discovery, move
+drops, status indicator (`src/renderer/renderer.ts` `composePaneCensus`).
+
+**Missing:**
+1. **Resize strip** — the handle list is a fixed foundation literal
+   (`PANE_DRAG_HANDLES`), `rebindAll` walks only it, and the composition has no
+   `attachHandle` member despite comments claiming one. A module pane cannot be resized.
+2. **Record-driven placement** — the arrangement turn loops `DECLARED_PANE_IDS` (the
+   foundation's pane set), so writing a module pane's record `zone`/`index` does not
+   re-parent it. The replica declares each pane's zone up front.
+3. **Focus** — there is no pane focus family; `provident.focus` is a tab act.
+
+**Reproduction.** The replica's six panes stand in their declared zones and collapse,
+but none has a resize strip; a `provident.data.write` of a pane's `zone` (an agent or an
+app writer) would not move it.
+
+**Proposed fix shape.** Compose resize handles from pane declarations (the drag table is
+already composed); loop the composed pane set in the arrangement turn; add a pane-focus
+seam if focus is part of the app contract.
+
+---
+
+## D-8 — MED: zones are a closed four; no zone capability
+
+The four zone nodes and axes are authored/closed literals (`src/shared/demo-envelope.ts`
+ids `top|bottom|left|right`; `LAYOUT_ZONE_AXES`; the four collapse controls; the pane
+fill-axis table). A module can put panes in the four but cannot add a zone. Astrographer
+uses the same four, so this is a limitation on *full* customizability rather than a
+replication blocker. Proposed: a declared zone capability with axis, size source, node
+authoring and strips.
+
+---
+
+## D-9 — MED: no native menu, dialog or new IPC/preload route
+
+The foundation has **no native application menu at all** (`Menu.setApplicationMenu(null)`)
+and no dialogs; the preload bridge is a fixed literal and the module admission refuses
+`window`, `ipcRenderer`, `contextBridge`, `ipcMain`, `webContents` textually. Astrographer's
+File → Import…, Import folder…, Settings and Panes menu cannot be expressed.
+
+**Reproduction.** The replica has no File/Import menu; `astrographer-tools.import_markdown`
+accepts a markdown **string** (an agent/API path), not a file picker.
+
+**Proposed fix shape.** Declared menu/command contributions (id, label, accelerator,
+action) applied by the host's own `Menu` build, and a host-owned open-file/directory
+capability that returns selected paths to a module main half. Otherwise state that the
+native menu/dialog surface is shell-owned and not modularizable.
+
+---
+
+## D-10 — MED: MCP tool namespace cannot mirror the app's contract (RESOLVED: aliases + HTTP landed; the colon is documented)
+
+**STATUS `2026-12-05`.** `publicTools` aliases and the HTTP dynamic-tool arm landed (CH-180/183/187; the replica publishes 21 `rag.*` names and calls them over StreamableHTTP). The guide now states that the internal `module:<name>.<tool>` identity stays and the alias is the app surface; the strict-client colon warning remains cosmetic. The body below is the filed reading.
+
+A module must publish `module:<name>.<tool>`; `provident.*` is refused
+(`foundation-tool`), the app's `rag.*`/`edit.*`/`gnosis.*` names cannot be claimed, and
+the foundation's HTTP transport drops dynamic module tools after the first POST (the
+shared `registered` map is consulted per fresh per-POST server). Strict MCP clients also
+warn that `:` is not a conforming tool-name character.
+
+**Reproduction.** The replica's tools are `module:astrographer-tools.rag_query` etc.;
+`npm run verify` uses stdio because HTTP lists no dynamic tool.
+
+**Proposed fix shape.** A declared public tool-name mapping (module tool → app name)
+admitted by the host, or a documented app namespace; fix the HTTP capture-map scoping
+(`src/main/mcp-server.ts` dynamic arm); decide the namespace spelling (`:` vs `.`).
+
+---
+
+## D-11 — MED: the settings/security surface accepts only one module contribution
+
+A module can declare a tool **group** (`capabilities.groups`), and the operator roster
+paints one toggle for it — at **boot only** (`src/renderer/secure-panels.ts` composes
+the roster in its constructor). There is no way to contribute a settings row, a control,
+a token field or an app pane into the settings modal; grants are manual-UI-only and
+cannot be driven by a module.
+
+**Reproduction.** Astrographer's `settings` pane (enabled panes, default document,
+top-K, editing mode, RAG store management) and its security panel have no module
+expression. The replica has no settings pane.
+
+**UPDATE `2026-12-10` — the SETTINGS half is LANDED and in use; the SECURITY half stands by ruling.** `D-408`/`C-21` landed
+`capabilities.settings` as a declared SECTION (`{id, label}`) whose fill region is the module's own authored ids
+(`settings-<module>-<id>`, the host pins no value store), and the replica uses it (`{id:'search', label:'Search'}`) beside
+its own Settings PANE, which holds the controls and writes its `workspace` family through its own tools. What remains
+host-only is deliberate: the token, the exclusion list, the group grants and the journal cap are the foundation's
+operator-only surface (a module may not declare a control that writes them, FR-11 §4). So D-11 is RESOLVED for the
+settings-contribution half and CLOSED-BY-RULING for the security half — the reference's "security panel" is not a module
+feature.
+
+**Proposed fix shape (as it stood).** A settings-row/control contribution (`capabilities.settings`)
+painted by the foundation's settings surface with declared types and a commit route; make
+the roster recompose after post-boot groups.
+
+---
+
+## D-12 — MED: capability parsing is asymmetric between seeded and installed modules
+
+`parseCapabilities` (`src/main/mcp-server.ts`) keeps only
+`tools/hooks/transforms/groups/panes/templates`; an **installed** module's census row
+loses `listeners`, `services`, `placeholders` (seeded artifacts carry the full JSON,
+`src/main/modules/seed.ts`). Also `facts().placeholders` is hard-coded `[]`
+(`src/main/main.ts`), so a `coeffects.placeholders` declaration can never be satisfied.
+
+**Reproduction.** The replica is seeded, so it avoids this; an equivalent `module.install`
+of the same manifest would lose its listeners/services in `module.list` and in any
+post-boot re-install path.
+
+**Proposed fix shape.** Carry the full `ModuleCapabilities` in the census row; populate
+`facts().placeholders` from the registry.
+
+---
+
+## D-13 — MED: `capabilities.hooks` and `capabilities.transforms` are declared but never executed
+
+Both members are in the contract (`src/shared/types.ts`) and parsed, but no code under
+`src/` runs a module hook or transform. A module author reading the contract would
+expect otherwise. (The old fork's router had both; the foundation's module system has
+no execution path.)
+
+**Proposed fix shape.** Execute them (with the render-time transform parity and the
+render-hook containment the old design specified) or remove the members and state the
+omission.
+
+---
+
+## D-14 — MED: no module-to-module API
+
+Modules cannot import or call each other. Cross-module coordination is only possible by
+convention over shared authored node ids (this replica's tree/search/directly write the
+stage sections by id) or through the shared client store (D-1's separate store). There
+is no declared dependency beyond `requires`/version ordering and no data handshake.
+
+**Proposed fix shape.** A module service/registry (`ctx.modules.call(name, op, args)`)
+with the resolver's dependency graph and the same gate checks.
+
+---
+
+## D-15 — LOW: the host-API token scan is textual and blocks legitimate text
+
+`admitSource` refuses the bare token `window` anywhere in a module's text
+(`src/main/modules/admission.ts`). This replica's template hint originally read
+"Content-window template" and the module was refused; it was reworded. The same scan is
+documented as trivially evaded (`globalThis.provident`, dynamic `import()`), so it is an
+honesty/ergonomics gap, not a boundary.
+
+**Proposed fix shape.** Match member access (e.g. `window.` / `globalThis.`) or a
+sanctioned API surface, and state plainly that the gate is not a sandbox (the docs
+already do).
+
+---
+
+## D-16 — LOW: module seeding is idempotent by name, not content
+
+`seedModuleCensus` skips a name already in the profile, even when the artifact changed
+(`src/main/modules/seed.ts`). The replica needs `npm run reset` after editing a module.
+Proposed: compare `version`/hash, or provide a module update route at boot.
+
+---
+
+## D-17 — LOW: version ranges are comparison-only; the docs' own example fails
+
+`satisfies` accepts `> >= < <= =` and bare exact dotted numerics only
+(`src/main/modules/resolver.ts`); `docs/guides/modules.md` uses `"app": "^0.1.0"`, which
+is unsatisfied. Proposed: caret/tilde support or corrected docs.
+
+---
+
+## D-18 — LOW: two `ModuleManifest` declarations
+
+The live contract (`src/shared/module-contract.ts`) carries `client`, `requires`,
+`coeffects`; the legacy `src/shared/types.ts` manifest omits `client` (both shipped
+modules intersect locally). Proposed: one declaration, re-exported.
+
+---
+
+## D-19 — LOW: the renderer's `apply` rejects object `css.style` silently
+
+Recorded under D-4: authored objects serialise, runtime-applied objects render empty.
+Proposed: serialise `css.style` in the apply path (or reject it by name).
+
+---
+
+## D-20 — INFO: the foundation's own pane/demo content cannot be removed by a module
+
+The shipped `demo` and `menus` modules are seeded into every profile. A module cannot
+disable them; an app that wants a clean stage/pane set needs a profile/module-store
+pre-seed or an operator action. This is why the replica's stage shows the foundation
+demo alongside the Astrographer pages. Proposed: an app-owned module census seed, or a
+documented "disable shipped modules" profile recipe.

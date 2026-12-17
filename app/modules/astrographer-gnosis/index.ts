@@ -1,0 +1,1631 @@
+// modules/astrographer-gnosis/index.ts — THE GNOSIS ENGINE SURFACE (SPEC-modular-split §1, unit U5 of the corrected order
+// editors → corpus → stage → retrieval → GNOSIS → shell).
+//
+// WHAT IT OWNS (the declaration, read from `module.list`):
+//   · `services: [{name: 'gnosis', endpoint: 'http://127.0.0.1:3788', methods: ['GET', 'POST']}]` — **ITS OWN DECLARATION**.
+//     A service name is MODULE-SCOPED (`ctx.service(name)` resolves against the caller's own manifest), so the app's and the
+//     retrieval module's declarations neither shadow nor are shadowed by this one; the census carries three rows and each
+//     module calls its own. GET is the SSE stream (`/rag/stream`) and the status probe (`/engine/status`); POST is the query
+//     and the whole wiki/document CRUD family.
+//   · `tools` — the NINETEEN engine tools under the SAME ids the app answers (`gnosis_status`, `gnosis_query`,
+//     `gnosis_stream`, `gnosis_sync`, `gnosis_wiki_{list,get,create}`, `gnosis_document_{list,get,create,update,delete,
+//     publish,unpublish,archive}`) plus C2-lite's two READ-ONLY graph reads (`gnosis_nodes`, `gnosis_edges` —
+//     `SPEC-impact-cascade` §2: they read back what a chunked sync wrote) and E1a's two READ-ONLY fact reads
+//     (`gnosis_fact_list`, `gnosis_fact_get` — ER-01's served fact surface, `engine-requests/ER-01-fact-read-surface.md`).
+//     A duplicate BARE tool id is a logged `declaration-duplicate` (D-44); the handlers, the MCP names
+//     (`module:astrographer-gnosis.<tool>`) and the public leaves are per-module, so nothing is shadowed.
+//   · `publicTools` — the FIFTEEN `engine_*` leaves plus the reference `gnosis.*` names this module answers, C2-lite's
+//     two graph leaves (`rag.gnosis_nodes`, `rag.gnosis_edges`) and E1a's two fact leaves (`rag.gnosis_facts`,
+//     `rag.gnosis_fact`), because one public name has ONE owner: a duplicate leaf refuses the WHOLE module
+//     (`app-namespace-claimed`), and the app already owns every `gnosis.*` public name
+//     (`rag.gnosis`, `rag.gnosis_status`, `rag.gnosis_documents`, …). Nothing here collides.
+//   · `panes` — the FOUR engine panes under **THE MODULE'S OWN pane ids**: `pane-gnosis-engine-query`,
+//     `pane-gnosis-engine-status`, `pane-gnosis-engine-documents`, `pane-gnosis-engine-wikis`. A same-id declaration
+//     (`pane-gnosis-query`, …) would be a DEAD HANDLE: `paneDeclarationsOf` keeps both, the composition seats the first
+//     declarer, and `paneBody(module, paneId)` answers only the FIRST owner, so this module's `render.pane(...)` would be
+//     `render-foreign` at every mutation with no boot-time note (D-47). The ids are therefore prefixed, exactly as the
+//     corpus module's are.
+//   · `requests` — the TEN tools this module's CLIENT half calls (its panes) — the own-module call route (`ctx.call` never
+//     leaves a module, `call-foreign`).
+//   · NO templates, NO storage, NO addresses, NO settings, NO families, NO dialogues — and **NO `requires`**: this module
+//     never calls another module's tool, and its corpus MIRROR is fed by `module:astrographer-corpus.corpus-changed` (the
+//     only cross-module route the framework has: `D-375` lets a listener name ANY module event, `D-377` delivers it), so a
+//     dependency edge would buy nothing and a bad range could refuse the whole module.
+//
+// **THE MIRROR, AND WHERE ITS AUTHORITY LIES.** The engine's store starts empty, so the module pushes each document as a
+// graph document before a query — incremental by body/title hash, tracked by the engine's document id + revision. Those
+// documents are NOT this module's: **the corpus belongs to `astrographer-corpus`** (spec §1). What moved here is the app's
+// `gnosisMirror` OBJECT and its sync functions; what could not move is the app's private `byId` corpus it used to read. The
+// authority is now the corpus module's OWN event: the mirror is seeded from the shared authored corpus (so a query answers
+// before the first delta lands) and converges on the truth from `module:astrographer-corpus.corpus-changed` — full set,
+// `changed`, `removed` — exactly the arm `astrographer-retrieval` uses for its own mirror.
+//
+// **C1b: THE PAYLOAD IS THE CHUNK GRAPH** (`SPEC-impact-cascade` §3, landed after C1a's corpus-side ledger). One `Content`
+// node per LIVE chunk with `node_id` = the corpus-minted `<documentId>/c<n>` chunkId, the RETAINED ledger rows sent as
+// `Content` nodes with `value:''` (a citation target that still RESOLVES — the engine refuses a DANGLING citation, P-SM-3),
+// `NextSection` along the chain, `DocChild` where the ledger's `headingPath` nests, one `Link` per `links[]` entry to the
+// TARGET'S HEAD CHUNK, **skipping an unresolved target** (a BROKEN link makes the whole document UNPUBLISHABLE,
+// `gnosis.md:647`), exactly one `DocHead`/one `DocEnd` (the engine refuses any other count), and **no `body` node**. The
+// sync's answer names the census it built (`chunks`, `tombstoned`, `skipped`, `sent`), and its hash guard covers the chunk
+// set + the link set + the resolution, not `body|title`.
+//
+// **NO SECOND AUDIT RECORD** (U4's finding, and the review's §3 U5 invariant flag). The app's gnosis tools wrote its
+// `queryAudit` RING; that ring is the SECOND writer of the one audit record and dies with the app at U6. The ONE record is
+// `astrographer-retrieval`'s family (`retrieval-audit`). This module therefore writes NOTHING: an engine query is reported as
+// `module:astrographer-gnosis.query-made` (quiet) — `{query, mode, filters, resultCount, outcome, store: 'gnosis',
+// audited: false}` — so the provenance is visible on the bus without a second writer, and a consumer that wants it in the
+// record forwards it to retrieval rather than this module minting a rival.
+//
+// **IT ALSO ANSWERS THE GRAPH VIEW'S CLUSTER REQUEST** (`FOUNDATION-UPDATE.md` HUNDRED-AND-SIXTEENTH). `provident-graph-view`
+// cannot call this module's tools (`ctx.call` never leaves a module) and `gnosis-changed` carries ONE CRUD `{op, value}`,
+// never the LIST — so the view ASKS `module:provident-graph-view.cluster-request {requestId, cluster:'gnosis'}` and this
+// module's CLIENT half answers `module:astrographer-gnosis.cluster-reply {requestId, cluster:{nodes, edges}, reason?,
+// truncated?}` **built from ITS OWN tools** (`gnosis_wiki_list` + `gnosis_document_list`, the same own-module `app.call`
+// door its panes use): one node per wiki (`kind:'wiki'`), one per document (`kind:'document'`), one `contains` edge from the
+// wiki to each document. The answer is CAPPED (60 wikis / 120 documents) and says so (`truncated`); an engine it cannot read
+// answers an EMPTY cluster WITH `reason:'engine-unavailable'` — never silence, because the view has no absence signal on the
+// wire and would otherwise wait for its own timeout (D-57). No storage/family/tool is added: the reply is a bus event, and
+// the two tools were already declared in `requests` for the panes.
+//
+// THE STRANGLER (this unit does NOT swap anything): `astrographer-app` keeps its own gnosis mirror, its own fifteen tools,
+// its own four panes, its own `gnosis.*` leaves and its own audit ring; this module is loaded beside it. **THE VISIBLE COST
+// IS FOUR DUPLICATE PANES**: the right zone shows both the app's `pane-gnosis-{query,status,documents,wikis}` and this
+// module's `pane-gnosis-engine-{query,status,documents,wikis}` — same content, two owners, until U6 deletes the app's four.
+// The app's suites are untouched.
+//
+// **AND THE COST IS NOT ONLY VISIBLE — IT IS MEASURED, AND IT BLOCKS THE APP'S OWN HARNESS (U5's finding).** A pane is not
+// free in the agent's read: `provident.get_rendered_html` answers `{renderedHtml, ssrHtml}`, and `ssrHtml` is 99.5% the
+// `<style id="preempt-dynamic-styles">` block the SSR adapter accumulates — a rule per element minted, never purged when the
+// element is removed (`SSRFragmentAdapter.removeEl` detaches the node and leaves its rule). So the fragment grows for the
+// life of a session and the read crosses the MCP guard (1 MB) — at which point the tool answers a DIGEST with NO
+// `renderedHtml` at all. Measured here: the app alone ends `scripts/verify.mjs` at 655 KB of SSR (727 KB of payload) — 273 KB
+// of headroom — while FOUR MORE PANES cost ~146 KB at boot and ~450 KB across the same run, so the suite's read truncates at
+// ~60% of its rows. **THIS MODULE'S FOUR PANES ARE THEREFORE ONE ORDERING DECISION AWAY FROM GREEN**: either the app's four
+// duplicate gnosis panes retire in the same pass (the U6 pane half, which restores the pane count to 10), or the foundation
+// purges the dynamic style buffer / streams the guarded read (DEFECTS D-54/D-55). The engine battery (`npm run verify:gnosis`,
+// 45/45) and an isolated drive of this module's own rows are UNAFFECTED — they never reach the ceiling.
+import type { AppModuleManifest } from '../module-types.js'
+import { DOCS, paneBodyId, paneHeadId, paneNodeId } from '../shared/corpus.js'
+import { CHUNKS_SOURCE } from '../shared/chunks.js'
+import { button, input, pane } from '../shared/pane.js'
+
+const DOC_JSON = JSON.stringify(DOCS)
+
+// THE FOUR PANES, authored as the content-only shape the foundation composes (the host owns the container, the head row, the
+// grip, the collapse control and the resize strip; this module contributes the title and the body). Every control id is
+// prefixed `gnosis-engine-`, so the app's own gnosis controls keep their ids and neither pane can address the other's nodes.
+const queryPane = pane({
+  name: 'gnosis-engine-query',
+  title: 'Gnosis · Query',
+  body: [
+    { type: 'div', css: { classes: ['hint'] }, content: 'Query the Gnosis engine (astrographer-gnosis)' },
+    input('gnosis-engine-query-input', 'gnosis-engine-query-edit', 'input', { placeholder: 'Ask the engine…' }),
+    button('gnosis-engine-query-submit', 'Submit', 'gnosis-engine-query-submit'),
+  ],
+})
+const statusPane = pane({
+  name: 'gnosis-engine-status',
+  title: 'Gnosis · Status',
+  body: [
+    { type: 'div', css: { classes: ['hint'] }, content: 'Engine state' },
+    button('gnosis-engine-status-refresh', 'Refresh', 'gnosis-engine-status-refresh'),
+  ],
+})
+const documentsPane = pane({
+  name: 'gnosis-engine-documents',
+  title: 'Gnosis · Documents',
+  body: [
+    input('gnosis-engine-doc-title', 'gnosis-engine-doc-title-edit', 'input', { placeholder: 'document title' }),
+    button('gnosis-engine-doc-create', 'Create', 'gnosis-engine-doc-create'),
+    button('gnosis-engine-doc-publish', 'Publish', 'gnosis-engine-doc-publish'),
+    button('gnosis-engine-doc-unpublish', 'Unpublish', 'gnosis-engine-doc-unpublish'),
+    button('gnosis-engine-doc-archive', 'Archive', 'gnosis-engine-doc-archive'),
+    button('gnosis-engine-doc-delete', 'Delete', 'gnosis-engine-doc-delete'),
+    button('gnosis-engine-documents-refresh', 'Refresh', 'gnosis-engine-documents-refresh'),
+  ],
+})
+const wikisPane = pane({
+  name: 'gnosis-engine-wikis',
+  title: 'Gnosis · Wikis',
+  body: [
+    input('gnosis-engine-wiki-name', 'gnosis-engine-wiki-name-edit', 'input', { placeholder: 'wiki name' }),
+    button('gnosis-engine-wiki-create', 'Create', 'gnosis-engine-wiki-create'),
+    button('gnosis-engine-wikis-refresh', 'Refresh', 'gnosis-engine-wikis-refresh'),
+  ],
+})
+
+// ---- the main half: the engine surface, the corpus MIRROR, and the fifteen tools ---------------------------------------
+// The engine bodies are MOVED from `astrographer-app`, unchanged apart from (a) the module's name, (b) the mirror's feed (the
+// corpus module's event instead of the app's private `byId`), and (c) the audit: no `auditRecord`, one quiet `query-made`.
+const entry = `function (ctx) {
+  var MODULE = 'astrographer-gnosis';
+  var SEED = ${DOC_JSON};
+
+  // ---- THE CORPUS MIRROR: the authored seed, then the corpus module's OWN delta ------------------------------------
+  // THIS MODULE OWNS NO CORPUS (spec §1: the corpus is the corpus module's). The engine store is fed from this mirror; the
+  // mirror's authority is 'module:astrographer-corpus.corpus-changed' (the only cross-module route: 'D-375' lets a listener
+  // name ANY module event, 'D-377' delivers it). The authored seed is the shared corpus the corpus module also seeds from, so
+  // a query answers before the first delta lands; every later full emit and every delta converges the mirror on the truth.
+  var byId = {};
+  function normalizeDoc(d, old) {
+    return {
+      id: d.id,
+      title: typeof d.title === 'string' ? d.title : (old && old.title) || '',
+      folder: typeof d.folder === 'string' ? d.folder : (old && old.folder) || '',
+      summary: typeof d.summary === 'string' ? d.summary : (old && typeof old.summary === 'string' ? old.summary : ''),
+      body: typeof d.body === 'string' ? d.body : (old && typeof old.body === 'string' ? old.body : ''),
+      links: Array.isArray(d.links) ? d.links.slice() : (old && Array.isArray(old.links) ? old.links.slice() : []),
+      tags: Array.isArray(d.tags) ? d.tags.slice() : (old && Array.isArray(old.tags) ? old.tags.slice() : []),
+      // **C1a: THE LEDGER CROSSES THE MIRROR.** This whitelist is what C1b builds the engine payload from, so a field it
+      // does not name is dropped here and never reaches the wire: the corpus's chunkIds would exist only in the corpus.
+      chunks: Array.isArray(d.chunks) ? d.chunks.slice() : (old && Array.isArray(old.chunks) ? old.chunks.slice() : []),
+    };
+  }
+  function find(id) { return Object.prototype.hasOwnProperty.call(byId, id) ? byId[id] : null; }
+  for (var seedIndex = 0; seedIndex < SEED.length; seedIndex++) byId[SEED[seedIndex].id] = normalizeDoc(SEED[seedIndex], null);
+  function applyCorpusDelta(data) {
+    if (!data || typeof data !== 'object') return;
+    if (Array.isArray(data.documents)) {
+      var next = {};
+      for (var i = 0; i < data.documents.length; i++) {
+        var doc = data.documents[i];
+        if (!doc || typeof doc.id !== 'string' || doc.id === '') continue;
+        next[doc.id] = normalizeDoc(doc, find(doc.id));
+      }
+      byId = next;
+      return;
+    }
+    if (Array.isArray(data.changed)) {
+      for (var c = 0; c < data.changed.length; c++) {
+        var changed = data.changed[c];
+        if (!changed || typeof changed.id !== 'string' || changed.id === '') continue;
+        byId[changed.id] = normalizeDoc(changed, find(changed.id));
+      }
+    }
+    if (Array.isArray(data.removed)) {
+      for (var r = 0; r < data.removed.length; r++) {
+        var gone = data.removed[r];
+        if (typeof gone === 'string' && gone !== '') delete byId[gone];
+      }
+    }
+  }
+  ctx.events.on('module:astrographer-corpus.corpus-changed', function (event) {
+    if (!event || !event.data) return;
+    applyCorpusDelta(event.data);
+  });
+
+  // ---- the Gnosis engine: a DECLARED service (capabilities.services) ----
+  // The tool door AWAITS an async handler (foundation CH-231 / D-493), so every engine call below is an async tool answering
+  // its settled value: a query returns the engine's result envelope, a CRUD call returns its document/wiki view, and no
+  // cache/pending marker stands between caller and answer.
+  var gnosis = { report: null };
+  function gnosisParsed(answer) {
+    if (!answer || answer.status !== 'answered') return { state: 'Unreachable', reason: answer ? answer.reason : 'service-unreachable' };
+    try {
+      var held = JSON.parse(answer.body);
+      return held !== null && typeof held === 'object' ? held : { state: 'Unreachable', reason: 'gnosis-malformed' };
+    } catch (error) {
+      return { state: 'Unreachable', reason: 'gnosis-malformed' };
+    }
+  }
+  function gnosisRefresh() {
+    return ctx.service('gnosis').request({ method: 'GET', path: '/engine/status' }).then(function (answer) {
+      gnosis.report = gnosisParsed(answer);
+      try { ctx.events.emit('gnosis-status', { report: gnosis.report }, { quiet: true }); } catch (error) { /* best effort */ }
+      return gnosis.report;
+    }).catch(function (error) {
+      gnosis.report = { state: 'Unreachable', reason: String(error) };
+      try { ctx.events.emit('gnosis-status', { report: gnosis.report }, { quiet: true }); } catch (error) { /* best effort */ }
+      return gnosis.report;
+    });
+  }
+  gnosisRefresh();
+  // ---- the Gnosis corpus mirror ---------------------------------------------------------------------------------
+  // The mirror is incremental by body/title hash and tracked by the engine's document id + revision (the engine's
+  // optimistic-concurrency base).
+  var gnosisMirror = { wiki: null, docs: {} };
+  function gnosisCall(path, method, payload) {
+    var envelope = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: payload });
+    return ctx.service('gnosis').request({ method: method, path: path, body: envelope }).then(function (answer) {
+      if (!answer || answer.status !== 'answered') return null;
+      try { return JSON.parse(answer.body); } catch (error) { return null; }
+    }).catch(function () { return null; });
+  }
+  function gnosisResult(envelope) {
+    return envelope && envelope.payload ? envelope.payload.result : null;
+  }
+  function gnosisEnsureWiki() {
+    if (gnosisMirror.wiki !== null) return Promise.resolve(gnosisMirror.wiki);
+    return gnosisCall('/wikis', 'POST', { method: 'listWikis', args: {} }).then(function (listed) {
+      var held = gnosisResult(listed);
+      var list = Array.isArray(held) ? held : (held && Array.isArray(held.wikis) ? held.wikis : []);
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].name === 'astrographer') { gnosisMirror.wiki = list[i].wiki_id; return gnosisMirror.wiki; }
+      }
+      return gnosisCall('/wikis', 'POST', { method: 'createWiki', args: { caller: 'astrographer', name: 'astrographer' } }).then(function (made) {
+        var wiki = gnosisResult(made);
+        gnosisMirror.wiki = wiki && wiki.wiki_id ? wiki.wiki_id : null;
+        return gnosisMirror.wiki;
+      });
+    });
+  }
+  // ---- C1b: THE ENGINE PAYLOAD IS THE CHUNK GRAPH (\`SPEC-impact-cascade\` §3) ---------------------------------------
+  // WHAT REPLACED WHAT. C1a made the corpus mint the ids — \`<documentId>/c<n>\`, minted once, never renumbered, a VANISHED
+  // chunk's entry retained with \`hash:''\` — and the payload was still ONE \`Content\` node \`node_id:'body'\`. The engine does
+  // NOT chunk (\`doc-head\`/\`next-section\`/\`doc-child\`/\`doc-end\` are DECLARED, \`../Gnosis/docs/specs/gnosis.md:279-284\`, and
+  // written ONLY by consumers), so the chunk graph IS the consumer's payload:
+  //   · ONE \`Content\` node per LIVE chunk, \`node_id\` = the corpus-minted chunkId, \`value\` = the chunk's text;
+  //   · the RETAINED entries sent as \`Content\` nodes with \`value:''\` — a citation target that still RESOLVES. This is the
+  //     ruling, not a second identity concept: the engine's facts refuse a DANGLING citation
+  //     (\`docs/specs/4-3-facts-property-register.md\` P-SM-3) while its update path checks NO citation at all, so a
+  //     vanished chunk that stopped being a node would orphan every fact citing it;
+  //   · \`NextSection\` along the ledger's order, \`DocChild\` where the ledger's \`headingPath\` depth NESTS a section;
+  //   · one \`Link\` per \`links[]\` entry, to the TARGET'S HEAD CHUNK — SKIPPED when the target does not resolve, because a
+  //     BROKEN link makes the WHOLE document UNPUBLISHABLE (\`gnosis.md:647\`, the publish gate's \`UnresolvedReference\`);
+  //   · **NO \`body\` NODE.** It is deleted on purpose: a node nothing reads is a citation target that silently resolves to
+  //     nothing, and a \`body\` citation would have outlived the shape it named.
+  // THE ENGINE'S TWO RULES THE PAYLOAD MUST SATISFY: EXACTLY one \`DocHead\` and one \`DocEnd\` per document
+  // (\`../Gnosis/src/relate/store.rs:4027-4040\`: "graph must be a valid Provident graph (exactly one doc-head and one
+  // doc-end)"), and a document whose graph is empty cannot be updated at all — so a document with NO chunks gets the head
+  // chunk ALONE (\`chunk-empty\`), which is one node, one DocHead and one DocEnd.
+  var CHUNKS = (${CHUNKS_SOURCE})();
+  var reledger = CHUNKS.reledger;
+  var hashOf = CHUNKS.hashOf;
+  // THE CRUD DOOR'S OWN LEDGERS (an engine-owned document has no corpus record, so its ids are minted here — see the
+  // \`gnosis_document_update\` comment): kept for the ACTIVATION, dropped when the engine document is deleted.
+  var crudLedgers = {};
+  function isList(value) { return Object.prototype.toString.call(value) === '[object Array]'; }
+  // The ledger's own view: LIVE chunks (a real hash) in body order, then the RETAINED citation targets (\`hash:''\`).
+  function gnosisLedgerOf(doc) {
+    var held = doc && isList(doc.chunks) ? doc.chunks : [];
+    var live = [];
+    var gone = [];
+    for (var i = 0; i < held.length; i++) {
+      var row = held[i];
+      if (row === null || typeof row !== 'object' || typeof row.chunkId !== 'string' || row.chunkId === '') continue;
+      if (typeof row.hash === 'string' && row.hash !== '') live.push(row); else gone.push(row);
+    }
+    return { live: live, gone: gone };
+  }
+  // The ledger carries OFFSETS, not text: the chunk's text is the span it names in the body (the same slice the corpus
+  // itself projects, so both halves derive one boundary).
+  function gnosisChunkText(doc, entry) {
+    var body = typeof doc.body === 'string' ? doc.body : '';
+    var start = typeof entry.start === 'number' && entry.start >= 0 ? entry.start : 0;
+    var end = typeof entry.end === 'number' && entry.end >= start ? entry.end : body.length;
+    return body.slice(start, end);
+  }
+  // THE HEAD CHUNK a \`Link\` targets: the first LIVE chunk; a document whose ledger is entirely retained (an emptied body)
+  // heads at its first retained entry; one with NO ledger heads at the synthesized \`chunk-empty\` id.
+  function gnosisHeadChunk(doc, documentId) {
+    var held = gnosisLedgerOf(doc);
+    if (held.live.length > 0) return held.live[0].chunkId;
+    if (held.gone.length > 0) return held.gone[0].chunkId;
+    return String(documentId) + '/c1';
+  }
+  function gnosisContentNode(documentId, chunkId, value) {
+    return { document_id: documentId, node_id: chunkId, kind: 'Content', value: value, fact_key: null, target: null };
+  }
+  function gnosisEdge(source, target, kind) {
+    return { source: source, target: target, kind: kind, state: null, cross_wiki: false, relation_type: null };
+  }
+  // THE BUILDER. \`documentId\` is the ENGINE document id (the node \`document_id\` and the two sentinels' coordinates);
+  // the node ids are the CORPUS's chunkIds. The answer carries the wire graph plus its census (\`chunks\`, \`tombstoned\`) and
+  // the links it refused (\`skipped\`) — the census is what the sync reports, and it is computed from the MIRROR, so it
+  // answers whether or not the engine can be reached.
+  function gnosisGraph(doc, documentId) {
+    var held = gnosisLedgerOf(doc);
+    var nodes = [];
+    var order = [];
+    var paths = [];
+    var edges = [];
+    var skipped = [];
+    var tombstoned = 0;
+    var i;
+    for (i = 0; i < held.live.length; i++) {
+      nodes.push(gnosisContentNode(documentId, held.live[i].chunkId, gnosisChunkText(doc, held.live[i])));
+      order.push(held.live[i].chunkId);
+      paths.push(isList(held.live[i].headingPath) ? held.live[i].headingPath : []);
+    }
+    for (i = 0; i < held.gone.length; i++) {
+      nodes.push(gnosisContentNode(documentId, held.gone[i].chunkId, ''));
+      order.push(held.gone[i].chunkId);
+      paths.push(isList(held.gone[i].headingPath) ? held.gone[i].headingPath : []);
+      tombstoned += 1;
+    }
+    if (order.length === 0) {
+      var lone = gnosisHeadChunk(doc, documentId);
+      nodes.push(gnosisContentNode(documentId, lone, ''));
+      order.push(lone);
+      paths.push([]);
+    }
+    for (i = 1; i < order.length; i++) edges.push(gnosisEdge([documentId, order[i - 1]], [documentId, order[i]], 'NextSection'));
+    // THE NESTING: \`headingPath\` IS the heading ancestry (the shared splitter's own field), so a chunk's parent is the
+    // nearest EARLIER chunk carrying exactly its path minus its last element. A duplicate heading shares its parent with
+    // its twin rather than nesting under it (an equal path is not a prefix), which is the honest reading of \`DocChild\`.
+    for (i = 0; i < order.length; i++) {
+      if (paths[i].length < 2) continue;
+      var wanted = paths[i].slice(0, paths[i].length - 1);
+      for (var p = i - 1; p >= 0; p--) {
+        if (paths[p].length !== wanted.length) continue;
+        var same = true;
+        for (var k = 0; k < wanted.length; k++) if (paths[p][k] !== wanted[k]) { same = false; break; }
+        if (!same) continue;
+        edges.push(gnosisEdge([documentId, order[p]], [documentId, order[i]], 'DocChild'));
+        break;
+      }
+    }
+    var linksList = doc && isList(doc.links) ? doc.links : [];
+    for (i = 0; i < linksList.length; i++) {
+      var target = linksList[i];
+      if (typeof target !== 'string' || target === '' || target === doc.id) continue;
+      var linked = find(target);
+      if (linked === null) { skipped.push({ documentId: doc.id, target: target, reason: 'broken-link-skipped' }); continue; }
+      var mirrored = gnosisMirror.docs[target];
+      if (!mirrored || typeof mirrored.documentId !== 'string' || mirrored.documentId === '') {
+        skipped.push({ documentId: doc.id, target: target, reason: 'target-not-mirrored' });
+        continue;
+      }
+      edges.push(gnosisEdge([documentId, order[0]], [mirrored.documentId, gnosisHeadChunk(linked, mirrored.documentId)], 'Link'));
+    }
+    edges.push(gnosisEdge([documentId, 'ROOT'], [documentId, order[0]], 'DocHead'));
+    edges.push(gnosisEdge([documentId, order[order.length - 1]], [documentId, 'END'], 'DocEnd'));
+    return { nodes: nodes, edges: edges, chunks: held.live.length, tombstoned: tombstoned, skipped: skipped };
+  }
+  // THE WIRE SHAPE IS THE ENGINE'S \`Graph\` AND NOTHING ELSE: \`{nodes, edges}\`. The census members stay in the module.
+  function gnosisWireGraph(plan) { return { nodes: plan.nodes, edges: plan.edges }; }
+  // **THE HASH GUARD'S NEW INPUTS (C1b)**: NOT \`body|title\` any more. The key is the CHUNK SET (each node's id and the
+  // hash of its value), the EDGE SET (so a \`DocChild\` that appears or disappears moves the key), the LINK SET (every
+  // \`links[]\` member, in list order) and the title the update body carries. The link's RESOLUTION is in the key because
+  // the \`Link\` edge is: a link that was SKIPPED because its target was not mirrored yet changes the key the moment the
+  // target's own document is mirrored, so the self-heal needs no extra bookkeeping — the pass AFTER the target lands
+  // resends this document. **THE WIRE REPLACES** (\`POST /documents/:id/update\` deletes every edge and node of the document
+  // and recreates them, \`../Gnosis/src/relate/store.rs:4184-4190\`), so when the key moves the WHOLE graph is sent and ID
+  // STABILITY IS THE ONLY LEVER — which is why the ids are corpus-minted, minted once, and never renumbered.
+  function gnosisGraphKey(doc, documentId, plan) {
+    var parts = [String(documentId), String(doc.title || '')];
+    var i;
+    for (i = 0; i < plan.nodes.length; i++) parts.push('n:' + plan.nodes[i].node_id + ':' + hashOf(String(plan.nodes[i].value || '')));
+    for (i = 0; i < plan.edges.length; i++) parts.push('e:' + plan.edges[i].kind + ':' + plan.edges[i].source[1] + '>' + plan.edges[i].target[0] + '/' + plan.edges[i].target[1]);
+    var linksList = doc && isList(doc.links) ? doc.links : [];
+    for (i = 0; i < linksList.length; i++) parts.push('l:' + String(linksList[i]));
+    return hashOf(parts.join('|'));
+  }
+  function gnosisWriteGraph(documentId, baseRevision, doc, plan) {
+    var key = gnosisGraphKey(doc, documentId, plan);
+    return gnosisCall('/documents/' + encodeURIComponent(documentId) + '/update', 'POST', {
+      method: 'updateDocument',
+      args: { caller: 'astrographer', documentId: documentId, body: { base_revision: baseRevision, graph: gnosisWireGraph(plan), title: doc.title, tags: doc.tags || [] } },
+    }).then(function (updated) {
+      var next = gnosisResult(updated);
+      if (next === null) return null;
+      return { revision: typeof next.revision === 'number' ? next.revision : baseRevision, key: key };
+    });
+  }
+  // ONE DOCUMENT'S PASS. The answer is always a row (the census is computed first so a sync with no engine still reports
+  // what the next pass would send), and \`sent\` says whether this pass WROTE.
+  function gnosisSyncDoc(wikiId, doc) {
+    var held = gnosisMirror.docs[doc.id];
+    var engineId = held && typeof held.documentId === 'string' && held.documentId !== '' ? held.documentId : null;
+    var plan = gnosisGraph(doc, engineId === null ? doc.id : engineId);
+    var row = { chunks: plan.chunks, tombstoned: plan.tombstoned, skipped: plan.skipped, sent: false };
+    if (engineId !== null && held.hash === gnosisGraphKey(doc, engineId, plan)) return Promise.resolve(row);
+    if (engineId === null) {
+      return gnosisCall('/documents', 'POST', {
+        method: 'createDocument',
+        args: { caller: 'astrographer', wikiId: wikiId, body: { title: doc.title, tags: doc.tags || [], author: 'astrographer' } },
+      }).then(function (created) {
+        var document = gnosisResult(created);
+        if (!document || !document.document_id) return row;
+        // THE GRAPH IS BUILT AGAIN with the id the ENGINE minted: the node \`document_id\` and the two sentinel coordinates
+        // are the engine's, while the node IDS stay the corpus's chunkIds.
+        var fresh = gnosisGraph(doc, document.document_id);
+        return gnosisWriteGraph(document.document_id, document.revision || 0, doc, fresh).then(function (written) {
+          if (written !== null) {
+            gnosisMirror.docs[doc.id] = { documentId: document.document_id, revision: written.revision, hash: written.key };
+            row.sent = true;
+          }
+          return row;
+        });
+      });
+    }
+    return gnosisWriteGraph(engineId, held.revision, doc, plan).then(function (written) {
+      if (written !== null) {
+        held.revision = written.revision;
+        held.hash = written.key;
+        row.sent = true;
+      }
+      return row;
+    });
+  }
+  // THE CENSUS IS ENGINE-FREE: \`chunks\`/\`tombstoned\`/\`skipped\` are the LEDGER's and the MIRROR's facts, so they answer
+  // even when the engine is unreachable. \`mirrored\` is the count of documents the ENGINE is known to hold.
+  function gnosisCensus() {
+    var ids = Object.keys(byId).sort();
+    var report = { documents: ids.length, chunks: 0, tombstoned: 0, skipped: [] };
+    for (var i = 0; i < ids.length; i++) {
+      var plan = gnosisGraph(byId[ids[i]], byId[ids[i]].id);
+      report.chunks += plan.chunks;
+      report.tombstoned += plan.tombstoned;
+      for (var s = 0; s < plan.skipped.length; s++) report.skipped.push(plan.skipped[s]);
+    }
+    return report;
+  }
+  // THE ORDER IS SORTED AND THEREFORE DETERMINISTIC (\`Object.keys\` order is an insertion artefact; a sync whose order
+  // depended on it would resolve links differently after a reload). A link whose target is not mirrored YET is a SKIP,
+  // never a failure: the target's own create lands in the same pass or a later one, and THE NEXT PASS of the source adds
+  // the edge — the hash covers the resolution, so it cannot be skipped silently for ever.
+  function gnosisSyncCorpus() {
+    return gnosisEnsureWiki().then(function (wikiId) {
+      if (!wikiId) return { census: gnosisCensus(), sent: 0 };
+      var ids = Object.keys(byId).sort();
+      var chain = Promise.resolve();
+      var sent = 0;
+      for (var i = 0; i < ids.length; i++) (function (id) {
+        chain = chain.then(function () {
+          return gnosisSyncDoc(wikiId, byId[id]).then(function (row) {
+            if (row && row.sent === true) sent += 1;
+          }, function () { /* one document's failure never stops the pass; a later pass retries it */ });
+        });
+      })(ids[i]);
+      // **THE CENSUS IS TAKEN AFTER THE PASS**, so \`skipped\` names what a LATER pass still owes rather than what this one
+      // planned before its own writes (a target mirrored mid-pass resolves, and must not be reported as still skipped).
+      // It asks the engine for nothing: the counts are the ledgers' and the mirror's.
+      return chain.then(function () { return { census: gnosisCensus(), sent: sent }; });
+    }, function () { return { census: gnosisCensus(), sent: 0 }; });
+  }
+
+  // ---- THE QUERY'S PROVENANCE, WITHOUT A SECOND AUDIT RECORD -------------------------------------------------------
+  // The ONE record is the retrieval module's family. This module REPORTS each engine query on the bus ('query-made',
+  // quiet) and writes nothing: a second writer on one address is the hazard U4 recorded, not a feature.
+  function queryMade(entryValue) {
+    var held = {
+      query: typeof entryValue.query === 'string' ? entryValue.query : '',
+      mode: typeof entryValue.mode === 'string' ? entryValue.mode : 'flat',
+      filters: entryValue.filters === undefined ? null : entryValue.filters,
+      resultCount: typeof entryValue.resultCount === 'number' ? entryValue.resultCount : 0,
+      outcome: typeof entryValue.outcome === 'string' ? entryValue.outcome : 'unknown',
+      store: 'gnosis',
+      audited: false,
+    };
+    try { ctx.events.emit('query-made', held, { quiet: true }); } catch (error) { ctx.log(MODULE, 'query-made emit threw: ' + String(error)); }
+    return held;
+  }
+
+  // ---- the engine CRUD surface: wikis and documents ----------------------------------------------
+  // The service call is awaited by the door, so each tool answers the engine's settled result. Paths and methods are the
+  // engine's wire names; the args use its camelCase envelope fields (and base_revision inside the frozen update body).
+  function gnosisDocView(document) {
+    if (!document) return null;
+    return { id: document.document_id, title: document.title, state: document.state, revision: document.revision };
+  }
+  function gnosisChanged(op, value) {
+    try { ctx.events.emit('gnosis-changed', { op: op, value: value }, { quiet: true }); } catch (error) { /* best effort */ }
+  }
+  async function gnosisCrudRun(path, method, args, map) {
+    var envelope = await gnosisCall(path, 'POST', { method: method, args: args });
+    // A success envelope carries result (a delete's is null); a failure carries error and no result key at all. The
+    // difference decides answered vs refused, so the map runs for a null success (a delete answers with the deleted id).
+    var held = envelope && envelope.payload ? envelope.payload : null;
+    var failed = held === null || held.error !== undefined || !Object.prototype.hasOwnProperty.call(held, 'result');
+    var result = failed ? undefined : held.result;
+    var value = result === undefined ? null : (map ? map(result) : result);
+    return { status: value === null ? 'refused' : 'answered', value: value };
+  }
+  ctx.tool('gnosis_wiki_list', async function () {
+    return gnosisCrudRun('/wikis', 'listWikis', {}, function (result) {
+      var list = Array.isArray(result) ? result : [];
+      return { wikis: list.map(function (wiki) { return { id: wiki.wiki_id, name: wiki.name }; }) };
+    });
+  });
+  ctx.tool('gnosis_wiki_get', async function (args) {
+    var wikiId = args && typeof args.wikiId === 'string' ? args.wikiId : gnosisMirror.wiki;
+    if (!wikiId) return { status: 'refused', reason: 'wiki-unknown' };
+    return gnosisCrudRun('/wikis', 'getWiki', { wikiId: wikiId }, function (wiki) {
+      return { id: wiki.wiki_id, name: wiki.name };
+    });
+  });
+  ctx.tool('gnosis_wiki_create', async function (args) {
+    var name = args && typeof args.name === 'string' && args.name !== '' ? args.name : '';
+    if (name === '') return { status: 'refused', reason: 'wiki-malformed' };
+    var made = await gnosisCrudRun('/wikis', 'createWiki', { caller: 'astrographer', name: name }, function (wiki) {
+      return { id: wiki.wiki_id, name: wiki.name };
+    });
+    if (made.status === 'answered') gnosisChanged('createWiki', made.value);
+    return made;
+  });
+  ctx.tool('gnosis_document_list', async function (args) {
+    var wikiId = args && typeof args.wikiId === 'string' ? args.wikiId : gnosisMirror.wiki;
+    if (!wikiId) return { status: 'refused', reason: 'wiki-unknown' };
+    return gnosisCrudRun('/documents', 'listDocuments', { wikiId: wikiId, body: { page: 1, page_size: 50 } }, function (result) {
+      var items = result && Array.isArray(result.items) ? result.items : [];
+      return { documents: items.map(gnosisDocView), total: result && typeof result.total === 'number' ? result.total : items.length };
+    });
+  });
+  ctx.tool('gnosis_document_get', async function (args) {
+    var documentId = args && typeof args.documentId === 'string' ? args.documentId : '';
+    if (documentId === '') return { status: 'refused', reason: 'document-unknown' };
+    return gnosisCrudRun('/documents', 'getDocument', { documentId: documentId }, gnosisDocView);
+  });
+  ctx.tool('gnosis_document_create', async function (args) {
+    var wikiId = args && typeof args.wikiId === 'string' ? args.wikiId : gnosisMirror.wiki;
+    var title = args && typeof args.title === 'string' && args.title !== '' ? args.title : '';
+    if (!wikiId || title === '') return { status: 'refused', reason: 'document-malformed' };
+    var created = await gnosisCrudRun('/documents', 'createDocument', { caller: 'astrographer', wikiId: wikiId, body: { title: title, tags: [], author: 'astrographer' } }, gnosisDocView);
+    if (created.status === 'answered') gnosisChanged('createDocument', created.value);
+    return created;
+  });
+  ctx.tool('gnosis_document_delete', async function (args) {
+    var documentId = args && typeof args.documentId === 'string' ? args.documentId : '';
+    if (documentId === '') return { status: 'refused', reason: 'document-unknown' };
+    var dropped = await gnosisCrudRun('/documents', 'deleteDocument', { caller: 'astrographer', documentId: documentId }, function () { return { deleted: documentId }; });
+    // **THE MIRROR FORGETS A DOCUMENT THE ENGINE NO LONGER HOLDS (C1b).** The corpus never asks the engine (review §B2), so
+    // a \`gnosis_document_delete\` can remove the engine's copy of a document the corpus keeps. Keeping the mirror's
+    // \`{documentId, revision, hash}\` row would make the divergence PERMANENT (every later sync sees an unchanged hash and
+    // sends nothing) and would leave every \`Link\` pointing at a node the engine does not have — a BROKEN edge, which makes
+    // the LINKER unpublishable. Dropping the row makes the next sync RE-CREATE the document (the corpus is the authority)
+    // under a fresh engine id, while the corpus-minted chunkIds it is addressed by stand.
+    if (dropped.status === 'answered') {
+      var ids = Object.keys(gnosisMirror.docs);
+      for (var i = 0; i < ids.length; i++) {
+        if (gnosisMirror.docs[ids[i]] && gnosisMirror.docs[ids[i]].documentId === documentId) delete gnosisMirror.docs[ids[i]];
+      }
+      delete crudLedgers[documentId];
+      gnosisChanged('deleteDocument', dropped.value);
+    }
+    return dropped;
+  });
+  ctx.tool('gnosis_document_publish', async function (args) {
+    var documentId = args && typeof args.documentId === 'string' ? args.documentId : '';
+    if (documentId === '') return { status: 'refused', reason: 'document-unknown' };
+    var published = await gnosisCrudRun('/documents/' + encodeURIComponent(documentId) + '/publish', 'publishDocument', { caller: 'astrographer', documentId: documentId }, gnosisDocView);
+    if (published.status === 'answered') gnosisChanged('publishDocument', published.value);
+    return published;
+  });
+  ctx.tool('gnosis_document_unpublish', async function (args) {
+    var documentId = args && typeof args.documentId === 'string' ? args.documentId : '';
+    if (documentId === '') return { status: 'refused', reason: 'document-unknown' };
+    var unpublished = await gnosisCrudRun('/documents/' + encodeURIComponent(documentId) + '/unpublish', 'unpublishDocument', { caller: 'astrographer', documentId: documentId }, gnosisDocView);
+    if (unpublished.status === 'answered') gnosisChanged('unpublishDocument', unpublished.value);
+    return unpublished;
+  });
+  ctx.tool('gnosis_document_archive', async function (args) {
+    var documentId = args && typeof args.documentId === 'string' ? args.documentId : '';
+    if (documentId === '') return { status: 'refused', reason: 'document-unknown' };
+    var archived = await gnosisCrudRun('/documents/' + encodeURIComponent(documentId) + '/archive', 'archiveDocument', { caller: 'astrographer', documentId: documentId }, gnosisDocView);
+    if (archived.status === 'answered') gnosisChanged('archiveDocument', archived.value);
+    return archived;
+  });
+  // THE CRUD DOOR BUILDS THE SAME CHUNK GRAPH (C1b). It writes an engine-OWNED document — one this module created through
+  // \`gnosis_document_create\`, with no corpus record and therefore no corpus ledger — so the ids are minted HERE, by the same
+  // shared \`reledger\` the corpus uses, and kept across calls in \`crudLedgers\` so an edit holds its ids (a rename of the
+  // document's own headings keeps them; a section delete RETAINS the entry with \`hash:''\` exactly as the corpus does).
+  // The ledger lives for the ACTIVATION: a relaunch re-mints positionally from the body, which is the same id set a first
+  // mint produces (\`c1..cN\`) unless a heading was inserted mid-document before the restart.
+  var crudLedgers = {};
+  ctx.tool('gnosis_document_update', async function (args) {
+    var documentId = args && typeof args.documentId === 'string' ? args.documentId : '';
+    var body = args && typeof args.body === 'string' ? args.body : '';
+    if (documentId === '') return { status: 'refused', reason: 'document-unknown' };
+    var current = gnosisResult(await gnosisCall('/documents', 'POST', { method: 'getDocument', args: { documentId: documentId } }));
+    if (!current) return { status: 'refused', reason: 'document-unknown' };
+    var previous = crudLedgers[documentId];
+    var held = reledger(documentId, body, previous ? previous.chunks : [], previous ? previous.body : '');
+    crudLedgers[documentId] = { chunks: held.chunks, body: body };
+    var graph = gnosisGraph({ id: documentId, title: current.title, body: body, chunks: held.chunks, links: [] }, documentId);
+    var updated = gnosisResult(await gnosisCall('/documents/' + encodeURIComponent(documentId) + '/update', 'POST', {
+      method: 'updateDocument',
+      args: { caller: 'astrographer', documentId: documentId, body: { base_revision: current.revision, graph: gnosisWireGraph(graph), title: current.title, tags: current.tags || [] } },
+    }));
+    var view = gnosisDocView(updated);
+    return { status: view === null ? 'refused' : 'answered', value: view };
+  });
+
+  // The engine's SSE surface (GET /rag/stream?query=…&topK=…): the frames arrive as an event line plus a data line plus a
+  // blank line, and the tool returns them as the VALUE (the reference's gnosis.stream {chunks} shape) — no half-open stream
+  // crosses the door.
+  function gnosisSseChunks(text) {
+    var chunks = [];
+    var frames = String(text || '').split('\\n\\n');
+    for (var i = 0; i < frames.length; i++) {
+      if (frames[i] === '') continue;
+      var lines = frames[i].split('\\n');
+      var data = null;
+      for (var l = 0; l < lines.length; l++) {
+        if (lines[l].indexOf('data: ') === 0) data = lines[l].slice(6);
+      }
+      if (data === null) continue;
+      try { chunks.push(JSON.parse(data)); } catch (error) { /* a malformed frame is skipped, never fatal */ }
+    }
+    return chunks;
+  }
+  // THE ENGINE'S QUERY VOCABULARY (the reference's fields, forwarded) and its answer normalised into the module's own
+  // vocabulary: the wire is snake_case with an externally tagged trace (engine-requests/GNOSIS-WIRE-SHAPE.md, D-36/D-38),
+  // so the mapping accepts both spellings and flattens the trace; the RAW envelope stays in the engine member.
+  function gnosisQueryOptions(args) {
+    var options = {};
+    if (!args) return options;
+    if (typeof args.mode === 'string' && ['flat', 'graph', 'vector', 'hybrid'].indexOf(args.mode) >= 0) options.mode = args.mode;
+    if (typeof args.maxHops === 'number' && Number.isInteger(args.maxHops) && args.maxHops >= 1 && args.maxHops <= 5) options.maxHops = args.maxHops;
+    if (args.expand === 'parent' || args.expand === 'none') options.expand = args.expand;
+    if (typeof args.maxParentContext === 'number' && Number.isInteger(args.maxParentContext) && args.maxParentContext >= 1) options.maxParentContext = args.maxParentContext;
+    if (args.filters !== undefined && args.filters !== null && typeof args.filters === 'object') options.filters = args.filters;
+    return options;
+  }
+  function gnosisItem(row) {
+    if (!row || typeof row !== 'object') return null;
+    var documentId = typeof row.document_id === 'string' ? row.document_id : (typeof row.documentId === 'string' ? row.documentId : null);
+    var nodeId = typeof row.node_id === 'string' ? row.node_id : (typeof row.nodeId === 'string' ? row.nodeId : null);
+    if (documentId === null && nodeId === null) return null;
+    var item = { documentId: documentId, nodeId: nodeId, score: typeof row.score === 'number' ? row.score : 0, snippet: typeof row.snippet === 'string' ? row.snippet : '', source: typeof row.source === 'string' ? row.source : 'engine' };
+    var parent = row.parent && typeof row.parent === 'object' ? row.parent : null;
+    if (parent !== null) {
+      item.parent = {
+        documentId: typeof parent.document_id === 'string' ? parent.document_id : parent.documentId,
+        title: typeof parent.title === 'string' ? parent.title : '',
+        snippet: typeof parent.snippet === 'string' ? parent.snippet : '',
+        stale: parent.stale === true,
+      };
+    }
+    if (typeof row.stale === 'boolean') item.stale = row.stale;
+    return item;
+  }
+  // Section 17.2 of the engine's wire contract enumerates FOUR variants (Flat/Vector/Hybrid/Graph); a normaliser that knows
+  // two of them reads the other two as 'flat' with a null trace. The variant is the object's single key; the inner mode/source
+  // are PascalCase tokens and the wrapper has no mode.
+  function gnosisTrace(trace) {
+    if (!trace || typeof trace !== 'object') return null;
+    if (trace.Flat && typeof trace.Flat === 'object') {
+      return { mode: 'flat', engine: trace.Flat.engine, topK: trace.Flat.top_k !== undefined ? trace.Flat.top_k : trace.Flat.topK, source: trace.Flat.source };
+    }
+    if (trace.Vector && typeof trace.Vector === 'object') {
+      return { mode: 'vector', engine: trace.Vector.engine, topK: trace.Vector.top_k !== undefined ? trace.Vector.top_k : trace.Vector.topK, source: trace.Vector.source };
+    }
+    if (trace.Hybrid && typeof trace.Hybrid === 'object') {
+      return { mode: 'hybrid', engine: trace.Hybrid.engine, topK: trace.Hybrid.top_k !== undefined ? trace.Hybrid.top_k : trace.Hybrid.topK, legs: Array.isArray(trace.Hybrid.legs) ? trace.Hybrid.legs : [], source: trace.Hybrid.source };
+    }
+    if (trace.Graph !== undefined) return { mode: 'graph', entries: Array.isArray(trace.Graph) ? trace.Graph : [] };
+    if (typeof trace.mode === 'string') return trace;
+    return null;
+  }
+  function gnosisModeOf(tracePayload) {
+    if (!tracePayload || typeof tracePayload !== 'object') return 'flat';
+    if (tracePayload.Graph !== undefined) return 'graph';
+    if (tracePayload.Vector !== undefined) return 'vector';
+    if (tracePayload.Hybrid !== undefined) return 'hybrid';
+    if (tracePayload.Flat !== undefined) return 'flat';
+    return typeof tracePayload.mode === 'string' ? String(tracePayload.mode).toLowerCase() : 'flat';
+  }
+  function gnosisBlocked(list) {
+    if (!Array.isArray(list) || list.length === 0) return undefined;
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var row = list[i] || {};
+      out.push({ documentId: typeof row.document_id === 'string' ? row.document_id : row.documentId, nodeId: typeof row.node_id === 'string' ? row.node_id : row.nodeId, state: row.state });
+    }
+    return out;
+  }
+  // THE ENGINE'S ERROR PROJECTION IS {code, message} (section 5.5 of its wire contract): a body with a code and neither a query
+  // nor results is a REFUSAL, never an answer with zero rows — swallowing it would report "nothing found" for a mode the
+  // engine cannot serve.
+  function gnosisEngineError(engine) {
+    var payload = engine && engine.payload && typeof engine.payload === 'object' ? engine.payload : null;
+    if (payload === null) return null;
+    if (typeof payload.code !== 'string') return null;
+    if (payload.results !== undefined || payload.query !== undefined) return null;
+    return { code: payload.code, message: typeof payload.message === 'string' && payload.message !== '' ? payload.message : payload.code };
+  }
+  function gnosisAnswer(engine, code) {
+    var payload = engine && engine.payload && typeof engine.payload === 'object' ? engine.payload : {};
+    var rawResults = Array.isArray(payload.results) ? payload.results : [];
+    var results = [];
+    for (var i = 0; i < rawResults.length; i++) { var item = gnosisItem(rawResults[i]); if (item !== null) results.push(item); }
+    var citations = Array.isArray(payload.citations) ? payload.citations : [];
+    return {
+      status: 'answered',
+      code: code,
+      mode: gnosisModeOf(payload.trace),
+      results: results,
+      citations: citations,
+      trace: gnosisTrace(payload.trace),
+      blockedBy: gnosisBlocked(payload.blocked_by !== undefined ? payload.blocked_by : payload.blockedBy),
+      engine: engine,
+    };
+  }
+  ctx.tool('gnosis_stream', async function (args) {
+    var query = args && typeof args.query === 'string' ? args.query.trim() : '';
+    var topK = args && args.topK !== undefined ? args.topK : 5;
+    if (query === '') return { status: 'refused', reason: 'query-empty' };
+    if (!Number.isInteger(topK) || topK < 1 || topK > 50) return { status: 'refused', reason: 'topk-malformed' };
+    var streamOptions = gnosisQueryOptions(args);
+    var path = '/rag/stream?query=' + encodeURIComponent(query) + '&topK=' + String(topK)
+      + (streamOptions.mode !== undefined ? '&mode=' + encodeURIComponent(streamOptions.mode) : '')
+      + (streamOptions.maxHops !== undefined ? '&maxHops=' + String(streamOptions.maxHops) : '')
+      + (streamOptions.expand !== undefined ? '&expand=' + encodeURIComponent(streamOptions.expand) : '');
+    var answer = await ctx.service('gnosis').request({ method: 'GET', path: path });
+    if (!answer || answer.status !== 'answered' || typeof answer.body !== 'string') {
+      queryMade({ query: query, mode: streamOptions.mode !== undefined ? streamOptions.mode : 'flat', filters: streamOptions.filters !== undefined ? streamOptions.filters : null, resultCount: 0, outcome: 'refused' });
+      return { status: 'refused', reason: answer && answer.reason ? answer.reason : 'service-unreachable' };
+    }
+    var chunks = gnosisSseChunks(answer.body);
+    var result = null;
+    for (var c = 0; c < chunks.length; c++) {
+      if (chunks[c] && chunks[c].type === 'result') { result = chunks[c]; break; }
+    }
+    var rows = result && result.result && Array.isArray(result.result.results) ? result.result.results.length : 0;
+    // The stream is a RETRIEVAL too: it reports the same provenance the query path does — on the bus, not in the record.
+    queryMade({ query: query, mode: streamOptions.mode !== undefined ? streamOptions.mode : 'flat', filters: streamOptions.filters !== undefined ? streamOptions.filters : null, resultCount: rows, outcome: 'answered' });
+    return { chunks: chunks, mode: streamOptions.mode !== undefined ? streamOptions.mode : 'flat' };
+  });
+  ctx.tool('gnosis_sync', async function () {
+    var pass = null;
+    try { pass = await gnosisSyncCorpus(); } catch (error) { pass = null; }
+    // **THE ANSWER NAMES THE CHUNK GRAPH (C1b, \`SPEC-impact-cascade\` §3)**: \`chunks\` — one \`Content\` node per LIVE chunk;
+    // \`tombstoned\` — the retained ledger rows sent as \`Content\` nodes with \`value:''\` (a citation target that still
+    // RESOLVES); \`skipped\` — the \`links[]\` entries no \`Link\` edge was emitted for, each naming WHY
+    // (\`broken-link-skipped\`: the corpus has no such document and a BROKEN edge would make this document UNPUBLISHABLE;
+    // \`target-not-mirrored\`: the engine has not seen the target yet, so the NEXT pass adds the edge); \`sent\` — how many
+    // documents this pass actually WROTE (0 for an unchanged corpus, because the hash guard covers the chunk AND link sets).
+    // The census is the mirror's, so it answers even when the engine is unreachable (then \`sent\` is 0 and \`mirrored\` says so).
+    var census = pass !== null ? pass.census : gnosisCensus();
+    var mirrored = Object.keys(gnosisMirror.docs).length;
+    var answer = {
+      status: 'synced',
+      mirrored: mirrored,
+      chunks: census.chunks,
+      tombstoned: census.tombstoned,
+      skipped: census.skipped,
+      sent: pass !== null ? pass.sent : 0,
+    };
+    try { ctx.events.emit('gnosis-sync', { documents: mirrored, chunks: answer.chunks, tombstoned: answer.tombstoned, skipped: answer.skipped.length, sent: answer.sent }, { quiet: true }); } catch (error) { /* best effort */ }
+    return answer;
+  });
+
+  // ---- THE GRAPH READS (C2-lite, SPEC-impact-cascade §2): the engine's own chunk graph, READ BACK ------------------------
+  // 'GET /wikis/:id/nodes' and 'GET /wikis/:id/edges' are the engine's paged wiki-scoped reads, and the bridge ALREADY
+  // forwards them (its allowlist is a prefix match on '/wikis/'), so this module adds NO route, NO service method, NO storage
+  // and NO pane: two READ-ONLY tools over the one declaration, so C1's chunked sync can be verified by reading back what it
+  // wrote. Nothing here writes, emits or mutates.
+  //
+  // THE WIRE IS SNAKE_CASE and the page is the engine's pinned six-field object; the mapping is this module's existing
+  // camelCase style ('gnosis_document_list' maps document_id to id the same way): page_size → pageSize, document_id →
+  // documentId, node_id → nodeId, fact_key → factKey, cross_wiki → crossWiki, relation_type → relationType.
+  //
+  // THE ANSWER IS THE PAGE WITH status:'answered' — the shape this module's other non-CRUD reads use ('gnosis_query',
+  // 'gnosis_status'), so a refusal shares the 'status' member instead of inventing a second envelope.
+  //
+  // **'includeValue' DEFAULTS FALSE AND THE MEMBER IS OMITTED, NEVER TRUNCATED**: a 100-node page of chunk text is a
+  // multi-hundred-KB answer against the host's 1 MB service-body bound, and a truncated value would be worse than none.
+  var GRAPH_PAGE_SIZE = 20;
+  var GRAPH_CURSOR = /^[0-9]{1,20}(?::[0-9]{1,20})?$/;
+  function gnosisRead(path) {
+    return ctx.service('gnosis').request({ method: 'GET', path: path }).then(function (answer) {
+      if (!answer || answer.status !== 'answered') {
+        return { state: 'unavailable', reason: answer && answer.reason ? String(answer.reason) : 'service-unreachable', message: answer && answer.message ? String(answer.message) : '' };
+      }
+      var held = null;
+      try { held = JSON.parse(answer.body); } catch (error) { held = null; }
+      return { state: 'settled', code: answer.code, body: held };
+    }).catch(function (error) {
+      return { state: 'unavailable', reason: 'service-unreachable', message: String(error) };
+    });
+  }
+  // THE ENGINE'S REFUSAL BODY IS PLAIN {code, message} (no envelope): a 400 'validation_error' for BOTH bound failures —
+  // ONE message, "page must be >= 1 and page_size must be in 1..=100", for two causes, so the SPECIFIC name is decided by
+  // INSPECTING THE REQUEST — a 404 'wiki_not_found', and the 400 'resync_required' a cursor outside the retained window
+  // earns. The engine's own message is carried through verbatim; anything unclassified is the availability arm.
+  function gnosisGraphRefusal(body, asked) {
+    var code = body && typeof body.code === 'string' ? body.code : '';
+    var message = body && typeof body.message === 'string' ? body.message : '';
+    if (code === 'validation_error') return { status: 'refused', reason: asked.pageSizeOut ? 'page-size-invalid' : 'page-invalid', message: message };
+    if (code === 'wiki_not_found') return { status: 'refused', reason: 'wiki-unknown', message: message };
+    if (code === 'resync_required') return { status: 'refused', reason: 'resync-required', message: message };
+    return { status: 'refused', reason: 'engine-unavailable', message: message !== '' ? message : (code !== '' ? code : 'engine-malformed') };
+  }
+  function gnosisNodeItem(row, includeValue) {
+    if (!row || typeof row !== 'object') return null;
+    var item = {
+      documentId: typeof row.document_id === 'string' ? row.document_id : null,
+      nodeId: typeof row.node_id === 'string' ? row.node_id : null,
+      kind: typeof row.kind === 'string' ? row.kind : null,
+      factKey: typeof row.fact_key === 'string' ? row.fact_key : null,
+      target: Array.isArray(row.target) && row.target.length === 2 ? [row.target[0], row.target[1]] : null,
+    };
+    if (includeValue === true) item.value = typeof row.value === 'string' ? row.value : null;
+    return item;
+  }
+  function gnosisEdgeItem(row) {
+    if (!row || typeof row !== 'object') return null;
+    function pair(held) { return Array.isArray(held) && held.length === 2 ? [held[0], held[1]] : null; }
+    return {
+      source: pair(row.source),
+      target: pair(row.target),
+      kind: typeof row.kind === 'string' ? row.kind : null,
+      state: typeof row.state === 'string' ? row.state : null,
+      crossWiki: row.cross_wiki === true,
+      relationType: typeof row.relation_type === 'string' ? row.relation_type : null,
+    };
+  }
+  // The request's own shape first (so a malformed cursor or a non-integer bound is refused WITHOUT an engine ask), then the
+  // page the engine answered.
+  function gnosisGraphAsk(args) {
+    var asked = { wikiId: args && typeof args.wikiId === 'string' && args.wikiId !== '' ? args.wikiId : gnosisMirror.wiki };
+    if (!asked.wikiId) return { refusal: { status: 'refused', reason: 'wiki-unknown', message: 'no wikiId was named and this module has not resolved its mirrored wiki yet (a sync or a query resolves it)' } };
+    asked.page = args && args.page !== undefined ? args.page : 1;
+    asked.pageSize = args && args.pageSize !== undefined ? args.pageSize : GRAPH_PAGE_SIZE;
+    if (!Number.isInteger(asked.page)) return { refusal: { status: 'refused', reason: 'page-invalid', message: 'page must be an integer' } };
+    if (!Number.isInteger(asked.pageSize)) return { refusal: { status: 'refused', reason: 'page-size-invalid', message: 'pageSize must be an integer' } };
+    // THE CURSOR IS THE ENGINE'S OWN PAGE TOKEN ('<watermark>:<page>', or a bare decimal sequence) and a token outside that
+    // grammar is refused HERE: the engine answers case (iii) — the FIRST PAGE — for an unplaceable token, which turns a page
+    // walk into a silent duplicate loop. That silence is exactly what a sync verification cannot afford.
+    if (args && args.cursor !== undefined && args.cursor !== null) {
+      if (typeof args.cursor !== 'string' || !GRAPH_CURSOR.test(args.cursor)) {
+        return { refusal: { status: 'refused', reason: 'cursor-invalid', message: 'a cursor is the page token the engine answered: "<watermark>:<page>" or a decimal sequence' } };
+      }
+      asked.cursor = args.cursor;
+    }
+    asked.includeValue = !!(args && args.includeValue === true);
+    return { asked: asked };
+  }
+  function gnosisGraphPath(route, asked) {
+    return '/wikis/' + encodeURIComponent(asked.wikiId) + '/' + route
+      + '?page=' + String(asked.page) + '&page_size=' + String(asked.pageSize)
+      + (asked.cursor !== undefined ? '&cursor=' + encodeURIComponent(asked.cursor) : '');
+  }
+  function gnosisGraphPage(body, asked, itemOf) {
+    var rows = Array.isArray(body.items) ? body.items : [];
+    var page = {
+      status: 'answered',
+      items: [],
+      total: typeof body.total === 'number' ? body.total : rows.length,
+      page: typeof body.page === 'number' ? body.page : asked.page,
+      pageSize: typeof body.page_size === 'number' ? body.page_size : asked.pageSize,
+      cursor: typeof body.cursor === 'string' ? body.cursor : '',
+      watermark: body.watermark === undefined || body.watermark === null ? '' : String(body.watermark),
+    };
+    for (var i = 0; i < rows.length; i++) { var item = itemOf(rows[i]); if (item !== null) page.items.push(item); }
+    return page;
+  }
+  async function gnosisGraphRead(route, args, itemOf) {
+    var prepared = gnosisGraphAsk(args);
+    if (prepared.refusal) return prepared.refusal;
+    var asked = prepared.asked;
+    var read = await gnosisRead(gnosisGraphPath(route, asked));
+    if (read.state === 'unavailable') return { status: 'refused', reason: 'engine-unavailable', message: read.message !== '' ? read.message : read.reason };
+    var body = read.body;
+    if (body === null || typeof body !== 'object') return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a page' };
+    if (typeof body.code === 'string' && !Array.isArray(body.items)) return gnosisGraphRefusal(body, { pageSizeOut: asked.pageSize < 1 || asked.pageSize > 100 });
+    return gnosisGraphPage(body, asked, itemOf);
+  }
+  ctx.tool('gnosis_nodes', async function (args) {
+    var includeValue = !!(args && args.includeValue === true);
+    return gnosisGraphRead('nodes', args, function (row) { return gnosisNodeItem(row, includeValue); });
+  });
+  ctx.tool('gnosis_edges', async function (args) {
+    return gnosisGraphRead('edges', args, gnosisEdgeItem);
+  });
+
+  // ---- THE FACT READS (E1a, \`engine-requests/ER-01-fact-read-surface.md\`) ------------------------------------------
+  // ER-01's E1 added \`GET /wikis/:id/facts\` (paged) and \`GET /wikis/:id/facts/:fact_key\` to the engine, so the fact graph the
+  // engine has always stored (\`create_fact\`/\`list_facts\` are in-process only) is finally readable over the wire. Two READ-ONLY
+  // tools consume it, under the same two rules the graph reads use: NO route and NO service method is added (the bridge's
+  // allowlist is a prefix match on '/wikis/'), and the answer is the ENGINE's page in this module's camelCase
+  // (\`fact_key → factKey\`, \`document_id → documentId\`, \`node_id → nodeId\`, \`updated_at → updatedAt\`, \`page_size →
+  // pageSize\`), with a citation as \`{documentId, nodeId}\`.
+  //
+  // **A FACT'S \`value\` IS ALWAYS PRESENT** — unlike a node's chunk text, whose omission is what keeps a 100-row page of
+  // bodies under the host's 1 MB service-body bound. A fact IS its value; omitting it would leave an answer that names
+  // keys and citations and no content. The page bound stays the engine's (\`pageSize ≤ 100\`, its own
+  // "page must be >= 1 and page_size must be in 1..=100").
+  //
+  // **THE FILTERS ARE THE CONTRACT'S, AND ONE IS THE MODULE'S OWN**: \`documentId\` is a fact's HOME (its own document, never
+  // a cited one); \`citedDocumentId\` is the REVERSE leg (any fact citing that document — the question the impact feature
+  // asks); \`citedNodeId\` narrows it to the exact cited CHUNK, and is meaningful only as a pair with \`citedDocumentId\` —
+  // the engine refuses the bare node with a 400, and this module refuses it BEFORE the ask (\`filter-invalid\`), because a
+  // filter shape a consumer cannot use is not worth a round trip.
+  //
+  // **\`engine-too-old\` IS THE ARM THIS UNIT EXISTS FOR.** A copy of the engine that PREDATES the ER-01 merge (this project's
+  // own was at \`f2ca801\` until the sync) serves neither route, so a consumer synced to such a copy must SAY SO rather than
+  // answer \`wiki-unknown\` — which would be a lie about a wiki that exists. The two 404s are told apart by their BODY: the
+  // engine's own misses carry a \`{code,message}\` object (\`wiki_not_found\`, \`fact_not_found\`) while a MISSING ROUTE answers
+  // the status with an EMPTY body (measured: the pre-ER-01 build answers \`404 ""\` on this path, and 405 to the wrong verb).
+  // A 404/405 with no engine error object is therefore \`engine-too-old\`; a 404 WITH one is the object miss it names.
+  var FACT_PAGE_SIZE = 20;
+  function gnosisFactItem(row) {
+    if (!row || typeof row !== 'object') return null;
+    var citations = [];
+    var held = Array.isArray(row.citations) ? row.citations : [];
+    for (var i = 0; i < held.length; i++) {
+      var citation = held[i];
+      if (!citation || typeof citation !== 'object') continue;
+      citations.push({
+        documentId: typeof citation.document_id === 'string' ? citation.document_id : null,
+        nodeId: typeof citation.node_id === 'string' ? citation.node_id : null,
+      });
+    }
+    var item = {
+      factKey: typeof row.fact_key === 'string' ? row.fact_key : null,
+      documentId: typeof row.document_id === 'string' ? row.document_id : null,
+      nodeId: typeof row.node_id === 'string' ? row.node_id : null,
+      value: typeof row.value === 'string' ? row.value : null,
+      citations: citations,
+      updatedAt: typeof row.updated_at === 'string' ? row.updated_at : null,
+    };
+    // THE A1 AUTHORSHIP RECORD IS READ, NEVER ARBITRATED: carried when the row has the two strings, OMITTED otherwise (an
+    // older row must not be described as authored by nobody).
+    if (row.authorship && typeof row.authorship === 'object'
+      && typeof row.authorship.source === 'string' && typeof row.authorship.authority === 'string') {
+      item.authorship = { source: row.authorship.source, authority: row.authorship.authority };
+    }
+    return item;
+  }
+  function gnosisFactAsk(args) {
+    var asked = { wikiId: args && typeof args.wikiId === 'string' && args.wikiId !== '' ? args.wikiId : gnosisMirror.wiki };
+    if (!asked.wikiId) return { refusal: { status: 'refused', reason: 'wiki-unknown', message: 'no wikiId was named and this module has not resolved its mirrored wiki yet (a sync or a query resolves it)' } };
+    asked.page = args && args.page !== undefined ? args.page : 1;
+    asked.pageSize = args && args.pageSize !== undefined ? args.pageSize : FACT_PAGE_SIZE;
+    if (!Number.isInteger(asked.page)) return { refusal: { status: 'refused', reason: 'page-invalid', message: 'page must be an integer' } };
+    if (!Number.isInteger(asked.pageSize)) return { refusal: { status: 'refused', reason: 'page-size-invalid', message: 'pageSize must be an integer' } };
+    var documentId = args && typeof args.documentId === 'string' ? args.documentId : '';
+    var citedDocumentId = args && typeof args.citedDocumentId === 'string' ? args.citedDocumentId : '';
+    var citedNodeId = args && typeof args.citedNodeId === 'string' ? args.citedNodeId : '';
+    // A NODE WITHOUT ITS DOCUMENT IS NOT A FILTER: the engine's \`parse_fact_query\` refuses the pair-less node as a 400
+    // ("cited_node_id requires cited_document_id"), so the module refuses the same shape by name and pays no round trip.
+    if (citedNodeId !== '' && citedDocumentId === '') {
+      return { refusal: { status: 'refused', reason: 'filter-invalid', message: 'citedNodeId requires citedDocumentId: the exact cited chunk is a (document, node) PAIR' } };
+    }
+    if (documentId !== '') asked.documentId = documentId;
+    if (citedDocumentId !== '') asked.citedDocumentId = citedDocumentId;
+    if (citedNodeId !== '') asked.citedNodeId = citedNodeId;
+    return { asked: asked };
+  }
+  function gnosisFactPath(asked) {
+    var query = 'page=' + String(asked.page) + '&page_size=' + String(asked.pageSize);
+    if (asked.documentId !== undefined) query += '&document_id=' + encodeURIComponent(asked.documentId);
+    if (asked.citedDocumentId !== undefined) query += '&cited_document_id=' + encodeURIComponent(asked.citedDocumentId);
+    if (asked.citedNodeId !== undefined) query += '&cited_node_id=' + encodeURIComponent(asked.citedNodeId);
+    return '/wikis/' + encodeURIComponent(asked.wikiId) + '/facts?' + query;
+  }
+  // THE ROUTE IS ABSENT, THE OBJECT IS NOT: a 404/405 whose body is not an engine \`{code}\` object never reached a handler.
+  function gnosisFactMissing(read) {
+    if (read.code !== 404 && read.code !== 405) return false;
+    var body = read.body;
+    return body === null || typeof body !== 'object' || typeof body.code !== 'string';
+  }
+  function gnosisTooOld(path, code) {
+    return {
+      status: 'refused',
+      reason: 'engine-too-old',
+      message: 'GET ' + path + ' answered ' + String(code) + ' with no {code,message} body, so the ROUTE is absent: this engine predates ER-01 (an engine miss on a served route carries its own {code,message})',
+    };
+  }
+  function gnosisFactRefusal(body, asked, route) {
+    var code = body && typeof body.code === 'string' ? body.code : '';
+    var message = body && typeof body.message === 'string' ? body.message : '';
+    if (code === 'validation_error') {
+      // The list route's ONE message covers both bounds; the GET route's 400 can only be the key's own shape.
+      if (route === 'get') return { status: 'refused', reason: 'filter-invalid', message: message };
+      return { status: 'refused', reason: asked.pageSize < 1 || asked.pageSize > 100 ? 'page-size-invalid' : 'page-invalid', message: message };
+    }
+    if (code === 'wiki_not_found') return { status: 'refused', reason: 'wiki-unknown', message: message };
+    if (code === 'fact_not_found') return { status: 'refused', reason: 'fact-unknown', message: message };
+    return { status: 'refused', reason: 'engine-unavailable', message: message !== '' ? message : (code !== '' ? code : 'engine-malformed') };
+  }
+  // THE ANSWER IS THE PAGE WITH status:'answered' (this module's non-CRUD read shape, as the graph reads use): \`cursor\` is the
+  // engine's snapshot token "<commit>:<page>" and \`watermark\` its raw COMMIT sequence — the fact surface has NO
+  // \`resync_required\` (facts are not trimmed) and NO change-cursor to walk.
+  async function gnosisFactList(args) {
+    var prepared = gnosisFactAsk(args);
+    if (prepared.refusal) return prepared.refusal;
+    var asked = prepared.asked;
+    var path = gnosisFactPath(asked);
+    var read = await gnosisRead(path);
+    if (read.state === 'unavailable') return { status: 'refused', reason: 'engine-unavailable', message: read.message !== '' ? read.message : read.reason };
+    if (gnosisFactMissing(read)) return gnosisTooOld(path, read.code);
+    var body = read.body;
+    if (body === null || typeof body !== 'object') return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a fact page' };
+    if (typeof body.code === 'string' && !Array.isArray(body.items)) return gnosisFactRefusal(body, asked, 'list');
+    var rows = Array.isArray(body.items) ? body.items : [];
+    var page = {
+      status: 'answered',
+      items: [],
+      total: typeof body.total === 'number' ? body.total : rows.length,
+      page: typeof body.page === 'number' ? body.page : asked.page,
+      pageSize: typeof body.page_size === 'number' ? body.page_size : asked.pageSize,
+      cursor: typeof body.cursor === 'string' ? body.cursor : '',
+      watermark: body.watermark === undefined || body.watermark === null ? '' : String(body.watermark),
+    };
+    for (var i = 0; i < rows.length; i++) { var item = gnosisFactItem(rows[i]); if (item !== null) page.items.push(item); }
+    return page;
+  }
+  ctx.tool('gnosis_fact_list', async function (args) {
+    return gnosisFactList(args);
+  });
+  // ONE FACT BY ITS EXACT KEY, answered as \`value\` — this module's GET convention (\`gnosis_wiki_get\`/\`gnosis_document_get\`
+  // answer \`value\` too), carrying the same item shape the list's \`items\` carry.
+  // The empty key is refused HERE: '/wikis/:id/facts/' would match the LIST route and answer a page, and a "get one" that
+  // silently answered a page would be worse than a refusal.
+  ctx.tool('gnosis_fact_get', async function (args) {
+    var factKey = args && typeof args.factKey === 'string' ? args.factKey : '';
+    var wikiId = args && typeof args.wikiId === 'string' && args.wikiId !== '' ? args.wikiId : gnosisMirror.wiki;
+    if (!wikiId) return { status: 'refused', reason: 'wiki-unknown', message: 'no wikiId was named and this module has not resolved its mirrored wiki yet (a sync or a query resolves it)' };
+    if (factKey.trim() === '') return { status: 'refused', reason: 'filter-invalid', message: 'factKey must be a non-empty fact key' };
+    var path = '/wikis/' + encodeURIComponent(wikiId) + '/facts/' + encodeURIComponent(factKey);
+    var read = await gnosisRead(path);
+    if (read.state === 'unavailable') return { status: 'refused', reason: 'engine-unavailable', message: read.message !== '' ? read.message : read.reason };
+    if (gnosisFactMissing(read)) return gnosisTooOld(path, read.code);
+    var body = read.body;
+    if (body === null || typeof body !== 'object') return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a fact' };
+    if (typeof body.code === 'string' && typeof body.fact_key !== 'string') {
+      return gnosisFactRefusal(body, { page: 1, pageSize: FACT_PAGE_SIZE }, 'get');
+    }
+    var item = gnosisFactItem(body);
+    if (item === null) return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a fact' };
+    return { status: 'answered', value: item };
+  });
+
+  // ---- THE CORPUS'S CHUNK-IMPACT REQUEST (C3, SPEC-impact-cascade §4) ------------------------------------------------
+  // \`rag_impact\`'s \`chunks\` basis needs the ENGINE's edges around one chunk, and the corpus cannot read them: 'ctx.call'
+  // never leaves a module, so it ASKS on the bus and THIS module answers — the graph view's cluster pattern, in the other
+  // direction. The request is \`module:astrographer-corpus.chunk-impact-request {requestId, documentId, nodeId, depth}\`
+  // and the answer is \`module:astrographer-gnosis.chunk-impact-reply {requestId, neighbours:[{documentId, nodeId, kind,
+  // direction, state?}], watermark?, reason?}\`, correlated by \`requestId\`; a request this module cannot answer still
+  // answers, with \`reason:'engine-unavailable'\` (silence would leave the corpus waiting for its own 3000 ms timeout, D-57).
+  //
+  // WHY THE NODE ID IS ENOUGH: C1b sends the CORPUS-minted chunkIds as the engine's \`node_id\`, so a neighbour's document is
+  // the id's own prefix (\`<documentId>/c<n>\`) — no engine-document translation is needed, and a neighbour whose node id is
+  // not that shape (the \`ROOT\`/\`END\` sentinels, a foreign id) is not a document and is dropped. The EDGE LIST is
+  // wiki-wide with no node filter (\`/wikis/:id/edges\`), so the walk is paged; the CORPUS caches the answer per
+  // \`(revision, watermark)\`, which is what makes N documents cost one engine read.
+  //
+  // The answer is ONE HOP: 'Link'/'Crosslink' either way (crosslinked-by / crosslinks-to), the sibling 'NextSection', and
+  // the 'DocChild' parent. A \`depth\` member rides the request for the contract's shape; the neighbourhood stays 1 hop, and
+  // the answer is capped (60 rows) rather than pretending an unbounded page.
+  var CHUNK_REQUEST = 'module:astrographer-corpus.chunk-impact-request';
+  var CHUNK_REPLY = 'module:astrographer-gnosis.chunk-impact-reply';
+  var CHUNK_EDGE_KINDS = { Link: true, Crosslink: true, NextSection: true, DocChild: true };
+  var CHUNK_WALK_PAGES = 20;
+  var CHUNK_MAX_NEIGHBOURS = 60;
+  function chunkDocumentOfNode(nodeId) {
+    var held = typeof nodeId === 'string' ? nodeId : '';
+    var cut = held.lastIndexOf('/c');
+    if (cut <= 0) return '';
+    if (!/^[1-9][0-9]*$/.test(held.slice(cut + 2))) return '';
+    return held.slice(0, cut);
+  }
+  function chunkNeighboursOf(edges, nodeId) {
+    var out = [];
+    var seen = {};
+    for (var i = 0; i < edges.length; i++) {
+      var edge = edges[i];
+      if (!edge || CHUNK_EDGE_KINDS[String(edge.kind)] !== true) continue;
+      var source = Array.isArray(edge.source) ? edge.source : null;
+      var target = Array.isArray(edge.target) ? edge.target : null;
+      if (source === null || target === null) continue;
+      var direction = '';
+      var other = null;
+      if (source[1] === nodeId) { direction = 'out'; other = target; }
+      else if (target[1] === nodeId) { direction = 'in'; other = source; }
+      else continue;
+      var neighbourDocument = chunkDocumentOfNode(other[1]);
+      if (neighbourDocument === '') continue;
+      var key = neighbourDocument + '|' + String(edge.kind) + '|' + direction;
+      if (seen[key] === true) continue;
+      seen[key] = true;
+      var row = { documentId: neighbourDocument, nodeId: String(other[1]), kind: String(edge.kind), direction: direction };
+      if (typeof edge.state === 'string' && edge.state !== '') row.state = edge.state;
+      out.push(row);
+      if (out.length >= CHUNK_MAX_NEIGHBOURS) break;
+    }
+    return out;
+  }
+  // THE WALK: the engine's own paged edge read, up to 20 pages of 100, stopping when the page is empty or the engine's
+  // \`total\` is covered. An unreachable engine is a REASON, never an exception on the bus.
+  async function chunkEdgeWalk(wikiId) {
+    var edges = [];
+    var watermark = '';
+    var total = 0;
+    for (var page = 1; page <= CHUNK_WALK_PAGES; page += 1) {
+      var read = await gnosisRead(gnosisGraphPath('edges', { wikiId: wikiId, page: page, pageSize: 100 }));
+      if (read.state === 'unavailable') return { state: 'unavailable', edges: [], watermark: '' };
+      var body = read.body;
+      if (body === null || typeof body !== 'object' || typeof body.code === 'string') return { state: 'unavailable', edges: [], watermark: '' };
+      var rows = Array.isArray(body.items) ? body.items : [];
+      if (body.watermark !== undefined && body.watermark !== null) watermark = String(body.watermark);
+      total = typeof body.total === 'number' ? body.total : rows.length;
+      for (var i = 0; i < rows.length; i++) edges.push(rows[i]);
+      if (rows.length === 0 || edges.length >= total) break;
+    }
+    return { state: 'settled', edges: edges, watermark: watermark };
+  }
+  function replyChunkImpact(requestId, neighbours, watermark, reason) {
+    var payload = { requestId: requestId, neighbours: neighbours };
+    if (typeof watermark === 'string' && watermark !== '') payload.watermark = watermark;
+    if (typeof reason === 'string' && reason !== '') payload.reason = reason;
+    try { ctx.events.emit(CHUNK_REPLY, payload, { quiet: true }); } catch (error) {
+      ctx.log(MODULE, 'chunk-impact-reply emit threw: ' + String(error));
+    }
+  }
+  function answerChunkImpact(data) {
+    var requestId = typeof data.requestId === 'string' ? data.requestId : '';
+    if (requestId === '') return;
+    var documentId = typeof data.documentId === 'string' ? data.documentId : '';
+    var nodeId = typeof data.nodeId === 'string' ? data.nodeId : '';
+    // AN EMPTY nodeId IS THE DOCUMENT'S HEAD CHUNK, resolved from the mirror's ledger — the same head a \`Link\` targets.
+    if (nodeId === '') {
+      var mirrored = documentId === '' ? null : find(documentId);
+      if (mirrored !== null) nodeId = gnosisHeadChunk(mirrored, documentId);
+    }
+    if (nodeId === '') { replyChunkImpact(requestId, [], '', 'not-mirrored'); return; }
+    Promise.resolve(gnosisEnsureWiki()).then(function (wikiId) {
+      if (!wikiId) { replyChunkImpact(requestId, [], '', 'engine-unavailable'); return null; }
+      return chunkEdgeWalk(wikiId).then(function (walk) {
+        if (walk.state !== 'settled') { replyChunkImpact(requestId, [], '', 'engine-unavailable'); return null; }
+        var neighbours = chunkNeighboursOf(walk.edges, nodeId);
+        // AN UNMIRRORED DOCUMENT HAS NO GRAPH THE ENGINE COULD ANSWER FROM: an empty list would read as "no neighbours",
+        // which is a different claim, so the reason says which one it is.
+        if (neighbours.length === 0 && documentId !== '' && find(documentId) === null) { replyChunkImpact(requestId, [], walk.watermark, 'not-mirrored'); return null; }
+        replyChunkImpact(requestId, neighbours, walk.watermark, '');
+        return null;
+      });
+    }).catch(function (error) {
+      ctx.log(MODULE, 'chunk-impact-request threw: ' + String(error));
+      replyChunkImpact(requestId, [], '', 'engine-unavailable');
+    });
+  }
+  ctx.events.on(CHUNK_REQUEST, function (event) {
+    var data = event && event.data ? event.data : null;
+    if (data === null || typeof data !== 'object') return;
+    answerChunkImpact(data);
+  });
+  ctx.tool('gnosis_status', async function () {
+    return { status: 'answered', engine: await gnosisRefresh() };
+  });
+  ctx.tool('gnosis_query', async function (args) {
+    var query = args && typeof args.query === 'string' ? args.query : '';
+    var topK = args && typeof args.topK === 'number' ? args.topK : 5;
+    var options = gnosisQueryOptions(args);
+    var envelope = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: Object.assign({ query: query, topK: topK }, options) });
+    try { await gnosisSyncCorpus(); } catch (error) { /* the request below reports the outcome */ }
+    var answer = await ctx.service('gnosis').request({ method: 'POST', path: '/rag/query', body: envelope });
+    var engine = null;
+    if (answer && answer.status === 'answered') {
+      try { engine = JSON.parse(answer.body); } catch (error) { engine = null; }
+    }
+    var refusal = answer && answer.status !== 'answered' ? answer.reason : null;
+    var engineError = engine === null ? null : gnosisEngineError(engine);
+    queryMade({
+      query: query,
+      mode: options.mode !== undefined ? options.mode : (engine === null ? 'flat' : gnosisModeOf(engine.payload && engine.payload.trace)),
+      filters: options.filters !== undefined ? options.filters : null,
+      resultCount: engine === null || engineError !== null ? 0 : (Array.isArray(engine.payload && engine.payload.results) ? engine.payload.results.length : 0),
+      outcome: engine === null ? 'refused' : (engineError !== null ? 'engine-error' : 'answered'),
+    });
+    try { ctx.events.emit('gnosis-result', { query: query, code: answer ? answer.code : 0, body: engine, refusal: engine === null ? (refusal || 'gnosis-malformed') : null }, { quiet: true }); } catch (error) { /* best effort */ }
+    if (engine === null) return { status: 'refused', reason: refusal || 'gnosis-malformed' };
+    if (engineError !== null) {
+      return { status: 'refused', reason: engineError.code, message: engineError.message, mode: options.mode !== undefined ? options.mode : 'flat', engine: engine };
+    }
+    var normalised = gnosisAnswer(engine, answer.code);
+    if (options.expand !== undefined) normalised.expand = options.expand;
+    if (options.filters !== undefined) normalised.filters = options.filters;
+    if (options.maxHops !== undefined) normalised.maxHops = options.maxHops;
+    return normalised;
+  });
+  ctx.log(MODULE, 'gnosis main: 17 engine tools (fifteen query/CRUD + the two graph reads), the corpus mirror fed by module:astrographer-corpus.corpus-changed, the payload a CHUNK GRAPH (one Content per live chunk, tombstones as value:"" citation targets, one DocHead/DocEnd, Links skipped when unresolved), and the corpus chunk-impact request answered from /wikis/:id/edges (chunk-impact-reply, one hop, reason when the engine cannot answer); queries reported as query-made (no audit write)');
+}`
+
+// ---- the client half: the four panes the module OWNS, repainted from the module's own events ---------------------------
+const client = `function (app) {
+  var MODULE = 'astrographer-gnosis';
+  var engineQuery = '';
+  var engineStatusText = 'engine: asking…';
+  // The CRUD panes' model: the engine's documents, its wikis, and the row each pane has selected.
+  var engineDocs = [];
+  var engineWikis = [];
+  var engineDocsError = '';
+  var engineWikisError = '';
+  var selectedDocId = '';
+  var selectedWikiId = '';
+  var engineDocTitle = '';
+  var engineWikiName = '';
+
+  // THE PANE FORESTS ARE CONTRIBUTED AT THE MODULE'S OWN EVALUATION (the static composition path), then PAINTED into the
+  // bodies the host composed for them. A body's list container is the render space this module owns: 'mount' resolves it
+  // through the pane body the host composed for THIS module, so a foreign space answers a refusal VALUE and the pane keeps
+  // the last paint.
+  var paneContributions = ${JSON.stringify([queryPane, statusPane, documentsPane, wikisPane])};
+  for (var paneIndex = 0; paneIndex < paneContributions.length; paneIndex++) {
+    var halves = paneContributions[paneIndex];
+    for (var half = 0; half < halves.length; half++) app.graph(halves[half]);
+  }
+  function renderForest(listId, forest) {
+    try { return app.render.mount(listId, forest); } catch (error) { return { status: 'contained' }; }
+  }
+  function textNode(id, content, classes, style) {
+    var css = { id: id, classes: classes };
+    if (style) css.style = style;
+    return { type: 'div', css: css, props: { id: id }, content: content };
+  }
+
+  // EVERY PAINT IS A PIPELINE MOUNT UNDER THE PANE'S OWN LIST (no authored slot), and every read is this module's OWN async
+  // tool through 'app.call' (the own-module route; a request this module did not declare answers a named refusal).
+  function paintQuery() {
+    if (engineStatusText === '') return;
+    return renderForest('gnosis-engine-query-list', [
+      textNode('gnosis-engine-query-status', engineStatusText, ['hint'], { marginTop: '0.4rem', whiteSpace: 'pre-wrap' }),
+    ]);
+  }
+  function paintStatus() {
+    return renderForest('gnosis-engine-status-list', [
+      textNode('gnosis-engine-status-line', engineStatusText, ['hint'], { whiteSpace: 'pre-wrap' }),
+    ]);
+  }
+  function paintDocuments() {
+    var rows = [];
+    for (var i = 0; i < engineDocs.length && i < 50; i++) {
+      var doc = engineDocs[i] || {};
+      var id = String(doc.id || '');
+      rows.push({
+        type: 'div',
+        css: { id: 'gnosis-engine-doc-slot-' + i, classes: ['astro-row', id === selectedDocId ? 'is-current' : ''] },
+        props: { id: 'gnosis-engine-doc-slot-' + i, 'data-gnosis-doc': id },
+        content: String(doc.title || id) + ' · ' + String(doc.state || '') + ' · r' + String(doc.revision == null ? 0 : doc.revision),
+        handlers: [{ name: 'gnosis-engine-doc-row', event: 'click' }],
+      });
+    }
+    if (rows.length === 0) rows.push(textNode('gnosis-engine-doc-empty', engineDocsError === '' ? 'no documents' : engineDocsError, ['hint']));
+    return renderForest('gnosis-engine-documents-list', rows);
+  }
+  function paintWikis() {
+    var rows = [];
+    for (var i = 0; i < engineWikis.length && i < 50; i++) {
+      var wiki = engineWikis[i] || {};
+      var id = String(wiki.id || '');
+      rows.push({
+        type: 'div',
+        css: { id: 'gnosis-engine-wiki-slot-' + i, classes: ['astro-row', id === selectedWikiId ? 'is-current' : ''] },
+        props: { id: 'gnosis-engine-wiki-slot-' + i, 'data-gnosis-wiki': id },
+        content: String(wiki.name || id),
+        handlers: [{ name: 'gnosis-engine-wiki-row', event: 'click' }],
+      });
+    }
+    if (rows.length === 0) rows.push(textNode('gnosis-engine-wiki-empty', engineWikisError === '' ? 'no wikis' : engineWikisError, ['hint']));
+    return renderForest('gnosis-engine-wikis-list', rows);
+  }
+  function paintAll() {
+    paintQuery();
+    paintStatus();
+    paintDocuments();
+    paintWikis();
+  }
+
+  /// The engine's answer, as the pane says it: a refusal by name, an engine error by code, an answer by its rows.
+  function engineTextOf(value) {
+    if (!value) return 'engine: no answer';
+    if (value.status === 'refused') return 'refused: ' + String(value.reason || 'unknown');
+    var engine = value.engine;
+    if (engine === undefined || engine === null) return 'engine: no answer';
+    var payload = engine.payload;
+    if (payload && payload.code) return 'engine: ' + String(payload.code) + ' — ' + String(payload.message || '');
+    if (payload && Array.isArray(payload.results)) {
+      var lines = [String(payload.results.length) + ' result(s) for "' + String(engineQuery) + '"'];
+      for (var r = 0; r < payload.results.length && r < 5; r++) {
+        var row = payload.results[r] || {};
+        lines.push('· ' + String(row.title || row.document_id || row.node_id || 'untitled'));
+      }
+      return lines.join(String.fromCharCode(10));
+    }
+    return 'engine: ' + String(engine.state || 'Unreachable') + (engine.reason ? ' (' + String(engine.reason) + ')' : '') + (engine.subsystems ? ' · vector:' + (engine.subsystems.vector ? 'on' : 'off') + ' · ' + String(engine.durability || '') : '');
+  }
+  function loadEngineStatus() {
+    app.call('gnosis_status', {}).then(function (answer) {
+      if (answer && answer.status === 'answered' && answer.value && answer.value.status === 'answered') engineStatusText = engineTextOf({ status: 'answered', engine: answer.value.engine });
+      else engineStatusText = 'refused: ' + String((answer && (answer.reason || (answer.value && answer.value.reason))) || 'unavailable');
+      paintStatus();
+      paintQuery();
+    }).catch(function () { engineStatusText = 'refused: unavailable'; paintStatus(); paintQuery(); });
+  }
+  function loadEngineDocuments() {
+    app.call('gnosis_document_list', {}).then(function (answer) {
+      var value = answer && answer.value;
+      if (answer && answer.status === 'answered' && value && value.status === 'answered') { engineDocs = value.value.documents || []; engineDocsError = ''; }
+      else { engineDocs = []; engineDocsError = 'unavailable'; }
+      paintDocuments();
+    }).catch(function () { engineDocs = []; engineDocsError = 'unavailable'; paintDocuments(); });
+  }
+  function loadEngineWikis() {
+    app.call('gnosis_wiki_list', {}).then(function (answer) {
+      var value = answer && answer.value;
+      if (answer && answer.status === 'answered' && value && value.status === 'answered') { engineWikis = value.value.wikis || []; engineWikisError = ''; }
+      else { engineWikis = []; engineWikisError = 'unavailable'; }
+      paintWikis();
+    }).catch(function () { engineWikis = []; engineWikisError = 'unavailable'; paintWikis(); });
+  }
+
+  // TARGETED PAINT: the module's OWN events are the receivers (D-461). The main half emits them quiet, so the host asks for
+  // no pane re-emission — this half authors the next forest itself, in ITS OWN four panes, and nowhere else. An agent's tool
+  // call therefore repaints a pane with no action dispatched, which is the whole reason the events exist.
+  app.events.on('module:astrographer-gnosis.gnosis-status', function (event) {
+    var report = event && event.data ? event.data.report : null;
+    if (report) { engineStatusText = engineTextOf({ status: 'answered', engine: report }); paintQuery(); paintStatus(); }
+  });
+  app.events.on('module:astrographer-gnosis.gnosis-result', function (event) {
+    var data = event && event.data ? event.data : null;
+    if (!data) return;
+    engineStatusText = data.refusal ? 'refused: ' + String(data.refusal) : engineTextOf({ status: 'answered', engine: data.body });
+    paintQuery();
+  });
+  // An agent's CRUD call asks the panes to re-read (the tools emit a quiet gnosis-changed event).
+  app.events.on('module:astrographer-gnosis.gnosis-changed', function () { loadEngineDocuments(); loadEngineWikis(); loadEngineStatus(); });
+
+  // ---- THE GRAPH VIEW'S CLUSTER REQUEST: the bus REQUEST/REPLY pair (U6c's shape) ---------------------------------
+  // THE VIEW CANNOT ASK THIS MODULE'S TOOLS ('ctx.call' never leaves the caller's module, 'call-foreign') and
+  // 'gnosis-changed' carries ONE CRUD '{op,value}', never the LIST — so the graph view ASKS on the bus and THIS half answers
+  // FROM ITS OWN TOOLS (the same own-module 'app.call' door the four panes use). The answer is a CLUSTER: one node per WIKI
+  // ('kind:'wiki''), one per DOCUMENT ('kind:'document''), and one 'contains' edge from the wiki to each document.
+  //
+  // **THE CUT IS STATED, NOT SILENT**: the answer is capped (60 wikis / 120 documents) and 'truncated:true' names it — and
+  // the engine's own 'total' is a second, free signal (the document list is ONE page of 50, so 'total > rows' means the
+  // engine holds more than this answer carries). **THE UNAVAILABLE ARM IS HONEST**: no answer at all would leave the view
+  // waiting for its timeout, so an engine this module cannot read answers '{nodes:[], edges:[], reason:'engine-unavailable'}'
+  // — an empty cluster WITH a reason.
+  var CLUSTER_REQUEST = 'module:provident-graph-view.cluster-request';
+  var CLUSTER_REPLY = 'module:astrographer-gnosis.cluster-reply';
+  var CLUSTER_MAX_WIKIS = 60;
+  var CLUSTER_MAX_DOCS = 120;
+  function answeredValueOf(answer) {
+    if (!answer || answer.status !== 'answered') return null;
+    var value = answer.value;
+    if (!value || value.status !== 'answered') return null;
+    return value.value === undefined ? null : value.value;
+  }
+  function replyCluster(requestId, cluster, reason, truncated) {
+    var payload = { requestId: requestId, cluster: cluster };
+    if (typeof reason === 'string' && reason !== '') payload.reason = reason;
+    if (truncated === true) payload.truncated = true;
+    try { app.events.emit(CLUSTER_REPLY, payload, { quiet: true }); } catch (error) {
+      // A reply that cannot be emitted is a request the view times out on — contained here so one bad turn cannot take the
+      // panes down with it.
+      app.log(MODULE, 'cluster-reply emit threw: ' + String(error));
+    }
+  }
+  function answerClusterRequest(requestId) {
+    Promise.resolve(app.call('gnosis_wiki_list', {})).then(function (wikiAnswer) {
+      var wikiValue = answeredValueOf(wikiAnswer);
+      var wikiRows = wikiValue && Array.isArray(wikiValue.wikis) ? wikiValue.wikis : null;
+      if (wikiRows === null) {
+        replyCluster(requestId, { nodes: [], edges: [] }, 'engine-unavailable', false);
+        return null;
+      }
+      // THE HOME WIKI is the one this module mirrors the corpus into ('astrographer'); the edge's SOURCE must be a wiki the
+      // answer actually sends, so the document list is asked for THAT wiki by id (a cold mirror answers 'wiki-unknown' for
+      // an implicit wiki, which is why the id is named here).
+      var home = null;
+      for (var w = 0; w < wikiRows.length; w++) {
+        var wiki = wikiRows[w];
+        if (!wiki || typeof wiki.id !== 'string' || wiki.id === '') continue;
+        if (home === null || (typeof wiki.name === 'string' && wiki.name === 'astrographer')) home = wiki;
+      }
+      var asked = home === null ? Promise.resolve(null) : Promise.resolve(app.call('gnosis_document_list', { wikiId: home.id }));
+      return asked.then(function (docAnswer) {
+        var docValue = answeredValueOf(docAnswer);
+        var documents = docValue && Array.isArray(docValue.documents) ? docValue.documents : [];
+        var total = docValue && typeof docValue.total === 'number' ? docValue.total : documents.length;
+        var nodes = [];
+        var edges = [];
+        var wikisSent = 0;
+        var docsSent = 0;
+        var truncated = documents.length < total;
+        var i;
+        for (i = 0; i < wikiRows.length; i++) {
+          var row = wikiRows[i];
+          if (!row || typeof row.id !== 'string' || row.id === '') continue;
+          if (wikisSent >= CLUSTER_MAX_WIKIS) { truncated = true; continue; }
+          wikisSent = wikisSent + 1;
+          nodes.push({ id: row.id, label: typeof row.name === 'string' && row.name !== '' ? row.name : row.id, kind: 'wiki' });
+        }
+        for (i = 0; i < documents.length; i++) {
+          var doc = documents[i];
+          if (!doc || typeof doc.id !== 'string' || doc.id === '') continue;
+          if (docsSent >= CLUSTER_MAX_DOCS) { truncated = true; continue; }
+          docsSent = docsSent + 1;
+          nodes.push({ id: doc.id, label: typeof doc.title === 'string' && doc.title !== '' ? doc.title : doc.id, kind: 'document' });
+          if (home !== null) edges.push({ source: home.id, target: doc.id, label: 'contains' });
+        }
+        // THE DOCUMENTS' OWN REFUSAL IS NAMED (an engine that answers wikis but not documents is not an answer about the
+        // documents): the wiki nodes still stand, and the reason says what could not be read.
+        replyCluster(requestId, { nodes: nodes, edges: edges }, docValue === null ? 'engine-unavailable' : '', truncated);
+        return null;
+      });
+    }).catch(function (error) {
+      app.log(MODULE, 'cluster-request threw: ' + String(error));
+      replyCluster(requestId, { nodes: [], edges: [] }, 'engine-unavailable', false);
+    });
+  }
+  // THE SUBSCRIPTION NAMES THE VIEW'S OWN EVENT (D-375: a listener may name ANY module event; the EMITTER is namespaced,
+  // which is why the reply is this module's to emit and the request is the view's to emit).
+  app.events.on(CLUSTER_REQUEST, function (event) {
+    var data = event && event.data ? event.data : {};
+    var requestId = typeof data.requestId === 'string' ? data.requestId : '';
+    if (requestId === '') return;
+    if (data.cluster !== undefined && data.cluster !== 'gnosis') return;
+    answerClusterRequest(requestId);
+  });
+
+  // THE PREFIXED ACTIONS: action names are GLOBAL in the renderer's name table, so every one of this module's carries its
+  // own prefix — a bare 'gnosis-query-submit' would be the app's, and a collision resolves silently.
+  app.action('gnosis-engine-query-edit', function (ctx, value) {
+    void ctx;
+    engineQuery = value == null ? '' : String(value);
+    engineStatusText = 'query: ' + engineQuery;
+    paintQuery();
+    return { status: 'typed' };
+  });
+  app.action('gnosis-engine-query-submit', function (ctx) {
+    void ctx;
+    if (engineQuery === '') {
+      engineStatusText = 'engine: type a query first';
+      paintQuery();
+      return { status: 'empty' };
+    }
+    engineStatusText = 'engine: querying…';
+    paintQuery();
+    app.call('gnosis_query', { query: engineQuery, topK: 5, requester: 'ui' }).then(function (answer) {
+      if (answer && answer.status === 'answered' && answer.value) {
+        engineStatusText = engineTextOf(answer.value);
+        paintQuery();
+      }
+    }).catch(function () { /* the gnosis-result event carries the outcome */ });
+    return { status: 'querying' };
+  });
+  app.action('gnosis-engine-status-refresh', function () { loadEngineStatus(); return { status: 'refreshing' }; });
+  app.action('gnosis-engine-documents-refresh', function () { loadEngineDocuments(); return { status: 'refreshing' }; });
+  app.action('gnosis-engine-wikis-refresh', function () { loadEngineWikis(); return { status: 'refreshing' }; });
+  app.action('gnosis-engine-doc-title-edit', function (ctx, value) { void ctx; engineDocTitle = value == null ? '' : String(value); return { status: 'typed' }; });
+  app.action('gnosis-engine-wiki-name-edit', function (ctx, value) { void ctx; engineWikiName = value == null ? '' : String(value); return { status: 'typed' }; });
+  app.action('gnosis-engine-doc-create', function () {
+    if (String(engineDocTitle).trim() === '') { engineStatusText = 'document: type a title first'; paintStatus(); return { status: 'empty' }; }
+    app.call('gnosis_document_create', { title: String(engineDocTitle).trim() }).then(function () { loadEngineDocuments(); });
+    return { status: 'creating' };
+  });
+  app.action('gnosis-engine-doc-row', function (ctx) {
+    var props = ctx.node && ctx.node.props ? ctx.node.props : {};
+    var held = props['data-gnosis-doc'];
+    if (typeof held === 'string' && held !== '') { selectedDocId = held; paintDocuments(); }
+    return { status: 'selected', documentId: selectedDocId };
+  });
+  function docAct(tool, label) {
+    if (selectedDocId === '') { engineStatusText = label + ': select a document first'; paintStatus(); return { status: 'empty' }; }
+    var held = selectedDocId;
+    app.call(tool, { documentId: held }).then(function () { loadEngineDocuments(); loadEngineStatus(); });
+    return { status: label };
+  }
+  app.action('gnosis-engine-doc-publish', function () { return docAct('gnosis_document_publish', 'publishing'); });
+  app.action('gnosis-engine-doc-unpublish', function () { return docAct('gnosis_document_unpublish', 'unpublishing'); });
+  app.action('gnosis-engine-doc-archive', function () { return docAct('gnosis_document_archive', 'archiving'); });
+  app.action('gnosis-engine-doc-delete', function () { return docAct('gnosis_document_delete', 'deleting'); });
+  app.action('gnosis-engine-wiki-create', function () {
+    if (String(engineWikiName).trim() === '') { engineStatusText = 'wiki: type a name first'; paintStatus(); return { status: 'empty' }; }
+    app.call('gnosis_wiki_create', { name: String(engineWikiName).trim() }).then(function () { loadEngineWikis(); });
+    return { status: 'creating' };
+  });
+  app.action('gnosis-engine-wiki-row', function (ctx) {
+    var props = ctx.node && ctx.node.props ? ctx.node.props : {};
+    var held = props['data-gnosis-wiki'];
+    if (typeof held === 'string' && held !== '') { selectedWikiId = held; paintWikis(); }
+    return { status: 'selected', wikiId: selectedWikiId };
+  });
+
+  // THE BOOT PAINT: the seed the panes start from, THEN EACH PANE'S OWN READ (the U6b module-owned fix: 'paintAll()' alone
+  // leaves the documents and wikis panes saying "no documents"/"no wikis" until an action runs, because neither list has a
+  // registration-time read of its own — the two 'refresh' controls were the workaround U6a's rows drove. The reads are
+  // 'ctx.call's on this module's own tools (declared in 'requests'), the same door the actions use, so a boot paints what an
+  // operator would see after pressing Refresh).
+  paintAll();
+  loadEngineDocuments();
+  loadEngineWikis();
+  app.log(MODULE, 'gnosis client: four owned panes, repainted from module:astrographer-gnosis.{gnosis-status,gnosis-result,gnosis-changed}');
+}`
+
+const manifest: AppModuleManifest = {
+  name: 'astrographer-gnosis',
+  version: '1.4.0',
+  capabilities: {
+    // THE FOUR ENGINE PANES, UNDER THE MODULE'S OWN IDS (D-47: a same-id declaration is resolved by census order and the
+    // later declarer would hold four DEAD handles). The visible cost of the strangler is exactly these four beside the app's
+    // four until U6 deletes the app.
+    panes: [
+      { paneId: paneNodeId('gnosis-engine-query'), zone: 'right', head: paneHeadId('gnosis-engine-query'), body: paneBodyId('gnosis-engine-query') },
+      { paneId: paneNodeId('gnosis-engine-status'), zone: 'right', head: paneHeadId('gnosis-engine-status'), body: paneBodyId('gnosis-engine-status') },
+      { paneId: paneNodeId('gnosis-engine-documents'), zone: 'right', head: paneHeadId('gnosis-engine-documents'), body: paneBodyId('gnosis-engine-documents') },
+      { paneId: paneNodeId('gnosis-engine-wikis'), zone: 'right', head: paneHeadId('gnosis-engine-wikis'), body: paneBodyId('gnosis-engine-wikis') },
+    ],
+    // THE NINETEEN ENGINE TOOLS, under the ids the app also answers ('declaration-duplicate' is a log line, D-44; the
+    // handlers, the MCP names and the public leaves are per-module, so nothing is shadowed). C2-lite adds the two READ-ONLY
+    // graph reads (`gnosis_nodes`/`gnosis_edges`, `SPEC-impact-cascade` §2) so a chunked sync can be verified by reading back
+    // what it wrote; **E1a adds the two READ-ONLY fact reads** (`gnosis_fact_list`/`gnosis_fact_get`) over ER-01's served fact
+    // surface (`GET /wikis/:id/facts` + `/facts/:fact_key`).
+    tools: [
+      'gnosis_status', 'gnosis_query', 'gnosis_stream', 'gnosis_sync',
+      'gnosis_wiki_list', 'gnosis_wiki_get', 'gnosis_wiki_create',
+      'gnosis_document_list', 'gnosis_document_get', 'gnosis_document_create', 'gnosis_document_update',
+      'gnosis_document_delete', 'gnosis_document_publish', 'gnosis_document_unpublish', 'gnosis_document_archive',
+      'gnosis_nodes', 'gnosis_edges', 'gnosis_fact_list', 'gnosis_fact_get',
+    ],
+    // THE 'engine_*' LEAVES: a duplicate leaf refuses the WHOLE module ('app-namespace-claimed'), so the agent's own
+    // spelling of this surface is 'rag.engine_*'.
+    publicTools: [
+      { tool: 'gnosis_status', name: 'engine_status' },
+      { tool: 'gnosis_query', name: 'engine_query' },
+      { tool: 'gnosis_stream', name: 'engine_stream' },
+      { tool: 'gnosis_sync', name: 'engine_sync' },
+      { tool: 'gnosis_wiki_list', name: 'engine_wikis' },
+      { tool: 'gnosis_wiki_get', name: 'engine_wiki' },
+      { tool: 'gnosis_wiki_create', name: 'engine_wiki_create' },
+      { tool: 'gnosis_document_list', name: 'engine_documents' },
+      { tool: 'gnosis_document_get', name: 'engine_document' },
+      { tool: 'gnosis_document_create', name: 'engine_document_create' },
+      { tool: 'gnosis_document_update', name: 'engine_document_update' },
+      { tool: 'gnosis_document_delete', name: 'engine_document_delete' },
+      { tool: 'gnosis_document_publish', name: 'engine_document_publish' },
+      { tool: 'gnosis_document_unpublish', name: 'engine_document_unpublish' },
+      { tool: 'gnosis_document_archive', name: 'engine_document_archive' },
+      // **THE REFERENCE'S OWN LEAVES** (U6b): the app published every 'gnosis.*' name and the app is DELETED, so each one is
+      // re-declared HERE, on the module that ANSWERS its tool — the MCP parity pin (§2b: 'gnosis.query', 'gnosis.status',
+      // the wiki/document family) keeps every counterpart. Two names on one tool is a spelling; a duplicate NAME would
+      // refuse the whole module, and nothing here collides with the 'engine_*' set or with another module.
+      { tool: 'gnosis_wiki_list', name: 'gnosis_wikis' },
+      { tool: 'gnosis_wiki_get', name: 'gnosis_wiki' },
+      { tool: 'gnosis_wiki_create', name: 'gnosis_wiki_create' },
+      { tool: 'gnosis_document_list', name: 'gnosis_documents' },
+      { tool: 'gnosis_document_get', name: 'gnosis_document' },
+      { tool: 'gnosis_document_create', name: 'gnosis_document_create' },
+      { tool: 'gnosis_document_update', name: 'gnosis_document_update' },
+      { tool: 'gnosis_document_delete', name: 'gnosis_document_delete' },
+      { tool: 'gnosis_document_publish', name: 'gnosis_document_publish' },
+      { tool: 'gnosis_document_unpublish', name: 'gnosis_document_unpublish' },
+      { tool: 'gnosis_document_archive', name: 'gnosis_document_archive' },
+      { tool: 'gnosis_stream', name: 'gnosis_stream' },
+      { tool: 'gnosis_status', name: 'gnosis_status' },
+      { tool: 'gnosis_wiki_list', name: 'gnosis_wiki_list' },
+      { tool: 'gnosis_wiki_get', name: 'gnosis_wiki_get' },
+      { tool: 'gnosis_document_list', name: 'gnosis_document_list' },
+      { tool: 'gnosis_document_get', name: 'gnosis_document_get' },
+      { tool: 'gnosis_query', name: 'gnosis' },
+      { tool: 'gnosis_sync', name: 'gnosis_sync' },
+      // **C2-lite's TWO GRAPH LEAVES** (`SPEC-impact-cascade` §2): the contract names them `rag.gnosis_nodes` and
+      // `rag.gnosis_edges`, the prefix this module's reference-style leaves already use. Neither name is in the reference's
+      // 37-tool surface, so no parity counterpart is implied — they are this module's own agent-facing read surface, and no
+      // leaf name is claimed twice (`app-namespace-claimed` would refuse the WHOLE module).
+      { tool: 'gnosis_nodes', name: 'gnosis_nodes' },
+      { tool: 'gnosis_edges', name: 'gnosis_edges' },
+      // **E1a's TWO FACT LEAVES**, the same rule: `rag.gnosis_facts` (the paged read) and `rag.gnosis_fact` (one by key),
+      // spelled the way this module's own pair reads (`gnosis_documents`/`gnosis_document`, `gnosis_wikis`/`gnosis_wiki`).
+      // No name is claimed twice and neither collides with the `engine_*` set.
+      { tool: 'gnosis_fact_list', name: 'gnosis_facts' },
+      { tool: 'gnosis_fact_get', name: 'gnosis_fact' },
+    ],
+    // THE CLIENT HALF'S OWN-MODULE CALLS (the four panes). A request this list does not name is 'request-undeclared';
+    // 'ctx.call' never leaves a module ('call-foreign'), so this is a declaration of the panes' surface, not a dependency.
+    requests: [
+      { tool: 'gnosis_status' },
+      { tool: 'gnosis_query' },
+      { tool: 'gnosis_wiki_list' },
+      { tool: 'gnosis_wiki_create' },
+      { tool: 'gnosis_document_list' },
+      { tool: 'gnosis_document_create' },
+      { tool: 'gnosis_document_delete' },
+      { tool: 'gnosis_document_publish' },
+      { tool: 'gnosis_document_unpublish' },
+      { tool: 'gnosis_document_archive' },
+    ],
+    // **THE ENGINE, DECLARED BY THIS MODULE** (module-scoped: the app and retrieval declare theirs; no shadowing). GET is
+    // '/engine/status' + the SSE '/rag/stream'; POST is '/rag/query' + the wiki/document CRUD family.
+    services: [{ name: 'gnosis', endpoint: 'http://127.0.0.1:3788', methods: ['GET', 'POST'] }],
+  },
+  entry,
+  client,
+}
+
+export default manifest

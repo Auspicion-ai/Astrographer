@@ -1,0 +1,1108 @@
+# Feature matrix — Astrographer replicated as modules on the unchanged foundation
+
+> **HUNDRED-AND-THIRTY-FIFTH UPDATE `2026-12-16` (E1a — the FACT reads, consuming ER-01).** `astrographer-gnosis` **1.4.0** (98,764 →
+> 110,811 B); **19 tools / 38 leaves** (`rag.gnosis_facts`, `rag.gnosis_fact`). ER-01's E1 landed on `origin/main` (`ab10d6a`, tree
+> byte-identical to the verified merge): `GET /wikis/:id/facts` (paged) and `/:fact_key`, with the home filter plus **two reverse filters**
+> (`cited_document_id`, `cited_node_id`). The two read-only tools answer the engine's page in camelCase (item
+> `{factKey,documentId,nodeId,value,citations,updatedAt,authorship?}`), `pageSize ≤ 100`, the cursor's first half = the watermark. Refusals by
+> name with the engine's message, and **`engine-too-old`**: a 404/405 whose body is NOT an `{code,message}` object is a missing ROUTE, told
+> apart from an object miss by the body (measured: pre-ER-01 `404 ""`; engine miss `404 {"code":"wiki_not_found"}`). No pane, event, write or
+> `requests` change; the `facts` basis of `rag_impact` is **not** enabled by this unit (that is E1b). **832** main PASS rows, gnosis **91/91**
+> (79 + 12), corpus-unit 64, cascade-persist 10, event 15, panes 4, display 7, rich 182, template 14, preflight GREEN, typecheck clean.
+> **Named gap:** the engine has **no HTTP fact write**, so no consumer can mint a fact and every live fact row is an answered-but-empty page
+> plus the schema — filed as the ER-01 follow-up (a write route), because otherwise the reverse filters can only be proven to parse.
+>
+> **HUNDRED-AND-THIRTY-FOURTH UPDATE `2026-12-16` (S2c — the chips stand on the STAGE's bottom edge).** `provident-stage` (82,066 B; no
+> new authored element). Measured before (`chip.bottom − scrollport.bottom`, stage bottom 646): short page at rest **−36**, long at `scrollTop 0`
+> **0**, at the END **−16.8**, mid **0** — a `bottom:0` sticky box pins only while its flow place is below the fold, and the row's clamp is the
+> page's content box (16 px padding + 1 px border). Fix, three sheet rules: `.stage-doc-page{padding-bottom:0}` (the clamp floor),
+> `.stage-doc-page[style*="display: block"]{display:flex!important;flex-direction:column}` (the column that holds the free space — the host
+> writes the page's `display` inline, so a plain rule computes `block`) and `.stage-overlays{margin-top:auto}` (the row takes it), with
+> `align-self:flex-start` on the toggle. Measured after: **−1 / 0 / −1.4 / 0**. Preserved: the last line's clearance (590.9 < 627.4), the chips
+> outside the text column (135 < 151; 860 > 815.8), `pointer-events:none`, the zero-height row (page 456/456 and 1759/1759 with it hidden), no
+> scrollbar on a short page, the click-through. **824/824** main, rich **193/193** (182 + 11 live), corpus-unit 84, cascade-persist 10, event 15,
+> panes 4, display 7, gnosis 79, template 14, preflight GREEN, typecheck clean; boot 139,325 · end 625,895. Measured cost: sibling margins no
+> longer collapse — the header block 125 → **139 px**.
+>
+> **HUNDRED-AND-THIRTY-SECOND UPDATE `2026-12-16` (D-79 — the cascade record becomes durable, and the real cause was `null`).**
+> `astrographer-corpus` **1.4.0**. The filed cause ("a family root through the address door") was wrong: the store's JS crossing admits **no
+> `null`**, and an OPEN bundle carries `preImages: null` — `ValueRefusedAtBoundary`, proved counterfactually (a null-free object at the same
+> address commits; a string leaf lands; a family root cannot be read literally). The record now lives in the module's own storage record
+> **`cascades.json`** beside `corpus.json` (awaited receipt, main-readable, absence as empty text), written in call order and validated at boot
+> (malformed → log + empty, never throw). A refused write answers **`cascade-record-failed`** + `hostReason` (and `recordWrite` on
+> commit/rollback) with the bundle kept in memory; the **family is reduced** (no `durable`) to the agent's read-only boundary + the record's
+> seed shape. Two-boot proof (new battery **`verify:cascade-persist`**, 10 rows): `cascade_get` answers the committed bundle after a relaunch,
+> `cascade_list` marks it `stale:true` on the new epoch, `cascade_rollback` refuses `cascade-stale`. **820/820** main, corpus-unit **84/84**
+> (64 + 20), cascade-persist **10/10**, event 15, panes 4, display 7, rich 182, gnosis 79, template 14/14, preflight GREEN, typecheck clean.
+> Filed **D-80**: the crossing's refusal is unprintable (`[object Object]`) and the no-null rule is undocumented.
+>
+> **HUNDRED-AND-THIRTY-FIRST UPDATE `2026-12-16` (S2b — the chips move into the margin, the page fills the stage).** `provident-stage`
+> (78,175 B; no new authored element): `.stage-doc-page{box-sizing:border-box;min-height:100%}` makes a short document's page reach the stage's
+> bottom edge (**456 px in a 456 px scrollport**, `scrollHeight == clientHeight`, **no scrollbar** — the page was 379), the six body surfaces gain
+> `stage-body` with a **36 px** bottom inset (the measured 17 px chip + a 19 px gap) so a long document scrolled to the end has its last text line
+> at **575** against chip tops at **612** (before: a **3 px** miss), and the chips are inset past the content box (`mode.left 135 < text.left
+> 151`; `status.right 860 > text.right 757`, both inside the page's 134…861 border box). Unchanged: ids/content, 0.7rem, `pointer-events:none`, the
+> zero-height sticky row (still 0; the page is the same height with it hidden), the divider, the lede summary, `stage_read`, the hidden-page rule.
+> **819/819** main (813 + 6), rich **182/182** (168 + 14 live), corpus-unit 64/64, event 15, panes 4, display 7, gnosis 79/79, template 14/14,
+> preflight GREEN, typecheck clean; payload boot **139,039** (+256 B). **Limit unchanged from S2:** on a page shorter than the scrollport the chips
+> rest at the content's end — the clearance is the inset's, not the pin's.
+>
+> **HUNDRED-AND-THIRTIETH UPDATE `2026-12-16` (C3 — the chunk basis: impact asks the engine, cached).** `astrographer-corpus` **1.3.0** +
+> `astrographer-gnosis` **1.3.0**. `rag_impact {basis:['links','chunks']}` (default both) merges the engine's ONE-hop chunk neighbourhood
+> (incoming/outgoing `Link`/`Crosslink`, the `NextSection` sibling, the `DocChild` parent) into the same per-document item set — `bases` and
+> `directions` unioned, precedence extended by `crosslinked-by > crosslinks-to > sibling-section > parent-section`, and `unstable:true` on a
+> `#pre/` (positional) chunk. Channel: `module:astrographer-corpus.chunk-impact-request` → `module:astrographer-gnosis.chunk-impact-reply`,
+> correlated by `requestId`, **one ask per call ever**, a per-document cache keyed `(corpusRevision, watermark)` bounded to 32 documents and
+> observable as `cache:'hit'|'miss'` (**three live calls → one engine read**); the consumer owns absence (3000 ms → `engineState:'unavailable'`,
+> `engineReason:'no-reply'`), and a late reply fills only the NEXT call's cache. Honest degradation: with no engine the links basis answers in
+> full and the chunk counts are zero. **813/813** main (804 + 9), corpus-unit **64/64** (47 + 17), gnosis **79/79** (72 + 7), event 15,
+> panes 4, display 7, rich 168, template 14/14, preflight GREEN, typecheck clean; end payload **622,907**. **Filed D-79:** `persistCascades`
+> never lands (a durable family root written through the address door), so bundles are activation-local until fixed. `facts` stays cut (ER-01).
+>
+> **HUNDRED-AND-TWENTY-NINTH UPDATE `2026-12-16` (S2 — the document page's chrome: corner overlays, a lede summary, a divider).**
+> `provident-stage` (76,938 B; sheet +557 B): the mode and status lines keep their ids and exact content but become the two children of ONE
+> authored zero-height **sticky** row `stage-shell-overlays` at the page's FLOW END — absolutely positioned bottom-left/bottom-right at
+> `0.7rem` (11.2 px) on a translucent pill, `pointer-events:none` on the row and both chips, so a press inside a chip reaches the body beneath it.
+> The two lines cost **44 px → 0** (the page measures 2,858 px with the row shown AND hidden); the header block is exactly title + summary +
+> divider (125 px, gap 0); the chips ride the stage's bottom edge at `scrollTop 0`, mid-page and at the end. `stage-shell-summary` becomes a
+> lede (italic, muted, `max-width:62ch` = 546.594 px) and a NEW `hr#stage-shell-divider` parts the header from the body in every mode. No answer
+> field, tool, pane, event or record changed (`stage_read.surfaces` untouched). **804/804** main (786 + 18), rich **168/168** (156 + 12 live),
+> corpus-unit 47/47, event 15, panes 4, display 7, gnosis 72/72, template 14/14, preflight GREEN, typecheck clean; payload boot
+> **137,669 → 138,783** (+0.81 %), end 622,872; authored elements 11 → 13. **Measured limit:** on a page shorter than the scrollport the row has
+> nothing to pin and the chips rest at the content's end (403 px page in a 456 px stage) — zero cost either way.
+>
+> **HUNDRED-AND-TWENTY-EIGHTH UPDATE `2026-12-16` (C1b — the engine payload is the CHUNK GRAPH).** `astrographer-gnosis` **1.2.0**
+> (68,140 → 91,398 B): one `Content` per live chunk with `node_id` = `<doc>/c<n>`, retained chunks as `value:''` citation targets, exactly
+> one `DocHead`/one `DocEnd`, `NextSection`, `DocChild` from `headingPath` depth, one `Link` per `links[]` entry to the target's head chunk
+> (unresolved → **skipped**, since a BROKEN edge blocks publish), and **no `body` node**; the sync answer names `chunks`/`tombstoned`/
+> `skipped`/`sent`; the hash covers the chunk + edge + link sets. C2-lite's one-`body`-node baseline row was its PREDECESSOR and is rewritten
+> in `verify-gnosis-live.mjs`. An engine-side delete is healed (the mirror forgets, the next pass re-creates, the linker's `Link` re-points).
+> No new tool/pane/event. **786/786** main, gnosis **72/72**, corpus-unit 47/47, event 15, panes 4, display 7, rich **156/156**, template
+> **14/14**, preflight GREEN, typecheck clean; boot **137,669** · end **621,125**. Filed **D-77** (a live boot row keyed to the realm-port
+> delay) and **D-78** (an engine archive of a linked target orphans its linkers).
+>
+> **HUNDRED-AND-TWENTY-SEVENTH/125th UPDATES `2026-12-16` (Slice 0 + C1a — impact, atomic cascades, and the chunk ledger).**
+> `astrographer-corpus` **1.2.0**: `rag_impact` (links basis, both directions, reason precedence + `directions`, `path`, ≤120 + `truncated`),
+> the `cascades` family with 7 tools (per-document items carrying their **evidence** — eight members; ≤50 items / ≤64 KB of the bundle's own
+> pre-images; one synchronous apply, one journal entry, one delta, one revision bump; `cascade-stale` on revision **or** epoch), the pane rows in
+> the owner's own lists, and the four durability fixes **F1–F4**. Plus the chunk ledger: `modules/shared/chunks.ts` as the one splitter and id
+> authority (`<doc>/c<n>` minted once, never renumbered; a rename is a reported move; a vanished chunk keeps its entry with `hash:''`), 13 body
+> writes through one `setBody`, `graphNodes` speaking `c<n>` with `p<n>` as an alias. **768 → 786** main, corpus-unit **47/47**, template
+> **14/14**; payload boot 137,669 · end **621,125**.
+>
+> **HUNDRED-AND-TWENTY-FOURTH UPDATE `2026-12-15` (U7b — the three duplicate corpus-content panes retire into the corpus module).**
+> `astrographer-shell` **1.2.0** (artifact 101,379 → **94,942 B**) declares **TWO panes** (search, settings): `navPane`/`crossPane`/
+> `historyPane`, their rows (`nav-slot-*`, `recent-slot-*`, `cross-slot-*`, `journal-slot-*`, `nav-recent-title`, `crosslinks-title`,
+> `history-log`, `refresh-ui`), their paints, their actions and the `journal` mirror are RETIRED (a dispatch at a retired id answers
+> `unresolved target`), and `astrographer-corpus` **1.1.0** (81,769 → **92,787 B**) owns all three surfaces — with the shell's unique
+> features ported FIRST: the Recent section, the durable folder fold, the row-open route and the status line. **ONE new event**:
+> `module:astrographer-corpus.document-pick {documentId}` → the shell's existing `openDocument` → `document-open` → `stage-doc`. The
+> tree's view state is the owner's own module-only `corpus-view` family; `session` keeps `current` + `display` and behaves as after U7a.
+> **729/729** main (708 + 21), event 15, panes 4, display **7/7**, rich **156/156** (150 + 6), gnosis 50/50, **template 12/12** (9 + 3),
+> preflight GREEN, typecheck clean; boot payload **180,440 → 137,653** (−23.7 %), end 612,634. Fixed a host-side fold bug (**D-73**): a
+> collapsed folder's members were re-painted as unfiled rows, so the fold hid nothing. No foundation defect opened or closed.
+>
+> **HUNDRED-AND-TWENTY-THIRD UPDATE `2026-12-15` (U7a — the operator's document page is the STAGE module's).** The shell authors NO
+> document page: its `stage-document` page, its whole forest (`stage-title` … `stage-conflict`), seven actions, the DOM reads that served
+> them and the `pane-editor` pane are RETIRED (shell declares 5 panes; artifact 123,525 → **101,495 B**), and a tree/menu/recent/search
+> open is the quiet event `module:astrographer-shell.document-open {documentId,title,summary,body,html,mode,caret,scroll,source}` which
+> `provident-stage` adopts and paints as `stage-doc` — the page that carries the rendered WYSIWYG surfaces, the source arms and the mode
+> routing. The display state reaches the shell from the editors' `editor-changed` (`caret`/`scroll`/`mode`) and is handed back inside the
+> open with a bounded restore window; the corpus write is re-sourced the same way (unchanged names). **708/708** main, event 15, panes 4,
+> display **7/7** (same checks, new owner), rich **150/150**, gnosis 50/50, **template 9/9** (D-70 closed), preflight GREEN, typecheck
+> clean; boot payload **185,820 → 180,440** (−2.9 %), end 647,417. Closed **D-71**, **D-72**, **D-70**. The diff view and the page-commit conflict warning retire with the page.
+> **Undo/redo was never a stage capability** (the stacks lived in the shell's `pane-editor`); **DECIDED `2026-12-15`: it is not to be
+> added to the stage** — the host menu's `role: "undo"` gives the rendered contenteditable the browser's own undo, which is the right
+> level.
+>
+> **HUNDRED-AND-TWENTY-SECOND UPDATE `2026-12-15` (S1 — the editing mode is a SETTINGS-pane option).** The `workspace.stageMode`
+> control lives in the **settings pane**: `settings-stage-mode-label`, `settings-stage-mode-value`, and three authored options
+> `settings-stage-mode-{markdown,html,read}` (`list_targets` rows, own handlers, `is-selected` state painted in place). **The stage page
+> authors no mode button** (`stage-mode-control` + its action retired; the stage module's `ID_MODE` line — `stage-shell-mode` —
+> and the request route stay for `stage_mode`). **Scope, measured `2026-12-15`:** the STAGE MODULE's page authors none; a TREE
+> CLICK still composes the SHELL's carried `doc-<id>` page, which authors `button#stage-mode` ("Edit mode", a cycle that writes
+> no record) and `TEXTAREA#stage-edit` — **D-71** (the U7 port is owed; SPEC §4 names the carry).
+> One writer: every door runs `applyStageMode` (read-then-write, carries `topK`/`defaultDocumentId`, answers `mode-applied`), and the
+> stage adopts it. Persisted (`workspace` is durable): a real press → `tier:'file'` `stageMode:'rich'` → a re-open paints the html arm.
+> The family's shape now REFUSES an unroutable `stageMode` at the root write and the member write (adversarial fix, 2 regression rows).
+> **701/701** main (681 + 20), rich **148/148** (134 + 14 live), event 15, panes 4, display 7, gnosis 50/50, preflight GREEN, typecheck
+> clean; measured cost +658 B of authored markup, +2,694 B boot payload (100,552 B under the working bound). Filed **D-66** (a declared
+> pane height is inert), **D-67** (no declaration-level pane order — the settings pane is 6th of 7), **D-68** (`dispatch` races the id
+> mirror), **D-69** (`render.mount` accepts only the declared pane body).
+>
+> **HUNDRED-AND-TWENTY-FIRST UPDATE `2026-12-15` (W2 — the HTML editor gets W1's inline-WYSIWYG + source-arm treatment).**
+> `provident-editor-html` **1.1.0** + `provident-stage` **1.1.0** (+ `provident-editor-markdown` **1.1.1**): an HTML document's **`read`
+> view is the RENDERED, SANITIZED document** (a new authored `editor-html-read`, painted by the sanitizer's owner on
+> `module:provident-stage.editor-read` — the stage forwards, never sanitizes), not escaped text and not editable; `rich` stays the
+> sanitized contenteditable; and the stage authors **`editor-html-source`** (raw html in a textarea) so the SAME page-local
+> **`surfaceMode`**, the authored `stage-surface-toggle` and **`stage_surface`** govern **both** editors (markdown ⇄ md arms, rich ⇄ html
+> arms). A source-arm edit goes through the sanitizer (`<script>`/`<style>`/`onclick`/`javascript:` gone; `<b>` kept) and toggling back
+> renders it; the stage adopts the html model so `stage_read`/`editor_html_read`/the DOM agree. `editor_set`/`editor_read` shapes
+> unchanged; **one editor per payload** (`editor` named in the set, a mismatch ignored) — the host-side fix that stops an html document's
+> plain text becoming the markdown model. **681/681** main (651 + 30), event 15, panes 4, display 7, rich **134** (109 + 25 live), gnosis
+> 50/50, preflight GREEN, typecheck clean; read boot 183,126 / W2 state **780,495** (119,505 B headroom). Extended
+> **D-62/D-63/D-60/D-58/D-54**.
+>
+> **HUNDRED-AND-TWENTIETH UPDATE `2026-12-15` (the deployment on the PUBLISHED `provident-electron@0.1.10` — shell layout, measured
+> live).** CH-296/D-560 makes the four zone-collapse lanes **14×14 absolute overlays that claim no axis space** (the row is fully claimed:
+> `stage 714 → 742`, gap **28 → 0**; the same change reclaims **28 px of height**: `428 → 456`), and a **collapsed** lane stays an overlay
+> instead of the sheet's in-flow `14×428` band; CH-294/D-557 makes a **window** resize re-drive the plan (viewport 980 → 1100: `stage 742
+> → 862`, gap **148 → 0**), while a pane the operator shrinks keeps its figure and scrolls its **body** (`60 → body 32`, `scrollHeight
+> 339`, body 0 → 30, zone 0). The CH-293/D-556 right-zone row re-runs and is not regressed: `{"overflowY":"auto","scrollHeight":700,
+> "clientHeight":456,"panes":14,"tallest":100}`. **651/651** main, event 15, panes 4, display 7, rich **109** (99 + 10 live rows: the
+> row's axis budget, both lanes' overlay box + hit test, the pane body's own scroll, a real press-collapse/expand, the operator's figure
+> write, an emulated window resize), gnosis 50/50, preflight GREEN, typecheck clean; read end **790,799**. Filed **D-64** (a collapsed
+> zone hides its panes' bodies, contrary to the record's title) and **D-65** (the published tarball ships no `docs/`); `verify:rich` gains
+> CDP focus emulation (a wheel is otherwise never acknowledged on an unfocused window).
+>
+> **HUNDRED-AND-NINETEENTH UPDATE `2026-12-15` (G2 — the graph view's controls become a HUD).** `provident-graph-view` **1.2.0**:
+> the six gesture-redundant toolbar buttons and the `graph-controls` row are DROPPED, and the zoom slider moved INSIDE an authored
+> **`graph-hud`** overlay (a SIBLING of `graph-canvas` in `graph-viewport`, **top-right**, `pointer-events:auto`, sheet-styled) beside a
+> compact **`graph-reset`**; a real **double-click on the background** resets `{zoom:1,x:0,y:0}` (a node/HUD double-click does not), and a
+> press, a wheel or a double-click inside the HUD never pans/zooms the canvas. Page tree: title → status → viewport → (canvas, hud →
+> (bar → thumb, reset)); **14 → 8** authored elements and one layout row fewer (viewport top 352 → 315, status gap 37 → 0). The HUD is
+> **ON SCREEN WITHOUT SCROLLING**: at `#stage.scrollTop === 0` its box is `324–360` in a 720 px window and `elementFromPoint` at the
+> bar's centre answers `graph-zoom-bar` (the bottom-right build answered `null` at 792–828). Tools (`graph_zoom`/`graph_pan`/
+> `graph_reset`/`graph_read`) unchanged; caps 120/240 and the hidden-page rule untouched. **651/651** main (645 + 6), event 15, panes 4,
+> display 7, rich **99** (85 + 12 + 2 live incl. HUD geometry, HUD press/wheel/double-click ownership, background double-click reset and
+> the no-scroll hit-test), gnosis 50/50, preflight GREEN, typecheck clean; read end **790,199**. Extended **D-60** (the assembly flip
+> also loses the stage zone's scroll).
+>
+> **HUNDRED-AND-EIGHTEENTH UPDATE `2026-12-15` (W1 — the markdown editor edits its RENDERED document).** `provident-editor-markdown`
+> **1.1.0**: the stage's `editor-md-surface` is a **contenteditable the module paints with the document rendered** (its own bounded
+> renderer/serializer: h1–h6, paragraphs, bold/italic/code, fenced blocks, ul/ol one level, blockquote, http(s) links, hr; unsupported
+> constructs survive as text; script/style/event attributes stripped; `<div>`/`<br>` = paragraph break), `editor_set`/`editor_read` add
+> `html`, and the agent reads the **operator's** markdown. The **source arm** (`editor-md-source`) is a synced authored textarea behind
+> the stage's new page-local **`surfaceMode`** (`wysiwyg`|`source`), the authored `stage-surface-toggle` and the **`stage_surface`**
+> tool/leaf `rag.stage_surface` (refusals by name). `ctrl+b`/`ctrl+i` on the surface land in the model; the caret survives a repaint
+> (`49 → 49`). **645/645** main (584 + 61), event 15, panes 4, display 7, rich **85** (63 + 22 live), gnosis 50/50, preflight GREEN,
+> typecheck clean; read end **794,790** (205 KB headroom). Filed **D-62**/**D-63**, extended D-60/D-54/D-45. **W2** (the HTML
+> editor's source arm) is carried.
+>
+> **HUNDRED-AND-SEVENTEENTH UPDATE `2026-12-15` (the graph view's POINTER + KEYBOARD input map; the deployment on the PUBLISHED
+> `provident-electron@0.1.9`).** `provident-graph-view` **1.1.0**: the viewport is focusable (`tabindex="0"`, click-to-focus) and every
+> key is heard on THAT node; `wheel` pans (unmodified vertical, shift horizontal), arrows pan **40 px** (160 with shift), `+`/`=` and
+> `-`/`_` zoom **×1.1/÷1.1 at 4 dp** while the buttons keep **×1.25**, `ctrl/meta+wheel` zooms **anchored at the cursor**, a background
+> drag pans anchored to the pointer (a node drag does not pan), and the new **`graph-zoom-bar`/`graph-zoom-thumb`** sets the zoom by
+> position over **[0.25, 3]** anchored to the viewport centre. `graph_zoom` accepts `zoom | factor | ratio | anchor` and REFUSES a
+> malformed member (`zoom-invalid`); every answer carries the state + a `seq` the client echoes, so `graph_read` cannot disagree with a
+> call. All authored (bar/thumb are `list_targets` rows, styling in the module sheet). **584/584** main, **63** rich (21 new live rows
+> incl. `graph_read` after each gesture), **50/50** gnosis, preflight GREEN, typecheck clean. The right-zone row (CH-293 / D-556) passes
+> on 0.1.9: `{"overflowY":"auto","scrollHeight":700,"clientHeight":428,"panes":14,"tallest":100}`. Filed: **D-60** (an assembly failure
+> the live rows had to work around) and **D-61** (readiness ≠ realm-data readiness: the data tools refuse for ~11 s after boot).
+>
+> **HUNDRED-AND-SIXTEENTH UPDATE `2026-12-15` (the graph view's ENGINE CLUSTER — a bus REQUEST/REPLY).** `provident-graph-view` ASKS
+> (`module:provident-graph-view.cluster-request`, quiet, one per show / visible paint turn / dirty flush) and `astrographer-gnosis` ANSWERS
+> from its OWN tools (`gnosis_wiki_list` + `gnosis_document_list`) with `module:astrographer-gnosis.cluster-reply` — one wiki node, one node
+> per document, one `contains` edge per document, capped **60 wikis / 120 documents**, `reason:'engine-unavailable'` when it cannot read the
+> engine. The view correlates by requestId, merges it as a SECOND cluster, names it in `graph-status`, answers `graph_read.clusters`
+> (`engineState:'ok'|'unavailable'|'pending'`); the merged graph keeps **120/240** caps. The **3000 ms timeout is the requester's** (D-57) and
+> a LATE reply still adopts. Main **574/574** (554 + 6 + 14), event 15, panes 4, display 7, rich 41, gnosis **50/50**, preflight GREEN,
+> typecheck clean; read end **784,292** (215 KB headroom). Filed **D-58**/**D-59**, extended D-54/D-55.
+>
+> **HUNDRED-AND-FIFTEENTH UPDATE `2026-12-15` (a generic GRAPH VIEW).** `provident-graph-view` is loaded: panes-less, ONE template
+> (`graph-view` → `stage-graph`), five `graph_*` tools/leaves, one sheet, no data. It derives the corpus as a node/relationship graph from
+> `module:astrographer-corpus.corpus-changed` (node per document, directed edge per link) and accepts any graph via `graph_show`. Zoom
+> **[0.25, 3]** at a 1.25 step, pan **±4000 px**, reset neutral, `graph_read` bounded at **120/240** with `truncated` — all read back from
+> the canvas transform in the rendered HTML. Main **554/554** (512 + 42), event 15, panes 4, display 7, rich **41** (35 + 6 live: geometry,
+> a control click, a CDP drag), gnosis 45/45, preflight GREEN, typecheck clean; the read ends **782,307** (218 KB headroom), unit peak
+> 871,784. Extended D-54/D-55/D-56/D-45.
+>
+> **HUNDRED-AND-FOURTEENTH UPDATE `2026-12-14` (modular split U6c — the setting IS the stage's mode).** The last carried gap is closed: the
+> stage no longer attempts the `workspace` write — it REQUESTS the mode (`module:provident-stage.mode-request`) and `astrographer-shell`,
+> the family's ONE writer, validates + read-then-writes `stageMode` (carrying `topK`/`defaultDocumentId`) and answers
+> (`module:astrographer-shell.mode-applied`). The page-mode is the setting, re-routed each time; an invalid mode keeps the standing mode
+> and names the reason; the receipt answers `writable` honestly. Main **512/512** (493 + 19), event 15, panes 4, display 7, rich 35,
+> gnosis 45/45, preflight GREEN, typecheck clean; the agent read ends **729,286** (270 KB headroom), zero render refusals, zero
+> `store-foreign`. Map unchanged (87 ids / 167 leaves). Filed **D-57**, extended **D-45**.
+>
+> **HUNDRED-AND-THIRTEENTH UPDATE `2026-12-14` (modular split U6b — COMPLETE).** `astrographer-shell` is loaded and `astrographer-app` is
+> DELETED: the final map is **shell · corpus · retrieval · gnosis · template · provident-stage · editor-markdown · editor-html** + the host's
+> `menus`/`tiles` (`workspace` disabled). **87 module tools / 167 leaves** (was 159/167); the 80 reference `rag.*` names are re-declared on the
+> owning modules, so the §2b parity surface still resolves — from the module that answers it. Main **493/493**, event 15, panes 4, display 7,
+> rich 35, gnosis 45/45, preflight GREEN; the agent read ends **786,732** (213 KB headroom). Settings fill is
+> `settings-astrographer-shell-search`. Filed **D-56**, extended **D-44/D-45**; the app's duplicate audit ring is gone.
+>
+> **HUNDRED-AND-ELEVENTH UPDATE `2026-12-14` (modular split U5).** `astrographer-gnosis` is loaded: the app's **15 engine tool ids** with
+> **15 new `engine_*` leaves**, its OWN `gnosis` service (third declarer, module-scoped), the moved mirror + sync (fed by
+> `module:astrographer-corpus.corpus-changed`), **four owned panes** (`pane-gnosis-engine-*`), and **no second audit record** (queries
+> emit `query-made`; `retrieval-audit` stays the ONE record — measured 6/6, 1/1). `verify:gnosis` **45/45**, event 15, panes 4,
+> display 7, rich 35. Tools/leaves **159/167**. **`npm run verify` 482/482 GREEN** — the app's four duplicate gnosis panes are retired (U6a), the read ends 767,921 of 1,000,000 (232 KB
+> headroom); the app declares 6 panes, the gnosis module 4, every pane row re-pointed to `pane-gnosis-engine-*`/`gnosis-engine-*`. **D-54**
+> re-read (the surplus is detached-subtree markup, not CSS), **D-55** carries the new guard row.
+>
+> **HUNDRED-AND-TENTH UPDATE `2026-12-14` (modular split U4).** `astrographer-retrieval` is loaded: the MOVED query engine (BM25 +
+> graph + filters + parent-expand + `blockedBy` + the two stores and their qualification), the degenerate stream, the engine store
+> entry — and the query audit is now a **real FAMILY** (`retrieval-audit`, `mem`, `module+agent`, one producer + one writer,
+> shape-guarded) instead of an in-memory ring. It emits `module:astrographer-retrieval.retrieval-result` on every ANSWERED query, with
+> `render` naming what the payload IS (`markdown`/`html`/`read`); the stage's subscription adopts the top result and the SETTING picks
+> the surface. Three NEW leaves; the app's `rag.*` and search page untouched. Red **31** → green **459** (twice), event 15, panes 4,
+> display 7, rich 35, **gnosis 34/34** on a freshly built local engine copy (`f2ca801`). Filed: **D-51**, **D-52**, **D-53**, **D-44**
+> extended. Module tools across the deployment: **144**.
+>
+> **HUNDRED-AND-NINTH UPDATE `2026-12-14` (modular split U3).** `provident-stage` is loaded: panes-less, three template keys with its
+> OWN targets (a landing page, a document shell, a constrained runtime key), five `stage_*` leaves, `requires` both editors, and the
+> **event-first handoff** — `corpus-changed` repaints the open document, `retrieval-result` carries the flag while the SETTING picks the
+> surface (html→text is lossy and says so), and `stage-handoff` names the mode/editor/source/flag/lossy/page/wire ids. Red 28 → green
+> **425** (twice), event 15, panes 4, display **7** (corrected), rich 35. Filed: **D-48**, **D-49**, **D-50**.
+>
+> **HUNDRED-AND-EIGHTH UPDATE `2026-12-14` (modular split U2).** `astrographer-corpus` is loaded: the durable corpus root, the journal
+> address + its own shape pair, **54 corpus tools** under the app's ids with **new `corpus_*` leaves**, three OWNED panes painted by
+> the module (`pane-corpus-*`), the `menu-file` item, and `corpus-changed` emitted by its main half and consumed by its own client half.
+> The app is untouched (strangler). Red 20 → green **387** (three runs), event 15, panes 4, display 8. Filed: **D-46**, **D-47**,
+> **D-44** extended. Module tools across the deployment: 82 → **136**.
+>
+> **HUNDRED-AND-SEVENTH UPDATE `2026-12-14` (modular split U1).** The two GENERIC editor modules exist — `provident-editor-markdown`
+> and `provident-editor-html`, panes-less and data-less (`tools: [editor_set, editor_read]`, public leaves `editor_md_*`/`editor_html_*`,
+> no templates/storage/families/addresses/settings/services/`requires`), emitting `editor-changed` and subscribing
+> `module:provident-stage.editor-set`. The html module OWNS the sanitizer (string tokenizer, main-half reason). Red 23 → green **363**
+> (twice), event 15, panes 4, display 8. Filed: **D-44** (global tool-id domain), **D-45** (cross-module event docs).
+>
+> **NINETY-SIXTH UPDATE `2026-12-13` (package `0.1.3`, CH-277..282).** **FR-20 P0 ADOPTED**: `provident-electron/types` exists, so
+> the module contract is a PACKAGE import — the generated vendor copy, its generator and the drift gate are deleted. P1 verified
+> (composed tree + `assembly.json` + the boot census line), P3 verified (battery skeleton, fail-not-skip), P2 landed with one
+> residual (**D-39**: the shared preflight flags optional peers inside a materialized deployment). **Doc cleanup**: D-35, D-29,
+> D-28, D-3 and D-38 are marked RESOLVED with their evidence (D-29 measured by a new suite row), the stale `OPEN` lines are
+> relabelled `PRIOR STATUS`, and FR-01..FR-17 carry their landed/partial state instead of `DRAFT`. Main **335/335**.
+>
+> **NINETY-FIFTH UPDATE `2026-12-13` (package `provident-electron@0.1.1`).** **TILES ADOPTED**: the window layout is the
+> published `tiles` module's `WINDOW_TREE` by DECISION, not by inheritance — the suite asserts the census loads it, that the
+> tree declares the `window` root and the `arrangement` split (`left`/`stage`/`right`), and that the composed boot snapshot
+> carries the `top`/`bottom` bands. The `workspace` module stays disabled (this app authors its panes itself). Main **334/334**.
+>
+> **EIGHTY-SIXTH UPDATE `2026-12-11` (engine `ca1750c`).** The engine closed D-36/D-38 by **stating and pinning** the shape
+> (§17.1 the per-surface spelling rule, §17.2 the tagged trace with four variants, `tests/wire_shape.rs` 2/2), no wire byte
+> changed. Reading the pin here exposed two consumer defects, both fixed: the normaliser knew only two of the four trace
+> variants, and the engine's `{code,message}` error projection was swallowed as an empty answer instead of an honest refusal
+> (`embedding_unavailable` for `vector`/`hybrid` on the stub-embedding bridge — the harness gap to close next).
+>
+> **EIGHTY-FIFTH UPDATE `2026-12-11` (engine `67c35a1`).** The replica now USES the engine's depth: `gnosis_query`/`gnosis_stream`
+> forward `mode`/`maxHops`/`expand`/`maxParentContext`/`filters` and surface `results` (camelCase, with `parent`/`stale`),
+> `citations`, a FLATTENED `trace` and `blockedBy` (absent when the wire says `null`), keeping the raw envelope in `engine`;
+> the audit records the real mode. The engine's two wire-shape findings live in **`engine-requests/GNOSIS-WIRE-SHAPE.md`**
+> (D-36, D-38). Gnosis live **34/34**; main **328/328**.
+>
+> **EIGHTY-FOURTH UPDATE `2026-12-11` (engine `67c35a1`, U14).** The Gnosis integration is GREEN against the updated engine
+> (`verify:gnosis` 25/25 — status, mirrored query, the live two-store fan-out and its pane, the engine-only address, the
+> stream, the audit and the wiki+document CRUD family). Two upstream WIRE-SHAPE findings are catalogued (D-36 re-confirmed:
+> snake_case; **D-38**: `trace` is an externally tagged enum, not the documented flat object) — both naming, not capability:
+> the engine accepts `mode`/`maxHops`/`expand`/`filters`. The replica-side gap is recorded: the integration forwards only
+> `{query, topK}` and surfaces none of `citations`/`trace`/`blocked_by`.
+>
+> **EIGHTY-THIRD UPDATE `2026-12-10` (foundation `0d8c7b0`, CH-246).** The operator lane is GREEN end to end. Three
+> downstream blockers fell in order: the fill handler's placeholder **body** (CH-246's rule — bodyed means the module's own),
+> a **deployment dependency gap** (`provident-storeroom` is `--external` in the foundation build; the consumer now installs
+> it), and the action dereferencing a **ctx the lane does not pass** (`fn(void 0, …)`). Control → action → `workspace.topK`
+> read back, refusal on the host line with the store standing, success clears it, the module's pane repaints, the agent stays
+> closed out, security host-only. Live UI **35/35**. The >18-minute suite is RCA'd (`RCA-suite-overtime.md`) and gated by the
+> new **`npm run preflight`** (bare-import resolution + a 15 s live boot) in front of every battery.
+>
+> **EIGHTY-SECOND UPDATE `2026-12-10` (foundation `0d8c7b0`, CH-246).** The blocker was OURS: the fill's handler carried
+> the pane-forest placeholder body, and a bodyed handler is the module's own (the host never replaces it — CH-246 warns by
+> node and name instead of silently no-opping). Fixed module-side: a BODYLESS handler, no status node in the fill (the
+> host's line is the section display; the module's own pane status stays the module's), still contributed last. The OC-4
+> row is re-run in this pass.
+>
+> **EIGHTY-FIRST UPDATE `2026-12-10` (foundation `5ea3a2f`, CH-245/FR-19).** CH-245's fill turn landed and was verified here
+> (typecheck/build green; full suite **3,470/2** under Xvfb). The downstream's OC-4 row is **still red**: the lane's shape is
+> present and the fill seats, but an operator act on the contributed control does nothing (native and trusted input paths
+> both; the fill contributed last makes no difference). Two hypotheses recorded upstream (FR-19): duplicate authored ids
+> across the main pane and the isolated fill, and `graphFor`'s render-pipeline-first question for a module that owns panes.
+> Main **328/328** on the new head; live UI **30/30** with the remainder pinned.
+>
+> **EIGHTIETH UPDATE `2026-12-10` (foundation `377e640`, CH-244/FR-18).** The operator lane LANDED: the host authors the
+> section frame, the pinned region and its own refusal line, and resolves a contributed bodyless handler against the
+> contributing module's actions. Measured downstream: the lane's shape is present and the fill seats, the agent is still
+> closed out and the security controls stay host-only — but the ACTION does not run for a fill contributed at RUNTIME
+> (`workspace.topK` stays 10), which is the only path a client half has. Filed as **FR-19** (D-37 reopened/partially
+> resolved). Main **328/328** on the new head; live UI **30/30**.
+>
+> **SEVENTY-NINTH UPDATE `2026-12-10` (foundation `0ae41fc`).** The operator surface MEASURED: **pane visibility is populated
+> for module panes** — `collapse-<paneId>` stands for all nine (14×14) and ACTS (crosslinks body slot `72 → 0 → 72`), now
+> pinned by live checks — while **module-contributed controls are painted and INERT**: the settings section seats them
+> (`settings-astrographer-shell-search` 194×73, three children) but the isolated operator graph resolves only the
+> foundation's handler bodies, so an operator change never reaches the module (D-37, filed as **FR-18**). Live UI
+> **25/25**.
+>
+> **SEVENTY-EIGHTH UPDATE `2026-12-10` (foundation `0ae41fc`, docs only).** The "host-owned" list is SORTED into two classes:
+> **host-owned by design** (pane visibility/collapse/placement — the host's `panes`/`zones` records, `D-186`; security
+> controls — `FR-11` §4; native menus/windows/zones) and **expressible but parked** (RAG store management — a durable
+> registry the module could own; `STORE_REGISTRY` + `search-store` address it today). Both are now rows in §2 rather than a
+> single label.
+>
+> **SEVENTY-SEVENTH UPDATE `2026-12-10` (foundation `0ae41fc`, no upstream change).** The live UI battery measures EVERY app
+> pane's geometry in the assembled app (body, chrome, name — nine panes), which taught the composition contract it now
+> asserts: a module pane's content lands in the foundation's BODY SLOT (`body-slot-pane-<name>`) while the declared
+> `<name>-list` stays empty, and the bottom zone's chrome is a SIDE HEAD with the title slot hidden. Live UI **21/21**.
+>
+> **SEVENTY-SIXTH UPDATE `2026-12-10` (foundation `0ae41fc`, no upstream change).** The MCP ALIAS PARITY is a PIN: the
+> reference's **37** app tools are mapped to this app's aliases in §2b and every row must RESOLVE in `listTools()` — the red
+> run found SIX missing counterparts (`rag.import`, `rag.gnosis_status`, and the four engine wiki/document list/get names),
+> now published. The old "36 app tools" claim was stale (the registration is 37) and is corrected by the pin. Main
+> **328/328** (+2).
+>
+> **SEVENTY-FIFTH UPDATE `2026-12-10` (foundation `0ae41fc`, no upstream change).** The MARKDOWN format is pinned: one
+> `# Title` per document with its body verbatim, a FENCE-AWARE import (a heading-looking line inside a fenced block stays
+> in its document — a regex split had cut such bodies into imaginary documents), a refused PREAMBLE (text before the first
+> heading is `markdown-malformed`, per file in `import_directory` with `refusedFiles`), and the format's own TOP-LEVEL
+> heading rule asserted rather than assumed. Main **326/326** (+6).
+>
+> **SEVENTY-FOURTH UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The pin reaches the AGGREGATE reads
+> (`rag_stats`, `rag_health`, `rag_folders`) — field sets learned from the red run — with each quantity SURFACED by the
+> pane that reads it and the two census facts (`rag_health.addresses`/`.families`) ruled NON-UI. The MUTATING answers are
+> ruled as a class: proven by REPAINT (the `corpus-changed` delta + the pane assertions), not field-by-field. Main
+> **320/320** (+6).
+>
+> **SEVENTY-THIRD UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The equivalence pin now runs over EVERY
+> multi-field answer the UI drives — `rag_query` (graph ∪ fan-out), `rag_get_document`, `rag_journal`, `gnosis_status` —
+> each asserted to be exactly its surfaced list plus its documented NON-UI rulings. The red run LEARNED the real field
+> sets (`rag_get_document: document, edges, nodes`; `rag_journal: entries`; `gnosis_status: engine, status`) instead of
+> guessing them. Main **314/314** (+6).
+>
+> **SEVENTY-SECOND UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The UI↔MCP equivalence is a PIN, not a
+> habit: the suite enumerates `rag_query`'s fields (graph answer ∪ flat fan-out) and requires each to be SURFACED or to
+> carry a NON-UI ruling written in §2a of this file — a new field with neither fails. Twenty fields: thirteen surfaced with
+> their DOM evidence, seven ruled (with reasons). Main **308/308** (+2).
+>
+> **SEVENTY-FIRST UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The STAGE NAMES ITS MODE: the authored
+> `stage-mode-text` node reads `mode: read|markdown|rich` beside the title, so the operator can read the state the
+> Edit-mode control put the document in (the three modes differ only by which editor is displayed). Asserted in the suite
+> for both the rich and the read state, and LIVE for visibility (`mode: rich`, 22 px). Main **306/306**, live UI **18/18**.
+>
+> **SEVENTIETH UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The pane ASKS for the answer's
+> `expand:'parent'` context and every row names its cluster (`… · parent: <title>`) on both the pane and the search page.
+> The pass also fixed a real staleness bug: the open search TAB only repainted on activation, so it showed the previous
+> query's rows until re-opened — it now repaints with every query (safe on the declared page). The older row-open check
+> now finds its row by `data-doc` instead of by rank. Main **304/304**, live UI **17/17**.
+>
+> **SIXTY-NINTH UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The pane ADDRESSES the stores: a
+> `search-store` control cycles the default store → ALL stores (the qualified fan-out) → the engine alone; a qualified
+> answer's per-store contexts render as rows (`astrographer-corpus · 1 result`, `gnosis · 2 results`), qualified rows are
+> attributed, and an unreachable store answers on its own `search-error` line. Main **302/302**; the live engine leg
+> (`verify:gnosis`, **25/25**) asserts the pane's engine context with the bridge running.
+>
+> **SIXTY-EIGHTH UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The Search pane carries the query MODE
+> (`search-mode` toggle, `Mode: flat|graph`), and a graph answer's provenance lands beside the rows: one row per hop
+> (`storage → architecture · hop 1`) and one per blocked traversal (`blocked: … → … (BROKEN)`), read from the answer's
+> `trace`/`blockedBy`. The declared stage paint now NAMES its page (`stage-document`), closing the SIXTY-SEVENTH bug class
+> in the fallback branch. Main **296/296**, live UI **16/16**.
+>
+> **SIXTY-SEVENTH UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The **Search tab renders the grounding
+> set**: a `Context` heading, one citation row per context node with its LINE SPAN in the rendered markdown, and the
+> markdown as a `<pre>` (authored text). The LIVE leg then found a real bug: `paintSearchTab` authored the ACTIVE page, so
+> the whole search page rendered inside the DOCUMENT page (zero-height citations, an empty visible search page) while
+> every node-suite check passed — fixed by authoring the DECLARED page (`app.render.stage('stage-search')`). Main
+> **292/292**, live UI **14/14**.
+>
+> **SIXTY-SIXTH UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The corpus IMPORT is validated before it
+> is adopted: a document needs a string `id`, string text fields, and string-only `links`/`tags`; anything else is
+> `corpus-malformed` and the standing corpus is untouched (it was a data-loss path — a malformed corpus was accepted and
+> REPLACED the corpus). The round-trip is asserted for field fidelity, derived-graph fidelity and stability (one
+> round-trip converges). Main **289/289** (+12: 10 unit + 2 adversarial).
+>
+> **SIXTY-FIFTH UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The ASSEMBLED GROUNDING SET lands on
+> `rag_query`: `context` (a BFS from the ranked matches over the derived edges, `maxNodes` 50 / `maxDepth` 3, deduped),
+> `markdown` (each node's own rendering, `# <title>` for a document head), `lineMap.ranges` (a 0-based
+> `{nodeId, startLine, endLine}` per context node), `ranked`, `k` and `engine:'local'`. A no-match query answers an empty
+> set; the graph pass assembles hopped documents; a fan-out keeps the default store's block on top. Main **277/277**
+> (+12: 9 unit + 3 adversarial). A build-caught escape bug is recorded: the entry half lives in a template literal, so
+> escapes double (`\\n`, `\\s+`) — the earlier parent-snippet collapse had silently become `/s+/g/` and is fixed.
+>
+> **SIXTY-FOURTH UPDATE `2026-12-09` (foundation `0ae41fc`).** The RICH editor gets its LIVE battery (`npm run verify:rich`,
+> 9 checks, MCP + CDP): a mid-text keystroke lands at the caret, the caret follows it, the editor keeps its content
+> through the apply, and the model stores the change. It found a real defect the node suite could not see — the save's
+> forced paint collapsed the caret on every keystroke — fixed by (a) the save RECONCILING instead of forcing a paint and
+> (b) capturing the caret at input and restoring it after a repaint (re-focusing a replacement node, 5 s freshness).
+> Main **265/265**, rich **9/9**, Gnosis **24/24**.
+>
+> **SIXTY-THIRD UPDATE `2026-12-09` (foundation `0ae41fc`).** The registry's SECOND store is the **gnosis engine** the module
+> already declares: `stores:'all'` merges the corpus and the engine (default-first, deduped by document id, capped by
+> `limit`, per-item `store`, a `storeContexts` entry per contributing store), `store:'gnosis'` addresses the engine alone,
+> a failed engine is SKIPPED (D6) and `store-unavailable` when addressed alone, and a RESULT filter leaves the engine
+> half out (its items cannot be checked against the corpus vocabulary). The engine's wire is snake_case
+> (`document_id`/`node_id` — no serde rename in the Rust DTOs); the mapping accepts both spellings. Main **265/265**,
+> `verify:gnosis` **24/24** (+4 live cross-store checks).
+>
+> **SIXTY-SECOND UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** Multi-store ADDRESSING: `store` names a
+> registered store, `stores:'all'` fans out and merges default-first with a QUALIFIED answer (per-item `store`,
+> `qualified:true`, `storeContexts` with each store's census, the audit naming the store set; a failed store skipped per
+> D6). Guards: mutual exclusion, `stores-invalid` (case-sensitive), flat-only, `store-unknown`. The registry holds the
+> replica's one document store (`astrographer-corpus`) and says so — a second entry is data, not code. Main **262/262**
+> (+15: 10 unit + 5 adversarial), event **15/15**, panes **4/4**, display **5/5**, durable **9/9**, Gnosis **19/19**.
+>
+> **SIXTY-FIRST UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The reference's filter object is COMPLETE:
+> `nodeKind` (`content|fact|reference`, gating the results — the derivation is all content), `edgeType`
+> (`link|embed`), `state` (`FRESH|RESOLVED|STALE|BROKEN`) and `target {documentId,nodeId}` gating the hop walk
+> (`edgePassesFilters`), each refused as `filters-malformed` when malformed, and a filtered-out edge is never reported in
+> `blockedBy`, and the audit log names the applied filter members. Main **247/247** (+15: 10 unit + 4 adversarial + the
+> audit check), event **15/15**, panes **4/4**, display **5/5**, durable **9/9**, Gnosis **19/19**.
+>
+> **SIXTIETH UPDATE `2026-12-09` (foundation `0ae41fc`, no upstream change).** The retrieval result vocabulary is complete:
+> `expand:'none'|'parent'` + `maxParentContext` (default 5) attach `parent {documentId, title, snippet, stale}` to the
+> top-capped results (snippet falls back to the title; `stale` is false — the derived graph has no STALE state), and
+> `blockedBy [{documentId, nodeId, state:'BROKEN'}]` names a graph hop whose link resolves no document (absent on a
+> completed walk and in flat mode). Fail-states: `expand-invalid`, `max-parent-context-invalid` (validated first,
+> unconditionally). Main **232/232** (+12: 8 unit + 4 adversarial), event **15/15**, panes **4/4**, display **5/5**,
+> durable **9/9**, Gnosis **19/19**.
+>
+> **FIFTY-NINTH UPDATE `2026-12-09` (foundation `0ae41fc`, CH-243).** The **runtime document tabs are ADOPTED**: opening a
+> document mints a runtime row under the declared `document` key (`tabs.open` → `focus` → `render.stage(pageId).author`),
+> the stage reads/writes go through the page-scoped handle (`stageHandle`/`stageEl`, handle-based `setContent`), and the
+> suite asserts the runtime page targets (`doc-architecture`, `doc-storage`). The last two rich failures were the painter,
+> not the lookup: the apply re-installs the authored (empty) contenteditable while the caret guard skipped the repaint —
+> `reconcileRich()` (repaint on drift) plus a blank-read guard in the rich handler close it. Main **220/220**, event
+> **15/15**, panes **4/4**, display **5/5**, durable records **9/9**, Gnosis **19/19**; deploy green.
+>
+> **FIFTY-EIGHTH UPDATE `2026-12-08` (foundation `659d809`, CH-242 runtime tabs).** The runtime tab door was PROVEN from a
+> UI action: the `Tab probe` (a Settings-pane button) opens a runtime row under the declared `document` key
+> (`astrographer-app:probe`), focuses it, lists the record (the row active, label `Probe Row`, target `probe-page`), closes
+> it with no residue — and `ctx.render.stage('probe-page').author(...)` mints and paints the page. The adoption by the open
+> path is the next unit (the two earlier attempts failed in the module flow/check pairing, not the door; **since adopted — see FIFTY-NINTH**). Main **220/220**
+> (+3), event **15/15**, panes **4/4**, display **5/5**, Gnosis **19/19**, durable records **9/9**.
+>
+> **FIFTY-SEVENTH UPDATE `2026-12-08` (foundation `d16ae12`).** The reference's **search tab** via a declared template:
+> the module declares `search-current` (label `Search`, target `stage-search`, builder `tab-view-search`), the Search
+> pane's **Open tab** focuses it, and the foundation's `driveStageDisplay` shows the search page while the doc/landing
+> pages hide; the page is authored whole through `ctx.render.stage()` (the active template's page) with the query, the
+> count and clickable rows, and a row opens its document. Main **217/217** (+4), event **15/15**, panes **4/4**, display
+> state **5/5**, Gnosis **19/19**, durable records **9/9**. Per-DOCUMENT runtime tabs stay out of reach: a template's
+> label and target are AUTHORED and fixed, so N documents would need N declared templates with static labels.
+>
+> **FIFTY-SIXTH UPDATE `2026-12-08` (foundation `d16ae12`).** The per-document **display state**: the editor's
+> caret/scroll is captured when the open moves away and restored when the document comes back — persisted in the
+> `session` family (`display: {docId: {caret, scroll}}`), restored through a short settle window (an open's stage can be
+> authored more than once; each re-apply resets the caret) and abandoned the moment the operator types. Verifying it
+> needs the DOM, so a new MCP+CDP battery asserts `selectionStart` end to end. Two defects fixed on the way: a document
+> SWITCH now paints even under a focused editor, and an unchanged markdown stage is not re-authored. Main **213/213**,
+> event **15/15**, panes **4/4**, display state **5/5**, Gnosis **19/19**, durable records **9/9**.
+>
+> **FIFTY-FIFTH UPDATE `2026-12-08` (foundation `d16ae12`).** The reference's `filters` object on `rag_query`, over the
+> members that map onto this corpus: `documentPathPrefix` (folder path segments) and `tags` (the same AND rule as the
+> `tag:` modifier), with the reference's `filters malformed` refusal for a bad shape and the parsed filters recorded in
+> the audit log. Main **213/213** (+4), event **15/15**, panes **4/4**, Gnosis **19/19**, durable records **9/9**.
+>
+> **FIFTY-FOURTH UPDATE `2026-12-08` (foundation `d16ae12`).** The document SUBTREE shape: `rag_get_document` now carries
+> the document's nodes (the head + its sections) and edges (the document flow + its crosslinks) beside the record — the
+> reference's `rag.get_document` answer — and `rag_list_nodes` scopes to one document (`{documentId}`). Main **209/209**
+> (+2), event **15/15**, panes **4/4**, Gnosis **19/19**, durable records **9/9**.
+>
+> **FIFTY-THIRD UPDATE `2026-12-08` (foundation `d16ae12`).** The **Settings pane**: the search top-K (1–50), the default
+> document the stage shows with nothing open, and the editing mode — the whole `workspace` record is now written/read
+> (not top-K alone), the shape validates the two new members, an agent's write repaints the pane, and the saved settings
+> APPLY: the default document opens on the next boot and the saved mode seeds a fresh open. Main **207/207** (+5), event
+> **15/15**, panes **4/4**, Gnosis **19/19**, durable records **9/9** across three boots.
+>
+> **FIFTY-SECOND UPDATE `2026-12-08` (foundation `d16ae12`).** The **page-commit warning**: while the editor holds an
+> editing mode, an external change to the open document (an agent's `edit_set_content`) raises a stage warning strip;
+> typing is REFUSED (the external change stands) until **Overwrite** commits the operator's pending text, which clears
+> the strip and re-baselines the diff. Main **202/202** (+4), event **15/15**, panes **4/4**, Gnosis **19/19**,
+> persistence **4/4**.
+>
+> **FIFTY-FIRST UPDATE `2026-12-07` (foundation `d16ae12`).** Retrieval depth: `rag_query` now takes `mode: 'flat'|'graph'`
+> and `maxHops` (1–5) — graph mode walks the document links from the BM25 matches, adds the documents not already
+> reached, and every result carries its **provenance** (`mode`, `trace` of `{from,to,hop}`, `citations` with `via` and
+> `hops`); the audit log records the actual mode. Main **198/198** (+6), event **15/15**, panes **4/4**, Gnosis **19/19**,
+> persistence **4/4**.
+>
+> **FIFTIETH UPDATE `2026-12-07` (foundation `d16ae12`).** The three engine panes — **Gnosis Status** (READY, version,
+> subsystems, durability + Refresh), **Gnosis Documents** (the engine's list, a title input + Create, and
+> Publish/Unpublish/Archive/Delete on the selected row) and **Gnosis Wikis** (list + Create) — each driving the module's
+> own async CRUD tools, row selection in the model, and a repaint on a quiet `gnosis-changed` from an agent's call.
+> Live battery grows by five checks (the panes paint, and a UI create → select → delete round trip). Main **192/192**,
+> event **15/15**, live panes **4/4**, live Gnosis **19/19**, persistence **4/4**. The matrix's stale gnosis/equivalence/
+> record/theme rows are corrected in the same pass.
+>
+> **FORTY-NINTH UPDATE `2026-12-07` (foundation `d16ae12`, CH-238..240; provident-ssr 0.8.1).** The upstream adopted
+> FR-16 Finding 1 (name-scoped provider universe, one scan); the replica adopted Finding 2's `quiet` flag on its
+> model-only events (`gnosis-*`, `corpus-applied`, `template-changed`) and made its first pane paint **mount-based**
+> (no handle, no event re-emission) so the boot paint no longer falls back to the first click. Click **90–95 ms** DOM,
+> script **45.5–45.7 ms**, flushes 55 emitted / 287 read. Main **186/186**, event **15/15**, panes **4/4**, Gnosis
+> **14/14**, persistence **4/4**.
+>
+> **FORTY-EIGHTH UPDATE `2026-12-07` (foundation `ddae6b6`).** Every interaction render is a TARGETED pane/stage apply:
+> the boot paint rides the first stage render event (not the first click), a corpus delta repaints only the tree +
+> history (+ search while active, + cross-links/stage when the open document changed), the engine events paint the
+> gnosis pane only, and the tab action paints the stage. `renderAll` remains only at boot hydration and the explicit
+> Refresh. One open's click: flushes emit **55** (was 71) / read **287** (was 339), the DOM paint **90–102 ms** (was
+> 196–213), script **45–48 ms** (was 127–147), 53 DOM nodes (was 95), module events **18 + 8** (was 48 + 13).
+> Main **186/186**, event **15/15**, live panes **4/4**, live Gnosis **14/14**, persistence **4/4**.
+>
+> **FORTY-SEVENTH UPDATE `2026-12-07` (foundation `ddae6b6`).** The node-level edit family — `edit_create_node`,
+> `edit_delete_node`, `edit_set_edge`, `edit_merge_node`, `edit_split_node` (aliases `rag.create_node`, …), expressed
+> as body edits over the derived document graph (a created node appends a section, a delete removes one, an edge is a
+> crosslink, merge folds and split cuts a section; heads are refused where the reference refuses them). **78 tools /
+> 80 aliases.** Main **186/186**, event **15/15**, live panes **4/4**, live Gnosis **14/14**, persistence **4/4**.
+>
+> **FORTY-SIXTH UPDATE `2026-12-07` (foundation `ddae6b6`, CH-235; provident-ssr 0.8.0).** The union pass-2 adopted:
+> the whole `dist` rebuilt and redeployed, no module source changed, the batteries stay green, and the click/open
+> profile stays click-neutral (**137 / 83 / 71 ms**, open **123 ms** at load ~1.2).
+>
+> **FORTY-FIFTH UPDATE `2026-12-07` (foundation `55cf070`, CH-232..234; provident-ssr 0.7.2).** The whole `dist` rebuilt
+> and redeployed onto the pass-1 freshness patch (an unchanged ancestor chain no longer re-merges inside
+> `compileLocal`). No module source changed; the batteries stay green (main **178/178**, event **15/15**, live panes
+> **4/4**, live Gnosis **14/14**, template persistence **4/4**), and the click/open profile reads **133–147 / 82–87 /
+> 76–80 ms** and **104 ms** at load ~3 — the compile-local win is not visible end to end (the controlled compile is
+> its instrument).
+>
+> **FORTY-FOURTH UPDATE `2026-12-07` (foundation `afcb142`).** The document graph projection —
+> `rag_list_nodes` (alias `rag.list_nodes`) and `rag_get_edges` (alias `rag.get_edges`): a head node per document,
+> a `p` node per body section, `doc-head`/`next-section`/`crosslink` edges (a broken target answers `BROKEN`), the
+> reference's 80-character preview bound and its `nodeId` edge filter. Derived over the corpus, never a second
+> store. **73 tools / 75 aliases.** Main **178/178**, event **15/15**, live panes **4/4**, live Gnosis **14/14**,
+> two-boot persistence **4/4**.
+>
+> **FORTY-THIRD UPDATE `2026-12-07` (foundation `afcb142`).** The content-window template STORE — the reference's
+> `code.template.*` family (get/validate/set/create/delete/reset) over a durable record under the module's own
+> storage root, with the reference's `invalid-shape`/`missing-zone` verdicts, the targeted-zone refusal on delete,
+> `reset` to the default, and a **fail-disabled boot**. The template pane is rewritten to drive its OWN module's
+> tools (validate/save/reset/reload, zone add/drop), and repaints when an agent changes the store. **71 tools / 73
+> aliases** across the two modules. Main **173/173**, event **15/15**, live panes **4/4**, live Gnosis **14/14**,
+> two-boot persistence **4/4**.
+>
+> **FORTY-SECOND UPDATE `2026-12-07` (foundation `afcb142`).** The engine's stream surface — `gnosis_stream` (alias
+> `rag.gnosis_stream`) calls the engine's `GET /rag/stream` SSE route through the bridge and answers the reference's
+> `{chunks}` value (`result`/`done`/`error`), with the stream recorded in the query audit log. The bridge's route
+> census gains `/rag/stream`. **65 tools / 67 aliases.** Main **165/165**, event **15/15**, live panes **4/4**, live
+> Gnosis **14/14**.
+>
+> **FORTY-FIRST UPDATE `2026-12-07` (foundation `afcb142`).** Retrieval observability — `get_query_audit_log`
+> (alias `rag.audit`): the reference's Unit X audit ring (query, filters, mode, resultCount, ISO timestamp,
+> requester; newest first, cap 100), recorded by `rag_query` and `gnosis_query`, with the client's searches stamped
+> `requester:'ui'` — and `rag_stream` (alias `rag.stream`): the degenerate `[{type:'result'},{type:'done'}]` /
+> `[{type:'error'}]` frames over the SAME query implementation. **64 tools / 66 aliases.** Main **164/164**, event
+> **15/15**, live panes **4/4**, live Gnosis **12/12**.
+>
+> **FORTIETH UPDATE `2026-12-07` (foundation `afcb142`).** `edit_batch` — the reference's `edit.batch` transaction
+> over the corpus: ordered ops (`setContent`/`setMeta`/`addTags`/`removeTags`/`setLinks`/`createDocument`/
+> `deleteDocument`), atomic (a failed op restores the pre-batch state and names its index), one journal entry and one
+> repaint per successful batch, the reference's `{ok,results}`/`{ok,error,failedIndex}` shape. **62 tools / 64
+> aliases.** Main **158/158**, event **15/15**, live panes **4/4**, live Gnosis **12/12**.
+>
+> **THIRTY-NINTH UPDATE `2026-12-07` (foundation `afcb142`, CH-231 / D-493).** The tool door awaits an async
+> handler, so the replica RETIRED its cache/pending workaround: `gnosis_status`/`gnosis_query`/`gnosis_sync` and
+> the eleven `gnosis.{wiki,document}.*` tools are `async` and answer the engine's settled value on the FIRST call;
+> `gnosisCrudCache`, the query cache and the `gnosis-crud` event are gone (a repeated query is a second engine call).
+> Main **150/150**, event **15/15**, live panes **4/4**, live Gnosis **12/12** (single settled answers; the poll
+> loops are deleted). Red set before the change: main 1 failing (`pending`), live Gnosis 8 failing.
+>
+> **THIRTY-EIGHTH UPDATE `2026-12-07` (foundation `d344b2f`).** The engine CRUD surface — eleven tools
+> (`gnosis_wiki_list`/`get`/`create`, `gnosis_document_list`/`get`/`create`/`update`/`delete`/`publish`/`unpublish`/
+> `archive`) over the declared `gnosis` service, cache/pending + the `gnosis-crud` event (the workaround the
+> THIRTY-NINTH update retires). **61 tools / 63 aliases.** Main **149/149**, event **15/15**, live panes **4/4**,
+> live Gnosis **10/10**.
+>
+> **THIRTY-SEVENTH UPDATE `2026-12-07` (foundation `d344b2f`, CH-230; provident-ssr 0.7.1).** Nine more corpus tools
+> (`rag_recent`, `rag_word_count`, `rag_check`, `rag_cleanup_links`, `rag_export_json`, `rag_import_json`,
+> `rag_tag_rename`, `rag_tag_delete`, `rag_link_graph`) — **50 tools / 52 aliases**, the reference's corpus scale.
+> Main **144/144**, event **15/15**, live panes **4/4**, live Gnosis **5/5**.
+>
+> **THIRTY-SIXTH UPDATE `2026-12-07` (foundation `d344b2f`, CH-230; provident-ssr 0.7.1).** Eight more corpus tools:
+> `rag_orphans`, `rag_broken_links`, `rag_toc`, `rag_tag_cloud`, `rag_rename_folder`, `rag_delete_folder`,
+> `rag_merge_documents`, `rag_split_document` (delta/journaled; aliases `rag.orphans` … `rag.split`). **41 tools / 43
+> aliases.** Main **135/135**, event **15/15**, live panes **4/4**, live Gnosis **5/5**.
+>
+> **THIRTY-FIFTH UPDATE `2026-12-07` (foundation `d344b2f`, CH-230; provident-ssr 0.7.1).** The Gnosis corpus is
+> mirrored into the engine (`gnosis_sync` + the query path: create + update with a Content node and one
+> DocHead/DocEnd edge; incremental by body/title hash), and the bridge forwards the CRUD routes. A query now returns
+> a **real result with a snippet**; live Gnosis **5/5**. 33 tools / 35 aliases. Main **127/127**, event **15/15**,
+> live panes **4/4**.
+>
+> **THIRTY-FOURTH UPDATE `2026-12-07` (foundation `d344b2f`, CH-230; provident-ssr 0.7.1).** The state memoization
+> lands: `stateFrom` 53 → **4.5 ms**, click **152 / 91 / 91 ms** (first / after-idle / immediate) and open **132 /
+> 67 ms** (first / warm). D-33 and D-31 resolved; the remaining render is the diff (17.7 ms) and the DOM emission.
+> Main **127/127**, event **15/15**, live panes **4/4**, live Gnosis **4/4**.
+>
+> **THIRTY-THIRD UPDATE `2026-12-06` (foundation `e3054ea`, CH-228; code `e3054ea`).** The open path paints only
+> what changes (`renderForOpen`: tree marker + Recent, cross-links, stage; search/history/gnosis skipped): dirty
+> nodes 41 → 39, open 128 → 93 ms warm, real click **111–182 ms**. The remaining cost is the runtime's per-dirty
+> compile + state getter (D-33) and the ancestor chain each authored root dirties. Main **127/127**, event **15/15**,
+> live panes **4/4**, live Gnosis **4/4**.
+>
+> **THIRTY-SECOND UPDATE `2026-12-06` (foundation `e3054ea`, CH-228; code `e3054ea`).** CH-225 gives the click and
+> the dispatch one render strategy: real-click paint **255 / 181 / 174 ms** (first / after-idle / immediate) from
+> 1949 / 1227 / 1209 — D-32 resolved. An apply from an event handler is now gated after-turn, so the gnosis status
+> is a pipeline mount. CH-226–228 land the collapsed-zone head row, test-display isolation and the collapsed strip.
+> Main **127/127**, event **15/15**, live panes **4/4**, live Gnosis **4/4**.
+>
+> **THIRTY-FIRST UPDATE `2026-12-06` (foundation `0d6ae25`, CH-224; code `0d6ae25`).** The document tools
+> (Edit mode / Undo / Redo / Changes / status) moved out of the stage into a host-composed **Document pane**
+> (`pane-editor`, top zone), matching the reference's `editor-toolbar`; the stage page is now empty and its whole
+> content is one `ctx.render.stage().author` forest, which fixes the duplicated/mis-ordered stage after the first
+> document change. Main **126/126**, event **15/15**, live panes **4/4**, live Gnosis **4/4**.
+>
+> **THIRTIETH UPDATE `2026-12-06` (foundation `0d6ae25`, CH-224; code `0d6ae25`).** The **stage** moved to one
+> `ctx.render.stage().author` intent (was fifteen applies); the legacy `onRender` event is gone and the suite
+> asserts the pipeline's `module:astrographer-app.render`. Two opens: first from the landing **813 ms** (get 811 +
+> paint 2), second **91 ms** (get 90 + paint 1), from 944/260 ms. The cold ~800 ms first dispatch remains (D-31).
+> Main **127/127**, event **15/15**, live panes **4/4**, live Gnosis **4/4**.
+>
+> **TWENTY-NINTH UPDATE `2026-12-06` (foundation `0d6ae25`, CH-224; code `0d6ae25`).** Whole-dist rebuild and
+> fresh profile. CH-224 version-gates the layout paint, so a drag's per-move delivery no longer re-renders the
+> forest; CH-223 clamps a zone pane's drag to the window and lets an open menu escape the pane body. Live panes
+> **4/4** (grip drag left→right→left, strip 120→180), 30-create burst read **12–81 ms**, live Gnosis **4/4**, main
+> **126/126**, event **15/15**.
+>
+> **TWENTY-EIGHTH UPDATE `2026-12-06` (foundation `6b8038b`, CH-222; code `6b8038b`).** The incremental render
+> pipeline (CH-221/CH-222, `provident-ssr` 0.7.0) removes the full-page reload: `author`/`mount` intents are
+> applied with `layer-apply` + `move` + `destroy`. The replica was adapted — the model update paints (the render
+> event is reported, not a trigger), each pane's declared body is its list space with the controls beside it, and
+> the stage still paints in place. Measured: a 30-create burst then one read went from 28–51 s to **11–124 ms**.
+> Main **127/127**, event **15/15**, live panes **4/4**, live Gnosis **4/4**. Caveat: v1's applier does not carry
+> component bindings inside a runtime forest (the replica's forests are plain nodes).
+>
+> **TWENTY-SEVENTH UPDATE `2026-12-05` (foundation `099c6fc`, CH-220; code `c784289`).** The Gnosis engine is
+> connected: the app declares the service (`http://127.0.0.1:3788`), `scripts/gnosis-bridge.mjs` spawns
+> ../Gnosis's server, reads its framed transport token and injects the Bearer header, and the main half's
+> `gnosis_status`/`gnosis_query` answer through `ctx.service`. The gnosis pane moved into the app (only the
+> service-declaring module can call it) and paints READY and the result envelope. Live `npm run verify:gnosis`
+> **4/4** (READY, query 200, painted answer); main **126/126**, event **15/15**. Still open: the engine's store
+> is not mirrored from the app's corpus (0 results until it is), and a tool could not await (cached/pending +
+event — retired in the THIRTY-NINTH update, foundation CH-231).
+>
+> **TWENTY-SIXTH UPDATE `2026-12-05` (foundation `099c6fc`, CH-220; code `c784289`).** The pane affordances
+> resolve on the press (CH-218): verified live after a whole-dist refresh and a fresh profile — the zone strip
+> drag widened the left zone 120 → 180 and the grip drag moved `pane-doc-nav` from the left to the right zone,
+> with the foundation's own `menus` pane wired again. D-30 is resolved; the client-only UI split is not needed.
+> The synthetic path remains the realm `panes` record (D-29). Main **124/124**, event **15/15**, live panes
+> **4/4** (`npm run verify:panes`).
+>
+> **TWENTY-FIFTH UPDATE `2026-12-05` (foundation `1f13d0c`, docs; code `61a83ff`).** The whole-`dist` refresh
+> and fresh-profile rule (CH-217) is applied and verified byte-for-byte; the zone strips are wired (dispatch
+> resizes the left zone 120 → 160) and pane placement moves through `['panes']`. The **pane** grips, drops,
+> strips and collapse controls are not wired in the seeded downstream — D-30 (HIGH): the demo's **full-stack**
+> module's late client registration disables every pane affordance, including the foundation's own `menus`
+> pane; client-only modules never do. Main **124/124**, event **15/15**.
+>
+> **TWENTY-FOURTH UPDATE `2026-12-05` (foundation `61a83ff`, CH-216; code `61a83ff`).** Pane/zone
+> management is foundation tooling now (`workspace`): host-composed chrome (title bar, drops, collapse,
+> strip, vertical top/bottom lanes). The replica **disables `workspace`** on a fresh profile — the
+> deployment carries the foundation's `menus` + `workspace` set, but the foundation's sample panes
+> (`pane-a`, `pane-inspector`, `gutter-zone`, gutter card) do not stand; the app's own panes and stage are
+> the only ones. The app's four panes are reimplemented in the **content-only arm**: the host composes
+> their container/head/title slot/drops/collapse/strip, and the module contributes the title ("Documents")
+> and body content; the `menus` pane carries the same chrome. Pane placement is agent-visible through the
+> realm `panes` record (`provident.data.write` moves `pane-doc-nav` left→right→left, verified). Main
+> **124/124**, event **15/15**. D-29: the chrome's controls carry no graph handlers (store is the synthetic
+> route).
+>
+> **TWENTY-THIRD UPDATE `2026-12-05` (foundation `e73b8e8`, CH-211 / D-473; code `18bd1b4`).** Rich text
+> landed in the module's own stage: read / markdown / **rich** modes, an authored `contenteditable`
+> whose `innerHTML` the module reads on input (the handler gets no argument), a sanitizer (tags +
+> `http(s)` href only), and the HTML stored beside the derived text body. Read mode renders the
+> sanitized HTML; a markdown edit clears it. Main **117/117**, event **15/15**. 31 tools / 33
+> aliases. Remaining: gnosis, the rest of the ~50-tool surface, the corpus-in-family decision;
+> settings overlay/native pickers are manual.
+>
+> **TWENTY-SECOND UPDATE `2026-12-05` (foundation `e73b8e8`, CH-211 / D-473; code `18bd1b4`).** The
+> page diff landed: `rag_diff` (line LCS) + the stage's **Changes** button, which diffs the body
+> against the version the document opened with. The module reads what it painted (its model and
+> the compiled node state), so no DOM read is needed for a diff; contenteditable/paste stays the
+> foundation editing ask. Two measured host facts: a client `ctx.call` needs a declared `request`
+> (`call-undeclared` otherwise), and the stage paint runs after the action turn, so editor mode
+> and diff are painted state. Main **111/111**, event **15/15**. 31 tools / 33 aliases.
+>
+> **TWENTY-FIRST UPDATE `2026-12-05` (foundation `e73b8e8`, CH-211 / D-473; code `18bd1b4`).** The
+> nav draws the session family's **Recent** list (five newest, clickable, restored across a
+> relaunch), and folder headers carry their member counts (`▾ Guides (3)`). Main **107/107**, event
+> **15/15**. Remaining: rich text, gnosis, the rest of the ~50-tool surface, the corpus-in-family
+> decision; settings overlay/native pickers are manual.
+>
+> **TWENTIETH UPDATE `2026-12-05` (foundation `e73b8e8`, CH-211 / D-473; code `18bd1b4`).** Bulk
+> breadth: `rag_bulk_tag`, `rag_bulk_delete`, `rag_folders`, `rag_replace_in_corpus`, `rag_health`
+> (+ `rag.bulk_tag` / `rag.bulk_delete` / `rag.folders` / `rag.replace` / `rag.health` aliases) —
+> **30 tools / 32 aliases**. The tree derives its folder order from the corpus, so an imported or
+> moved folder gets its own header. Main **102/102**, event **15/15**. Remaining: rich text, gnosis,
+> the rest of the ~50-tool surface, the corpus-in-family decision; settings overlay/native pickers
+> are manual.
+>
+> **NINETEENTH UPDATE `2026-12-05` (foundation `e73b8e8`, CH-211 / D-473; code `18bd1b4`).** Tool
+> breadth grew: `rag_related`, `rag_duplicate_document`, `rag_append_content` and `rag_move_folder`
+> (delta-emitting, journaled), with `rag.related` / `rag.duplicate` / `rag.append` /
+> `rag.move_folder` aliases. The module publishes **25 tools / 27 aliases**. Main **95/95**, event
+> **15/15**. Remaining: rich text, gnosis, the rest of the ~50-tool surface, the corpus-in-family
+> decision; settings overlay/native pickers are manual.
+>
+> **EIGHTEENTH UPDATE `2026-12-05` (foundation `e73b8e8`, CH-211 / D-473; code `18bd1b4`).** The
+> display state is now a declared realm family: `session` holds `{current, collapsed, recent}`, the
+> `session-shape` repair seeds the default, open/collapse write it, and a two-boot probe restores
+> the saved document and collapsed folders. Main **91/91**, event **15/15**. Remaining app gaps:
+> rich text, gnosis, tool breadth, the corpus-in-family decision; manual surfaces: settings overlay
+> and native pickers.
+>
+> **SEVENTEENTH UPDATE `2026-12-05` (foundation `e73b8e8`, CH-211 / D-473; code `18bd1b4`).** The
+> search pane now renders the **ranked `rag_query`** page (BM25, `{results,total}`); the local mirror
+> is the fallback, and limit/Reset/agent-write paths re-run the ranked query. BM25 tokenizes whole
+> words, so `document` no longer matches `documents` (3 matches, not 4). Main **89/89**, event
+> **15/15**. Remaining app gaps: rich text, gnosis, tool breadth/display, the corpus-in-family
+> decision; the settings overlay/native pickers are manual surfaces.
+>
+> **SIXTEENTH UPDATE `2026-12-05` (foundation `e73b8e8`, CH-211 / D-473; code `18bd1b4`).** The app
+> layer filled four items: the corpus event is a **delta** (`{changed, removed, journal}`), `rag_query`
+> is **BM25-ranked** (title ×3, score returned), the **settings section** is declared with a limit
+> control under `settings-astrographer-shell-search`, and the **directory/save dialogues** are declared
+> with `import_directory` / `export_markdown_file`. Main **89/89**, event **15/15**. Remaining app
+> gaps: rich text, gnosis, a UI ranked search, tool breadth/display, the corpus-in-family decision;
+> the settings overlay and native pickers need a manual/live check.
+>
+> **FIFTEENTH UPDATE `2026-12-05` (foundation `e73b8e8`, CH-211 / D-473; code `18bd1b4`).** Module
+> store listeners landed: the replica installs `module:astrographer-app:store:workspace` and a
+> `workspace-changed` handler, so an agent `provident.data.write` repaints the UI (topK 3 → `3 of 4
+> results`). A changed source releases the module’s pairs and listeners; the guide §4.1 states the
+> recommended patterns. D-27 and D-10 are resolved/document. Main **85/85**, event **14/14**.
+>
+> **FOURTEENTH UPDATE `2026-12-05` (foundation `27ca406`, CH-207 / D-469).** The agent write route
+> and the declared-address scope landed: a family declares `authority:module+agent`, an omitted
+> host follows the root, and the module’s shape still judges the write; a module-only root answers
+> `read-only`. Writes/constraints are scoped to `capabilities.addresses` + family roots + required
+> modules, so the replica declares its journal address. The pair lifecycle is closed (withdraw
+> removes the module’s pairs); the source-replacement residual remains. Main **84/84**, event
+> **14/14**.
+>
+> **THIRTEENTH UPDATE `2026-12-05` (foundation `bb074e9`, CH-204 / D-467).** The constraint is the
+> shape: the `workspace` family declares no record, and the settings record is **created by
+> registering `workspace-shape`** — the registration's repair writes `{topK:10}` (a boot-only
+> profile proves it, and the suite asserts the family carries no seed). Main **76/76**, event
+> **14/14**. Remaining: the agent write route for a family, and constraint lifecycle on withdrawal.
+>
+> **TWELFTH UPDATE `2026-12-05` (foundation `bb074e9`, CH-204 / D-467).** The settings family no
+> longer seeds a value: its **existence is enforced by `workspace-shape`'s repair**, which writes the
+> default `{topK:10}` at the record's registration (the profile shows it with no user action). A
+> later memberless write is refused (a write attempt's repair has no write route); Reset writes the
+> explicit default. Main **75/75**, event **14/14**. The constraints are registered at the module's
+> start; the declarative manifest shape + host install remains the UR-09 gap (the repair's default
+> is the creation value — no placeholder member).
+>
+> **ELEVENTH UPDATE `2026-12-05` (foundation `bb074e9`, CH-204 / D-467).** Both store records are
+> shaped by constraints: `workspace-shape` on the realm family (top-K) and `journal-shape` on the
+> main-store journal (JSON array, ≤50, typed entries; `journal_append` exercises it — a valid note
+> lands with a receipt, a bad entry is refused and the journal is unchanged). Main **72/72**,
+> event **14/14**. The corpus remains in the storage door (no constraint hook); the declarative
+> manifest shape + host compile is still the UR-09 gap.
+>
+> **TENTH UPDATE `2026-12-05` (foundation `bb074e9`, CH-204 / D-467).** The main half's `ctx.store`
+> is the host's profile store: direct reads, journaled writes with receipts, listener verbs
+> refused, scoped constraints, no re-entrant writes. The replica moved its audit journal from the
+> module storage jail to `['astrographer-journal']` in `provident-profile.json`; the corpus stays
+> in the storage door. Main **69/69**, event **14/14**; a two-boot probe restores the journal.
+> Not used: a client-side main-store surface, and unscoped writes remain deliberate.
+>
+> **NINTH UPDATE `2026-12-05` (foundation `1d00780`, CH-203 / D-466; worktree also carries D-467).**
+> Modules can install store constraints on their own data. The replica declares a `workspace`
+> family (seed `{topK:10}`, durable) and installs `workspace-shape`; the search pane has a
+> persisted result limit — a valid value writes the family, an invalid one is refused by the
+> constraint, and the value survives a relaunch. Main **68/68**, event **14/14**. Remaining for
+> UR-09: the declarative shape + host compile, and the agent write route for a family.
+>
+> **EIGHTH UPDATE `2026-12-05` (foundation `721b798`, CH-201/CH-202 / D-464/D-465).** FR-14
+> **A-3..A-8 are answered**: `ctx.render.pane/stage/mount/withdraw` landed, and the replica migrated
+> its four list panes to runtime forests — the 24-slot skeleton is gone. The suite creates 30
+> documents past the old 24 and asserts the 30th. Main **63/63**, event **14/14**. D-25 and the
+> settings fill region are now in the guide; D-27 records one stale sentence in §3.1. Remaining:
+> UR-09 families, the D-10 spelling decision, and the app gaps (settings section, gnosis endpoint,
+> rich text, BM25/graph, directory/save, O(corpus) event payload).
+>
+> **SEVENTH UPDATE `2026-12-05` (foundation `87c294f`, CH-200 / D-463).** Activation is now
+> observable: `module.list` projects `status:{loaded, refusal?}` per row, and the replica's
+> malformed-update probe sees `{loaded:false, refusal:{reason:'entry-malformed'}}` where it used
+> to see a normal row. D-26 is resolved; the suite asserts the app row. Main **61/61**, event
+> **14/14**. Remaining asks are unchanged: FR-14's dynamic forest (slot-pool ceiling), the
+> families shape/authority, HTTP dynamic tools, and the settings/gnosis/rich-text app gaps.
+>
+> **SIXTH UPDATE `2026-12-05` (foundation `74f75d9`, CH-199; app batch).** The app layer filled the
+> largest gaps that need no new foundation seam: `rag_query` filters (`folder:`, `tag:`, `limit`,
+> `total`), link/tag editing (`set_doc_links`, `add_tags`, `remove_tags`, `set_doc_meta` moves a
+> document), `rag_stats`, a **durable audit journal** (`rag_journal`, persisted, carried on the
+> corpus event and painted by the History pane), `export_markdown`, and 20 `rag.*` public aliases
+> over 18 tools. Main suite **60/60**, event battery **14/14**. New finding: **D-26** — a module
+> that fails to activate is listed by `module.list` with no refusal (observability). Reads:
+> retrieval→REPLICATED (substring + filters/top-K; no BM25/graph expansion), links/tags→REPLICATED,
+> history→REPLICATED (journal persisted; repaint asserted), export→REPLICATED; settings section, gnosis engine,
+> rich text and the dynamic forest rows remain open.
+>
+> **FIFTH UPDATE `2026-12-05` (foundation `74f75d9`, CH-199 / D-462).** D-24 is **fixed upstream**:
+> an identical registration re-send is no longer a bump, and `clearEventSurface` is the only path
+> that withdraws `ctx.events` handlers. The replica's 250 ms watchdog is **gone**; the event
+> battery passes **13/13** (including a delayed second mutation, proving the subscription outlives
+> the ready handshake). The app-layer merge bug the fix exposed (`list()` omitted `links`) is fixed.
+>
+> **FOURTH UPDATE `2026-12-04` (foundation `c42b41a`, CH-198).** The event repaint is **green**:
+> an agent `create`/`rename`/`import`/`delete` repaints the tree and the open stage with no click
+> or Refresh (`npm run verify:event`, 11/11 at that head; 13/13 now). The root cause of the long-running D-23 failure was
+> a foundation defect (D-24): the `IPC_READY` registration re-send drops a standing module's
+> client-half event subscriptions and the identical re-sent source is not re-evaluated. The
+> replica carries a 250 ms re-subscribe watchdog until FR-15 lands. A template's stage builder
+> must also answer the page id with no ctx (D-25, fixed in the replica).
+>
+> **THIRD UPDATE `2026-12-04` (foundation `aa0ee77`, CH-188..192).** The render-path clone is fixed
+> (function-preserving container copy), and the targeted `pane-rendered`/`stage-rendered` events +
+> `ctx.node` live handle landed; the replica uses them. A fresh open+create event repaint still
+> fails because the render-event handle and the corpus event are handled in different module
+> client instances; D-23 remains partially open (A-1/A-9/A-10).
+>
+> **SECOND UPDATE `2026-12-04` (foundation `8098709`, CH-178..187).** The unblock set
+> landed: `ctx.call` from actions works (D-21 closed), document tabs activate (D-22
+> closed), HTTP module tools and `rag.*` aliases work, and `app.modules.json` owns the
+> census. The live run is **46 checks** (now with a module-rendered slot/stage UI, document
+CRUD/tags, the menus-pane import item + dialogue). **D-23/FR-14:** the module owns the
+rendered values and the event payload updates its model, but an event cannot repaint
+immediately (no live render handle); the next action or the Refresh control paints. The call/tab/name rows below are superseded by
+> this note; the remaining app-level gaps (rich text, RAG/retrieval, import, gnosis
+> engine, settings, ~50 tools) stand.
+>
+> **PREVIOUS UPDATE `2026-12-04` (foundation `df5a5a5`, D-439/CH-177).** This matrix's body is the
+> **pre-update** reading (27 checks, separate client-only modules). The retry changed the
+> replica materially: the production foundation build excludes the sample (`demo`), the
+> app is one full-stack module (`astrographer-app` + `template` + `gnosis`), the corpus is
+> persisted through the module storage door, and the UI uses a module stylesheet. The live
+> run is now **33 checks**. The call route (`ctx.call`) is landed but broken from UI actions
+> (D-21); the tab door cannot activate a module tab (D-22). Read the body below through
+> `FOUNDATION-UPDATE.md` and `DEFECTS.md`; the rows that changed are: storage→REPLICATED,
+> styles→REPLICATED, stage→REPLICATED (clean), tabs→SURFACE (D-22), records/families/
+> zones/settings/dialogues→landed in the foundation (not exercised), client→main→landed
+> but blocked for actions (D-21).
+
+Evidence: `npm run check` (typecheck + 27 live MCP checks). The replica is **six app
+modules** plus the foundation's own `demo`/`menus` modules, deployed into `runtime/`.
+
+Legend: **REPLICATED** = behaviour works and is asserted live; **SURFACE** = the UI/entry
+point exists but the behaviour cannot be completed (defect named); **NOT EXPRESSIBLE** =
+no module seam; **FOUNDATION** = retained from the shell, not re-implemented.
+
+## 1. Module set
+
+| Module | Kind | Owns |
+|---|---|---|
+| `astrographer-data` | client | document tree pane, cross-links pane, corpus state node, open/toggle actions |
+| `astrographer-search` | client | search pane, match rendering, open-from-result |
+| `provident-stage` | client + main | landing page and the operator's document page: the rendered WYSIWYG surface, the source arm, the mode routing (`surfaceMode`/`stage_surface`), the document receipt. **No undo/redo** (never a stage capability; DECIDED 2026-12-15) and **no history pane** (the corpus module owns History) |
+| `astrographer-template` | client | template pane, JSON validate/reset |
+| `astrographer-gnosis` | client | gnosis query surface (answers with the missing-capability reason) |
+| `astrographer-tools` | main | `rag_list_documents`, `rag_get_document`, `rag_query`, `rag_backlinks`, `edit_set_content`, `gnosis_status`, `import_markdown` |
+
+The app UI is authored provident data (`graph` contributions); interactive behaviour is
+module client code (`ctx.action`); server code is a module main half (`entry`).
+
+## 2. Capability matrix
+
+| Astrographer capability | Replica | Evidence / why not |
+|---|---|---|
+| **SHELL-CHROME** — window frame, tab strip, app name | FOUNDATION | The window/frame/tab strip are the shell's; the replica adds no chrome (D-9: no native menu). |
+| **SHELL-CHROME** — settings modal + theme | FOUNDATION | The foundation's modal/theme remain; the replica's panes use the theme tokens and `html[theme]` carrier. |
+| **LAYOUT** — the window's tile tree (adopted) | FOUNDATION module, ADOPTED | The window layout is the published **`tiles`** module's `WINDOW_TREE` (`D-510`/`D-526`): `window` (vertical) → `top`, `arrangement` (horizontal: `left` / `stage` / `right`), `bottom`, with the chrome lanes declared at their real child order. The replica LOADS it deliberately (asserted: the census row is loaded, the tree declares the window and the arrangement, and the composed boot snapshot carries the bands) rather than inheriting it. |
+| **LAYOUT-ZONES** — four zones, gutters, collapse | FOUNDATION + used | Panes stand in `left`/`right`/`bottom` (the app's four) with the host-composed chrome; placement is the realm `panes` record. No new zones (D-8). |
+| **PANES** — visibility / collapse / placement | HOST-OWNED + POPULATED | The operator's placement, its `collapsed` member and the zone collapse live in the HOST's `panes`/`zones` records (`D-186`); the module declares its panes and the host composes the chrome — **including a visibility control per declared pane, module panes included** (`collapse-<paneId>`). MEASURED LIVE (all nine panes): each control stands (14×14) and ACTS — collapsing the crosslinks pane took its body slot `72 → 0` and restored it. No module authority needed, none taken. |
+| **PANES** — doc-nav tree | REPLICATED (dynamic forest) | Folder order from the corpus, member counts, expand/collapse, current marker, and a **Recent** section from the session family; asserted. |
+| **PANES** — cross-links | REPLICATED | Per-document outgoing rows shown/hidden on open; title updates; asserted. |
+| **PANES** — search | REPLICATED | Calls the main half's `rag_query` (BM25, `folder:`/`tag:` modifiers, top-K); the local mirror is the fallback; asserted. | The search TAB renders the answer's assembled grounding set too: a citation row per context node with its line span in the rendered markdown, and the markdown itself as authored text; asserted in the suite and LIVE (`verify:rich` reads the citation's rendered height). The pane also carries the query MODE (flat/graph toggle) and a graph answer's provenance — hop rows and the blocked traversals — plus the STORE ADDRESSING (default → all stores → the engine alone, with per-store context rows and per-row attribution, `search-error` when a store cannot answer); asserted in the suite and LIVE (`verify:gnosis` asserts the pane's engine context with the bridge up).
+| **PANES** — template editor | REPLICATED (store-backed) | The pane drives the module's own six template tools: load/validate/save/reset/reload, add/drop zone containers, status through the pipeline, agent-change repaint. |
+| **PANES** — gnosis query | REPLICATED | Input + submit over the connected engine: READY, the ranked answer, or the honest refusal; the status text also rides its own pane. |
+| **PANES** — gnosis status / documents / wikis | REPLICATED | Three panes: the engine's state (READY/version/subsystems), its documents (list + Create/Publish/Unpublish/Archive/Delete on the selected row) and its wikis (list + Create); each drives the module's own async CRUD tools and repaints on a quiet `gnosis-changed`. |
+| **PANES** — history | REPLICATED | The durable main-store journal as a runtime forest (newest first) + a Refresh control; asserted. |
+| **PANES** — settings (operator) | REPLICATED (declared section) | `capabilities.settings` section `search` with a limit control writing the `workspace` family; the operator overlay is not in the main rendered-HTML read (manual/live). |
+| **TABS** — strip + focus | FOUNDATION + runtime rows + declared templates | The replica declares `Document` and `Search`; a document open mints a RUNTIME row (`CH-242`/`CH-243`: `tabs.open('document', {target:'doc-<id>', …})` → `focus` → `render.stage(pageId).author`), so several documents stand at once with per-row labels/targets; the declared `Document` row is the landing/fallback page. Stage reads/writes are page-scoped (`stageHandle`/`stageEl`, the handle's `clientAPI.apply`); asserted by the runtime page-target checks and the `Tab probe`/`Page probe` (SIXTY-NINTH). |
+| **STAGE-DOCUMENT** — landing | REPLICATED | The module's own authored page (`tabs-landing-page`); hidden on open; asserted. |
+| **STAGE-DOCUMENT** — document body/traversal | REPLICATED | An app-authored stage page per open document (a runtime page under the declared `document` key; `doc-current` is the landing/fallback) painted from the main half's document; open shows one; the page NAMES its editing mode (`stage-mode-text`); asserted in the suite and LIVE. |
+| **STAGE-DOCUMENT** — display state | REPLICATED (session family) | The `session` family holds `{current, collapsed, recent, display}`; open/collapse write it, the boot restores it (two-boot probe); `display` keeps each document's caret/scroll and the editor restores it on reopen (MCP+CDP battery). |
+| **EDITING-RICH-TEXT** — contenteditable, paste sanitize | REPLICATED (module-owned) | An authored `contenteditable`; the module reads `innerHTML` on input, sanitizes (tags + `http(s)` href), stores HTML + a derived text body, and renders it in read mode; the editor is RECONCILED after the pipeline's apply (repaint only on drift), a blank DOM read never overwrites non-empty model html, and the operator's CARET is captured at input and restored after a repaint (re-focusing a replacement node); asserted in the suite (incl. the no-arg DOM read) and LIVE by `verify:rich` (a mid-text keystroke through CDP `Input.insertText`). |
+| **EDITING-PAGE-DIFF** | REPLICATED | `rag_diff` (line LCS) + the stage's **Changes** button against the opened version; asserted. |
+| **EDITING-COMMIT-WARNING** | REPLICATED | A page-commit conflict guard: an external change to the open document while the editor holds text raises the stage warning strip, refuses further saves (the external change stands) until **Overwrite** commits the pending text and clears the strip. |
+| **EDITING-MARKDOWN-MODE** | REPLICATED (basic) | Textarea input writes the view + shared corpus; search sees the edit; asserted. |
+| **TEMPLATE-STORE** | REPLICATED | `template_get`/`template_validate`/`template_set`/`template_create`/`template_delete`/`template_reset` (aliases `rag.template_*`): a durable `{root}` record, the reference's `invalid-shape`/`missing-zone` verdicts, `zone-targeted` on a targeted delete, reset to the default, fail-disabled boot; two-boot durability asserted. |
+| **DOCUMENT-GRAPH** | REPLICATED (derived projection) | `rag_list_nodes` (+ the `documentId` scope) + `rag_get_edges`: head + section nodes, `doc-head`/`next-section`/`crosslink` edges, 80-char previews, the `nodeId` filter; `rag_get_document` carries the document's subtree (nodes + edges) beside its record; derived over the corpus (no second store). |
+| **EDITING-NODE-OPS** | REPLICATED (body-backed) | `edit_create_node`/`edit_delete_node`/`edit_set_edge`/`edit_merge_node`/`edit_split_node` over the derived graph: sections append/remove/fold/cut, a crosslink edge writes the document link, heads refused (`head-not-removable`/`head-not-mergable`), an absent node a no-op; positional ids stated. |
+| **EDITING-BATCH** | REPLICATED | `edit_batch` (alias `rag.batch`): the reference's transaction shape — ordered ops, atomic rollback with `failedIndex`, one journal entry + one `corpus-changed` delta per success; asserted (eight checks). |
+| **HISTORY-UNDO** | RETIRED (U7a `2026-12-15`) | The per-document undo/redo stacks lived in the SHELL's `pane-editor` ("Document"), never in the stage (`provident-stage` carries no undo API, stack or control). Retired with that pane; **DECIDED: not to be re-implemented in the stage** — the host menu's `role: "undo"` gives the rendered contenteditable the browser's undo. The journal stays an audit trail, not an undo log (D-2). |
+| **SEARCH-RETRIEVAL** — basic match | REPLICATED | Client-side substring over title/body; asserted. |
+| **SEARCH-RETRIEVAL** — BM25/filters/audit | REPLICATED | BM25 (title ×3) with `folder:`/`tag:` modifiers and top-K, `mode: flat / graph` with `maxHops` hop expansion over the document links, per-result provenance (`trace`, `citations`), `expand: 'none' / 'parent'` + `maxParentContext` (`parent {documentId,title,snippet,stale}`, snippet falling back to the title) and `blockedBy [{documentId,nodeId,state:'BROKEN'}]` for a dangling hop, the reference's complete `filters` object — `documentPathPrefix`, `tags`, `nodeKind`, `edgeType`, `state` and `target {documentId,nodeId}` (the last three gating the hop walk; `filters malformed` on any bad shape; a filtered-out edge is never in `blockedBy`), the ASSEMBLED GROUNDING SET (`context`/`markdown`/`lineMap` from the ranked matches, `ranked`, `k`, `engine`), the store ADDRESSING shape (`store:<name>`, `stores:'all'` fan-out with a qualified answer — per-item `store`, `storeContexts` census, `qualified:true` — over a two-store registry: the corpus and the gnosis ENGINE, merged default-first with per-item attribution, a failed store skipped per D6, and a result filter leaving the engine half out, with the mutual-exclusion/flat-only/unknown guards), and the retrieval audit log (`get_query_audit_log`, the actual mode, filters and store set recorded) beside the journal. |
+| **RETRIEVAL-STREAM** | REPLICATED (degenerate + engine SSE) | `rag_stream` returns the reference's chunks as a value — `[{type:'result', result}, {type:'done'}]`, or `[{type:'error', error}]` for a validation fail-state — over the same `runQuery`; `gnosis_stream` reads the ENGINE's real `/rag/stream` SSE frames through the bridge and answers `{chunks}`. |
+| **DOC-NAV-TREE** — doc heads/folders | REPLICATED (dynamic) | Folders come from the corpus (imports/moves get headers), member counts, current marker, Recent list. |
+| **SETTINGS-MODAL-THEME** — operator settings, top-K | REPLICATED (pane + section) | The app's **Settings pane** writes the whole `workspace` record — search top-K, default document, editing mode — and applies it (the default opens at boot, the saved mode seeds a fresh open); the foundation's modal also carries the app's `search` section. |
+| **SETTINGS** — module controls in the operator surface | REPLICATED (operator lane) | The module declares its section and authors its controls into the pinned fill; the live measurement seats them (`settings-astrographer-shell-search` 194×73, three children — the hint, `settings-topk`, `settings-status`) but an operator change never reaches the module's action (the isolated operator graph resolves only the foundation's handler bodies; `provident.dispatch` answers `unresolved target` for the same node). FR-18 landed (**CH-244**/`377e640`/`D-505`): the host now authors the section frame, the pinned region and its own refusal line, and resolves a contributed bodyless handler against the contributing module's actions — measured here: the line exists, the fill seats, the agent is still closed out, the security controls stay host-only — but the ACTION does not run for a fill contributed at RUNTIME (the install pass runs in the constructor and in `fillPlaceholders`, which a client-half fill does not pass through; the constructor's pass also reads an empty action table). The lane is GREEN end to end (FR-18 + FR-19 + CH-246): the module contributes a BODYLESS handler into the pinned region, the host installs it from the contributing module's actions, an operator act runs the module's action with no dispatch ctx (the action is ctx-safe and paints its own pane status), the store changes, a refusal shows on `settings-status-<module>-<id>` and a success clears it, the module's own pane repaints, the agent stays closed out and the security controls stay host-only. Live: `verify:rich` 35/35. |
+| **SETTINGS** — RAG store management | PARKED (expressible, scoped out) | The reference's settings manage its RAG STORE registry (add/remove/select a store). Here the registry is the module's own constant (`STORE_REGISTRY`: the corpus + the gnosis engine) and the pane's `search-store` control ADDRESSES it; making the registry OPERATOR-EDITABLE needs a durable record (a family the module already owns) and a dynamic registration path — expressible, not blocked, and deliberately postponed. It is NOT a host-owned record: only the security controls are. |
+| **IMPORT-FS** — dialogs, directory import, save | REPLICATED | `file`/`directory`/`save` dialogues + `import_file`/`import_directory`/`export_markdown_file`; the pickers are operator-driven (manual/live). `rag_export_json`/`rag_import_json` carry the corpus with field/graph fidelity and converge over one round-trip; an import is VALIDATED before it is adopted (a malformed corpus is refused with the standing corpus intact). The MARKDOWN format is pinned too: one `# Title` per document, a fence-aware import (a heading inside a fenced block stays whole), a refused preamble, and the top-level heading rule asserted. |
+| **GNOSIS-ENGINE-SURFACE** | REPLICATED (connected + mirrored + CRUD, async) | Declared `services` + `gnosis_status`/`gnosis_query`/`gnosis_stream`/`gnosis_sync` + the eleven `gnosis.{wiki,document}` CRUD tools, each an async tool answering its settled value on the first call; the corpus is mirrored into the engine (incremental, valid doc-head/doc-end graphs) and a query returns a real snippet; `npm run verify:gnosis` **45/45** (the engine is also the registry's second STORE: `stores:'all'` merges it). The engine's wire is PINNED upstream (§17 + `tests/wire_shape.rs`) and the consumer follows it: the trace normaliser covers all four variants, and the engine's `{code,message}` error is a REFUSAL (not an empty answer). The query vocabulary is ADOPTED: `mode`/`maxHops`/`expand`/`maxParentContext`/`filters` are forwarded and `results`/`citations`/`trace`/`blockedBy` are surfaced in the module's vocabulary (raw envelope kept), the audit naming the real mode — `verify:gnosis` 34/34. |
+| **MCP-ENDPOINT-CONTRACT** — `provident.*`/`rag.*`/`edit.*`/`gnosis.*` names | REPLICATED (aliases, per owning module) | **87 module tools / 167 leaves**: the reference's **37** app tools each have a counterpart, pinned by name in §2b, and the 80 reference `rag.*` names are owned by the module that answers them (corpus 56, retrieval 4, gnosis 19, template 6) — no leaf is left with a deleted module; dynamic tools answer over BOTH stdio and HTTP. |
+| **MCP/UI EQUIVALENCE** | REPLICATED | The UI drives the same main-half tools an agent calls (`ctx.call`): an agent's create/rename/import/delete repaints the UI, and the live battery drives the engine panes' Create/Delete from the UI. |
+| **RECORD ENGINE / DISPLAY PERSISTENCE** | REPLICATED | The `session`/`workspace` families + the main-store journal + the durable corpus and template records; the `session.display` map keeps each DOCUMENT's caret/scroll (the runtime tab is one document, so per-tab is per-document) and the editor restores it on reopen — `verify:display` 5/5. |
+| **SECURITY / AUTHORITY / IDEMPOTENCY** | FOUNDATION / HOST-ONLY | The foundation's gate/authority stand, and the security controls (token, exclusion, grants, journal cap) are HOST-ONLY by ruling (`FR-11` §4) — a module may not declare a control that writes them. A module's own SETTINGS section is expressible and used (`D-408`/`C-21`; D-11 resolved for that half). |
+| **THEME TOKENS / APP CSS** | REPLICATED | `capabilities.styles` composes the app's own stylesheet (`.astro-row`, `.astro-folder`, …) over the foundation's tokens; the composed sheet is asserted. |
+
+## 2a. The query answer's field surfaces (`rag.query`) — the UI↔MCP equivalence pin
+
+`scripts/verify.mjs` asserts that EVERY field `rag_query` answers appears in this table — either with a UI surface or with
+an explicit NON-UI ruling (`every query field is surfaced or ruled non-UI`, `every non-UI ruling is documented`). A field
+added without one fails the suite, which is the drift this project exists to catch.
+
+| field | surface / ruling |
+| --- | --- |
+| `query` | the pane's count row (`<n> results for "<query>"`) |
+| `total` | the same count row (`<n> of <m> results`) |
+| `results` | the pane's row list (`search-slot-<i>`) and the search page's rows |
+| `mode` | the pane's `Mode: flat / graph` label (the `search-mode` control) |
+| `trace` | a graph answer's hop rows (`search-trace-<i>`: `from → to · hop n`) |
+| `blockedBy` | the pane's blocked rows (`search-blocked-<i>`) |
+| `store` | `Stores: <name>` on the pane (the addressing the query asked) |
+| `storeContexts` | the pane's per-store rows (`search-store-<i>`: `<name> · n results`) |
+| `qualified` | the per-row store attribution a qualified answer's rows carry |
+| `context` | the search page's citation rows (`stage-search-context-<i>`) |
+| `lineMap` | the same citations' line spans (`… · lines a-b`) |
+| `citations` | the search page's citation rows (one per context node) |
+| `markdown` | the search page's `<pre id="stage-search-markdown">` |
+| `ranked` | NON-UI — the scoring detail behind `results`; the rows are shown, the scores are not |
+| `k` | NON-UI — the effective cap; the count row already says how many were shown |
+| `engine` | NON-UI — `'local'` today; the pane's `Stores:` label names the addressing instead |
+| `folder` | NON-UI — the query's folder echo; each row carries its own folder |
+| `tags` | NON-UI — the query's tag echo; each row carries its own tags |
+| `stores` | NON-UI — the answer's store-name set; the pane shows the addressing it ASKED for |
+| `expand` | NON-UI — the pane's request is fixed (always `parent`), so the echoed value is not displayed |
+
+The same pin runs over the other multi-field answers the UI drives:
+
+| field | answer / ruling |
+| --- | --- |
+| `document` | `rag_get_document` — the stage (title, summary, body, the read view) |
+| `nodes` | `rag_get_document` — NON-UI: the derived SECTION nodes; the stage renders the document's body itself |
+| `edges` | `rag_get_document` — NON-UI: the derived edges; the crosslinks pane shows the document's LINKS, from which they derive |
+| `entries` | `rag_journal` — the History pane's rows (`journal-slot-<i>`) |
+| `status` | `gnosis_status` — the Gnosis Status pane's line (`gnosis-status-line`) |
+| `engine` | `gnosis_status` — the same pane (READY / version / subsystems) |
+
+And the aggregate/read answers (each QUANTITY a pane paints is surfaced by the pane that reads it — the aggregate is
+agent-facing, so a field is SURFACED when the same quantity is on screen from its own read):
+
+| field | answer / ruling |
+| --- | --- |
+| `documents` | `rag_stats`/`rag_health` — the tree's document rows and the counts the panes paint |
+| `folders` | `rag_stats`/`rag_health`/`rag_folders` — the tree's folder headers and member counts |
+| `journalEntries` | `rag_stats`/`rag_health` — the History pane's rows (`journal-slot-<i>`) |
+| `links` | `rag_stats` — the crosslinks pane's rows |
+| `tags` | `rag_stats` — the rows' tags; (the query's `tags` ECHO is ruled NON-UI above — a different field, same name) |
+| `addresses` | `rag_health` — NON-UI: the declared storage/address census is a manifest fact with no pane |
+| `families` | `rag_health` — NON-UI: the declared family census, same |
+| `corpusState` | `rag_health` — the History pane's status row (`corpus-history-status`): `ready` is silence, `in-memory` and `loading` are named there, so a corpus that cannot persist is never silent to the operator (Slice 0 — `SPEC-impact-cascade` §1.3 F3) |
+| `revision` | `rag_health` — the History pane's status row (`corpus-history-status`) names it (`… · rev 7`) beside `corpusState`, so an operator can see that the corpus they are reading is the one that was written, and a stale bundle is legible rather than mysterious |
+| `epoch` | `rag_health` — NON-UI: the activation token that pairs a revision with a process lifetime; it exists so a durable bundle is not trusted across a relaunch |
+| `lastWrite` | `rag_health` — NON-UI: the durability receipt (`{ok, revision, at}` or `{ok:false, reason, hostReason, at}`) is a diagnostic for the agent; its operator-visible consequence is the refusal a mutation answers |
+| `tombstoned` | `gnosis_sync` — NON-UI: the retained ledger rows sent to the engine as `Content` nodes with `value:''` (citation targets that still resolve); no pane shows chunk identity |
+| `skipped` | `gnosis_sync` — NON-UI: the `links[]` entries no `Link` edge was emitted for, each with `reason` (`broken-link-skipped` / `target-not-mirrored`); the crosslinks pane paints the CORPUS graph, so the engine's skip list is the agent's answer |
+| `sent` | `gnosis_sync` — NON-UI: how many documents the pass actually WROTE (`0` for an unchanged corpus); an agent diagnostic, not a display field |
+| `engineState` | `rag_impact` — SURFACED by `corpus-impact-title` (`Impact of <doc> (n) · engine unavailable`): a cascade computed while the engine was down is legible to the operator, not only to the agent |
+| `engineReason` | `rag_impact` — NON-UI: the agent's diagnostic for WHY (`engine-unavailable` / `no-reply` / `not-mirrored`); the operator-visible consequence is the title's warning |
+| `cache` | `rag_impact` — NON-UI: a performance receipt (`hit`/`miss`); nothing on screen changes with it |
+| `watermark` | `rag_impact` — NON-UI: the engine epoch the cache is keyed by; a diagnostic |
+| `bases` | `rag_impact` item — SURFACED by `corpus-impact-slot-<i>` `data-bases` (emitted only when the union says more than the single `basis` word can) |
+| `unstable` | `rag_impact` item — SURFACED by `corpus-impact-slot-<i>` `data-unstable="1"` + ` · positional` in the row text (the C1a re-check warning) |
+| `chunkBasis` | `rag_impact` counts — NON-UI: how many items the chunk basis touched (a merged item's one reason word can hide it) |
+| `crosslinkedBy`/`crosslinksTo`/`siblingSection`/`parentSection` | `rag_impact` counts — NON-UI: per-reason item counts; the reason is already on each row |
+| `chunks` | `rag_get_document`/`rag_list_documents` document record — NON-UI: the per-document chunk ledger `[{chunkId, headingPath, hash, start, end}]`, with a retained `hash:''` row for a vanished section. No pane shows a chunk identity (the stage renders the body, the tree a title per document); it exists so a fact can cite `(documentId, chunkId)` across a replace-only wire and so an orphaned citation is detectable (SPEC-impact-cascade §3, scheme D). Not caught by `pinFields` because it is nested inside `document`/`documents`, not a top-level answer key |
+| `renamed` | `edit_set_content` (and the other body writes) — NON-UI: the ledger's verdict on a body write. A rename names the chunk whose path moved while its id stood, so a citing fact can be re-pointed deliberately; nothing on screen shows chunk identity |
+| `vanished` | `edit_set_content` (and the other body writes) — NON-UI: the chunks whose ledger entry is now retained with `hash:''`; the operator sees the body change, the agent sees the citation risk |
+| `status` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the answer's own outcome word; no pane calls these reads, so a refusal is the agent's to read |
+| `items` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the engine's node/edge page; the graph view paints the CORPUS graph from its own feed, so C1's chunks are verified by READING this answer, never by a pane |
+| `total` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the page's full set size (`graph_read.counts` names its own feed, not this one) |
+| `page` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the page index a walk asked for and the engine echoed; paging is an agent concern |
+| `pageSize` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the page bound (≤100, the engine's rule); nothing on screen selects it |
+| `cursor` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the engine's resume token; the walk lives in the agent |
+| `watermark` | `gnosis_nodes`/`gnosis_edges` — NON-UI: the change-seq the page was composed at (C3's cache keys on it; a cache is not a pane) |
+| `documentId` | `gnosis_nodes` item — NON-UI: the engine's node row; nothing renders a chunk row |
+| `nodeId` | `gnosis_nodes` item — NON-UI: the engine's chunk/node key (C1 makes it the corpus-minted `chunkId`); a pane would name a document, never a chunk |
+| `kind` | `gnosis_nodes` item — NON-UI: `Content`/`Fact`/`Reference`/`Community` |
+| `factKey` | `gnosis_nodes` item — NON-UI: the fact's key when the row is a `Fact`; ER-01 landed on `origin/main` (`ab10d6a`) and E1a consumes it, so a fact row now has its own read (`gnosis_fact_list`/`gnosis_fact_get`) |
+| `target` | `gnosis_nodes` item / `gnosis_edges` pair — NON-UI: the reference target and the edge's `[doc,node]` ends |
+| `updatedAt` | `gnosis_fact_list`/`gnosis_fact_get` item — NON-UI: the engine's write stamp for the fact; nothing renders a fact row |
+| `authorship` | `gnosis_fact_list`/`gnosis_fact_get` item — NON-UI: the `{source, authority}` record, read-only and OMITTED when absent; no pane shows who authored a fact |
+| `citations` | `gnosis_fact_list`/`gnosis_fact_get` item — NON-UI: the fact's grounding set as `[{documentId, nodeId}]` (the reverse filters' own vocabulary); the search page's `citations` row is a different field of a different answer |
+| `value` | `gnosis_nodes` item — NON-UI: chunk text, OMITTED by default (`includeValue`), so it is not a display field at all |
+| `source` | `gnosis_edges` item — NON-UI: the edge's `[doc,node]` origin |
+| `state` | `gnosis_edges` item — NON-UI: the edge's engine state (`null`, or `Fresh`/`Stale` for an embed) |
+| `crossWiki` | `gnosis_edges` item — NON-UI: whether the edge crosses wikis (read-only for this consumer) |
+| `relationType` | `gnosis_edges` item — NON-UI: the declared relation token when the edge kind is `Relation` |
+| `rag_impact` | the cross-links pane: `corpus-impact-title` + `corpus-impact-slot-<0..11>` (`data-doc`, `data-reason`) appended AFTER the link rows; a row press is the existing `document-pick` |
+| `cascade_*` | the history pane: `corpus-cascade-state` (state + item count), `corpus-cascade-slot-<0..11>`, and the `corpus-cascade-commit`/`corpus-cascade-rollback` controls (`app.call`, declared in `requests`) |
+| `cascades` (family) | NON-UI: the bundle table is the module's own durable record; an agent's write answers `read-only` |
+| `rag_impact.counts`/`.path`/`.truncated`/`.directions` | NON-UI: the pane paints reason + title per row; the counts, the chain and the direction set are the agent's answer |
+
+
+**Mutating answers** are not pinned field-by-field: they are proven by REPAINT. A write's acknowledgement (`status`,
+plus its evidence) is the module's `corpus-changed` delta, and the UI's proof is the pane repainting with the new state —
+asserted by the agent-create/rename/delete repaint checks and by every pane assertion that follows a mutation.
+
+
+## 2b. The reference's tool names → this app's published aliases (the MCP parity pin)
+
+`scripts/verify.mjs` asserts every row below RESOLVES in `listTools()` (`every reference tool has a published counterpart`)
+and that the reference's app surface is the pinned **37** tools. The PREFIX differs by design: the host publishes under the
+app namespace (`rag.`), so the reference's `edit.*`, `code.template.*` and `gnosis.*` arrive as `rag.*`, and its `rag-stream`
+(hyphen) is `rag.stream`. A renamed tool with no updated alias fails the pin.
+
+| reference name | this app's alias |
+| --- | --- |
+| `rag.list_documents` | `rag.list_documents` |
+| `rag.get_document` | `rag.get_document` |
+| `rag.query` | `rag.query` |
+| `rag.backlinks` | `rag.backlinks` |
+| `rag.list_nodes` | `rag.list_nodes` |
+| `rag.get_edges` | `rag.get_edges` |
+| `rag-stream` | `rag.stream` |
+| `get_query_audit_log` | `rag.audit` |
+| `edit.set_content` | `rag.set_content` |
+| `edit.import_markdown` | `rag.import` |
+| `edit.create_node` | `rag.create_node` |
+| `edit.delete_node` | `rag.delete_node` |
+| `edit.set_edge` | `rag.set_edge` |
+| `edit.merge_node` | `rag.merge_node` |
+| `edit.split_node` | `rag.split_node` |
+| `edit.set_doc_meta` | `rag.set_doc_meta` |
+| `edit.batch` | `rag.batch` |
+| `code.template.get` | `rag.template_get` |
+| `code.template.validate` | `rag.template_validate` |
+| `code.template.set` | `rag.template_set` |
+| `code.template.create` | `rag.template_create` |
+| `code.template.delete` | `rag.template_delete` |
+| `code.template.reset` | `rag.template_reset` |
+| `gnosis.query` | `rag.gnosis` |
+| `gnosis.status` | `rag.gnosis_status` |
+| `gnosis.stream` | `rag.gnosis_stream` |
+| `gnosis.wiki.list` | `rag.gnosis_wiki_list` |
+| `gnosis.wiki.get` | `rag.gnosis_wiki_get` |
+| `gnosis.wiki.create` | `rag.gnosis_wiki_create` |
+| `gnosis.document.list` | `rag.gnosis_document_list` |
+| `gnosis.document.get` | `rag.gnosis_document_get` |
+| `gnosis.document.create` | `rag.gnosis_document_create` |
+| `gnosis.document.update` | `rag.gnosis_document_update` |
+| `gnosis.document.delete` | `rag.gnosis_document_delete` |
+| `gnosis.document.publish` | `rag.gnosis_document_publish` |
+| `gnosis.document.unpublish` | `rag.gnosis_document_unpublish` |
+| `gnosis.document.archive` | `rag.gnosis_document_archive` |
+
+## 3. What the live run proves
+
+```
+PASS  provident.dispatch / rag tool / edit tool published
+PASS  six panes in the live graph (doc-nav, crosslinks, search, template, gnosis, history)
+PASS  landing visible; document section hidden at boot
+PASS  tree opens a document (section shown, landing hidden, links updated)
+PASS  search reveals the match, hides the non-match, reports the count
+PASS  editor writes the view; search sees the edit
+PASS  template validates; gnosis surface answers honestly
+PASS  rag_list_documents / rag_query / rag_backlinks / edit_set_content / import_markdown
+PASS  the stage reaches get_markdown
+```
+
+## 4. What "retain foundation theming" meant in practice
+
+- Pane chrome is the foundation's: `pane-frame`, `pane-head`, `pane-grab`,
+  `pane-collapse`, `pane-body`, the zone-inherited `pane-in-<zone>` class.
+- Content uses `card`, `hint`, `btn`, `counter-value` and the theme tokens
+  (`var(--fg)`, `var(--muted)`, `var(--border)`).
+- Zones, the tab strip, the stage frame, the theme attribute and the demo panes are the
+  foundation's own and were not restyled.
+- The replica adds no CSS rule. Where it needed layout state it used inline
+  `css.style` (D-4), which is the only style seam a module has.
+
+## 5. Read this with the defects
+
+The matrix above is the **ceiling** of the module contract, not a shortfall of effort:
+the missing rows are exactly D-1 (client↔main), D-2/D-3 (storage/records), D-4 (CSS),
+D-5 (stage ownership), D-6 (tabs), D-9 (native menu/dialogs), D-10 (tool names),
+D-11 (settings). A full Astrographer replication needs those seams in the foundation.

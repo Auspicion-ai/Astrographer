@@ -1,0 +1,107 @@
+# Foundation feature requests — module-system use cases from the Astrographer replication
+
+These are **requests to the Provident-Electron foundation**, derived from the gaps found
+while replicating Astrographer as modules (`../DEFECTS.md`). They are drafts, not landed
+decisions; nothing in the foundation was edited. Each request states the use case, the
+current behaviour (cited), the requested contract, acceptance rows, security notes,
+compatibility and open questions.
+
+The ordering below is a suggested landing order. Each request is standalone.
+
+**Live render surface:** [FR-14](FR-14-module-render-surface.md) — a module must own what is
+rendered in its pane/stage and repaint on an event (D-23). The event path is **green in the
+replica** once [FR-15](FR-15-registration-resend-subscriptions.md) is worked around: a
+standing module's client-half subscriptions must survive the `IPC_READY` registration
+re-send (D-24 — fixed upstream at CH-199; the replica carries no workaround).
+
+**Follow-up set:** [`unblock/README.md`](unblock/README.md) — UR-01..UR-09, the requests
+to unblock the first set after the 2026-12-04 update (D-21, D-22, D-10, D-9 menu half,
+D-15, D-16, FR-12, cross-module calls, family shape/authority).
+
+| FR | Title | Defects | Priority | Unlocks |
+|---|---|---|---|---|
+| [FR-01](FR-01-module-request-route.md) | Module request route (client ↔ own main half) | D-1, D-14 | **P0** | any UI that needs main-process data; UI/MCP equivalence; module-to-module calls |
+| [FR-02](FR-02-module-storage.md) | Scoped durable storage capability | D-2 | **P0** | document store, templates, settings, import, any persistence |
+| [FR-03](FR-03-module-records.md) | Module-declared records/families | D-3 | **P0** | documents, links, display state, app data surface |
+| [FR-04](FR-04-module-styles.md) | Module stylesheet + theme-token contribution | D-4, D-19 | P1 | faithful app CSS/themes; component states |
+| [FR-05](FR-05-stage-ownership.md) | App-owned stage regions | D-5 | P1 | a clean stage; replacing the foundation demo contents |
+| [FR-06](FR-06-dynamic-tabs.md) | Dynamic tab API | D-6 | P1 | document tabs, focus, restore, order |
+| [FR-07](FR-07-pane-completeness.md) | Complete module-pane layout wiring | D-7 | P1 | resizable panes, record-driven placement, focus |
+| [FR-08](FR-08-zones.md) | Declared zones | D-8 | P2 | app-defined layout regions |
+| [FR-09](FR-09-host-commands.md) | Host commands: native menu, dialogs, scoped routes | D-9 | P1 | File/Import menus, file pickers, app commands |
+| [FR-10](FR-10-public-tool-names.md) | Public tool namespace + HTTP dynamic tools | D-10 | P1 | contract-parity MCP surface |
+| [FR-11](FR-11-settings-contribution.md) | Settings/security contribution surface | D-11 | P2 | app settings, operator controls |
+| [FR-12](FR-12-contract-fidelity.md) | Contract fidelity fixes (capabilities, hooks, token scan, ranges, manifest, `css.style`) | D-12, D-13, D-15, D-17, D-18, D-19 | P2 | correct semantics modules already declare |
+| [FR-13](FR-13-app-census-ownership.md) | App census ownership (shipped modules, seed updates) | D-16, D-20 | P2 | a clean app profile; module upgrades |
+| [FR-15](FR-15-registration-resend-subscriptions.md) | Keep a standing module's event subscriptions across a registration re-send | D-24 | **P0** | any event-driven module UI; FR-14's event rows |
+| [FR-16](FR-16-open-path-read-volume.md) | Open-path read volume: the union slice's provider-universe branch + the per-pane re-emission storm | — (performance) | P1 | the document open's script time; any multi-pane module |
+| [FR-17](FR-17-runtime-page-scoped-lookup.md) | Runtime stage pages need a page-scoped node resolver (a shared authored id answers an earlier page) | D-35 | P1 | the reference's multi-document tabs for any DOM-reading app; CH-242's missing half |
+| [FR-18](FR-18-operator-surface-controls.md) | The operator surface must CONFIGURE a module-contributed control, not only paint it (the isolated graph resolves only the foundation's handler bodies) | D-37 | P1 | app settings in the settings surface (top-K, default document, editing mode) instead of a second pane; any module control the operator must actually change |
+| [FR-19](FR-19-runtime-settings-fill-actions.md) | A settings fill contributed AFTER the operator pane stands is seated but never gets its bodyless handlers installed (CH-244's lane works for a composition-time fill only) | D-37 | P1 | the downstream's OC-4 row; every client-half that authors its controls at load |
+| [FR-20](FR-20-modular-build-sdk.md) | The **modular-build SDK**: publish the manifest contract as a generated dependency-free `.d.ts` + the module build as callable code (P0), then the composed runtime tree (P1), the boot gate/reset (P2) and the battery primitives (P3) | — (capability gap) | P1 | every downstream: five pieces stop being re-implemented, and the types copy stops drifting (`PLAN-modular-build.md`, `PLAN-modular-build-review.md`) |
+
+## Status after the 2026-12-14 foundation update (`provident-electron@0.1.3`)
+
+The foundation landed the request set and published it. Current reading (details in `../FOUNDATION-UPDATE.md`; the
+foundation's own rows are `strata/decisions.md` D-440..D-541):
+
+| FR | Status |
+|---|---|
+| FR-01 | **landed** — the client→main call answers after the ready handshake (UR-01; re-send fixed at CH-199) |
+| FR-02 | **landed** — storage roots and the main/client doors |
+| FR-03 | **partial (upgrade semantics)** — the constraint is the shape, the agent write route and the pair lifecycle landed; a source replacement keeps old pairs until the module deactivates (D-468). The policy half closed at D-508 |
+| FR-04 | **landed** — `capabilities.styles` + published tokens |
+| FR-05 | **landed** — the stage id `stage`; sample contents excluded from the foundation build |
+| FR-06 | **landed** — tab door + live templates + `tabs.focus` (UR-02) |
+| FR-07 | **landed** — pane completeness, pane-zone check, zone axis |
+| FR-08 | **landed** — `capabilities.zones` |
+| FR-09 | **partial/alternative** — dialogues landed; the native menu was declined in favour of the menus-pane item (UR-04) |
+| FR-10 | **landed** — `publicTools` aliases + the HTTP dynamic-tool arm |
+| FR-11 | **landed** — `capabilities.settings` |
+| FR-12 | **landed** — the census carries the declared set; hooks/transforms retired (D-352); ranges, one `ModuleManifest` (0.1.2 types) and object `css.style` handled |
+| FR-13 | **landed** — `app.modules.json` (`modulesDir`/`disable`/`on-change`); artifact set excludes the sample |
+| FR-14 | **answered** — targeted events + `ctx.node` + the runtime forest surface |
+| FR-15 | **landed** (CH-199 / D-462) |
+| FR-16 | **adopted** — Finding 1 fixed in `provident-ssr` 0.8.1; Finding 2 landed as `quiet` |
+| FR-17 | **landed** (foundation `D-504`) — `ctx.node({kind:'stage', pageId})`; consumer adoption/re-measure remains |
+| FR-18 | **landed** (CH-244 / D-505) |
+| FR-19 | **closed** (CH-245/246) |
+| FR-20 | **closed** — `provident-electron@0.1.3` is `latest` (2026-12-14): `types`/`exports`/`bin` + P1/P2/P3 |
+
+## Why this order
+
+**P0 (FR-01..03)** removes the structural blockers: without a UI→main request route,
+storage and records, a module app is a renderer demo. Every other request assumes at
+least one of them.
+
+**P1 (FR-04..07, 09..11)** makes the app *look and behave* like an app: styles, an owned
+stage, document tabs, complete pane layout, host commands, a contract-parity MCP surface
+and settings. These can land in any order after P0, though FR-06 depends on FR-03 for
+tab content records.
+
+**P2 (FR-08, 12, 13)** is customizability and correctness: extra zones, the fidelity of
+capabilities modules already declare, and app-owned profile/census management.
+
+## Cross-cutting policy questions for the foundation
+
+1. **Trust posture.** The module system is explicitly not a sandbox (`C-1`, D-350). Do
+   the new capabilities keep the same posture (declared, host-owned, reviewable, not
+   isolating), or does storage/commands raise the bar? Recommendation: same posture,
+   with the host owning every path and every byte of egress, as the service door does.
+2. **Capability groups.** FR-02/03/09 add privileged surfaces. Should they join the
+   existing `module`+`code` two-gate, or become separate groups so an operator can grant
+   storage without command execution? Recommendation: separate groups (`storage`,
+   `commands`) with `module` required.
+3. **Two-store fact.** FR-01/02/03 must decide whether a module's client and main halves
+   share one module-scoped data surface or keep the current two stores with an explicit
+   request route. The replica recommends the former long-term, the request route now.
+4. **App ownership.** FR-05/13 raise the question the foundation has avoided: can an app
+   own the stage and suppress shipped demo modules? Without an answer, every app ships
+   the demo next to its own UI.
+
+## Evidence base
+
+- The replica: `../FEATURE-MATRIX.md`, `../DEFECTS.md`, `../scripts/verify.mjs` (27 live
+  checks against the unchanged foundation).
+- Foundation citations are by file + symbol/line at the deployed revision; the
+  foundation was read-only throughout.
