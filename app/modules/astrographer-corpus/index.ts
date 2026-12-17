@@ -185,6 +185,11 @@ const entry = `function (ctx) {
   var CHUNK_TIMEOUT_MS = 3000;
   var CHUNK_CACHE_DOCUMENTS = 32;
   var CHUNK_KINDS = { Link: true, Crosslink: true, NextSection: true, DocChild: true };
+  // **E1b — THE FACTS BASIS RIDES THE SAME ASK.** The peer's reply gains \`facts:[{factKey, documentId, nodeId, value?,
+  // citations, updatedAt, home, citesChunk}]\` (bounded to 60), derived from the engine's OWN fact reads: the facts whose
+  // CITATIONS name the asked chunk and the facts whose HOME is that node. One ask, an extended reply — a second request
+  // would be a second correlation, a second timeout and a second cache to keep honest.
+  var CHUNK_FACT_CAP = 60;
   var chunkCache = {};
   var chunkCacheOrder = [];
   var chunkAskSeq = 0;
@@ -904,25 +909,26 @@ const entry = `function (ctx) {
     }
     return { documentId: documentId, doc: doc, depth: depth, intent: intent, nodeId: nodeId };
   }
-  // THE BASIS WORD IS THE CALLER'S, THE ORDER IS THE PRECEDENCE'S: 'links' before 'chunks', deduplicated, default BOTH.
-  // \`facts\` stays CUT: ER-01 landed the fact READS and E1c landed the fact CREATE, but the impact basis itself is E1b's unit, so
-  // it refuses by name with what IS available.
+  // THE BASIS WORD IS THE CALLER'S, THE ORDER IS THE PRECEDENCE'S: 'links' → 'chunks' → 'facts', deduplicated, all three
+  // by DEFAULT. \`facts\` (E1b) is asked of the same peer request as \`chunks\`: the engine's fact reads and its edge read are
+  // two different answers, the request/reply channel is one.
   function impactBasisRefusal(args) {
     var basis = args && args.basis !== undefined && args.basis !== null ? args.basis : null;
     if (basis === null) return null;
     var list = Object.prototype.toString.call(basis) === '[object Array]' ? basis : [basis];
     for (var i = 0; i < list.length; i++) {
-      if (list[i] !== 'links' && list[i] !== 'chunks') return { status: 'refused', reason: 'basis-unavailable', basis: String(list[i]), available: ['links', 'chunks'] };
+      if (list[i] !== 'links' && list[i] !== 'chunks' && list[i] !== 'facts') return { status: 'refused', reason: 'basis-unavailable', basis: String(list[i]), available: ['links', 'chunks', 'facts'] };
     }
     return null;
   }
   function impactBases(args) {
     var basis = args && args.basis !== undefined && args.basis !== null ? args.basis : null;
-    if (basis === null) return ['links', 'chunks'];
+    if (basis === null) return ['links', 'chunks', 'facts'];
     var list = Object.prototype.toString.call(basis) === '[object Array]' ? basis : [basis];
     var out = [];
     if (list.indexOf('links') >= 0) out.push('links');
     if (list.indexOf('chunks') >= 0) out.push('chunks');
+    if (list.indexOf('facts') >= 0) out.push('facts');
     return out;
   }
   // ---- THE ASK: one request, one correlation, the CONSUMER's own clock --------------------------------------------------
@@ -934,8 +940,8 @@ const entry = `function (ctx) {
     if (held.watermark !== chunkWatermark) return null;
     return held;
   }
-  function chunkCachePut(documentId, nodeId, neighbours, watermark) {
-    chunkCache[documentId] = { nodeId: nodeId, revision: revision, watermark: watermark, neighbours: neighbours, at: Date.now() };
+  function chunkCachePut(documentId, nodeId, neighbours, watermark, facts) {
+    chunkCache[documentId] = { nodeId: nodeId, revision: revision, watermark: watermark, neighbours: neighbours, facts: facts, at: Date.now() };
     var kept = [];
     for (var i = 0; i < chunkCacheOrder.length; i++) if (chunkCacheOrder[i] !== documentId) kept.push(chunkCacheOrder[i]);
     kept.push(documentId);
@@ -959,6 +965,33 @@ const entry = `function (ctx) {
     }
     return out;
   }
+  // A REPLY'S FACT ROWS ARE UNTRUSTED IN THE SAME WAY (E1b). The row must name a fact key and a corpus document, and it must
+  // say WHY it matched (\`home\` and/or \`citesChunk\`) — a row that claims neither is not a match and would be an INVENTED item.
+  // The \`value\` is carried through when the peer sent one (the flag is meant to be actionable in a single read).
+  function chunkFactRows(list) {
+    var out = [];
+    if (Object.prototype.toString.call(list) !== '[object Array]') return out;
+    for (var i = 0; i < list.length; i++) {
+      var row = list[i];
+      if (row === null || typeof row !== 'object') continue;
+      var factKey = typeof row.factKey === 'string' ? row.factKey : '';
+      if (factKey === '') continue;
+      var home = row.home === true;
+      var citesChunk = row.citesChunk === true;
+      if (!home && !citesChunk) continue;
+      if (typeof row.documentId !== 'string' || row.documentId === '') continue;
+      // **A DOCUMENT THIS CORPUS DOES NOT HOLD IS NOT AN IMPACT ITEM.** The peer resolves the fact's home document through its
+      // own mirror, so a row naming an unknown id is either stale or malformed — and "this document may need updating" about a
+      // document that does not exist here would be an invented target (the links basis has \`broken-link\` for exactly that; a
+      // fact has no such claim to make).
+      if (find(row.documentId) === null) continue;
+      var held = { factKey: factKey, documentId: row.documentId, nodeId: typeof row.nodeId === 'string' ? row.nodeId : '', home: home, citesChunk: citesChunk };
+      if (typeof row.value === 'string' && row.value !== '') held.value = row.value;
+      out.push(held);
+      if (out.length >= CHUNK_FACT_CAP) break;
+    }
+    return out;
+  }
   function chunkAskFor(requestId) {
     for (var i = 0; i < chunkAsks.length; i++) if (chunkAsks[i].requestId === requestId) return chunkAsks[i];
     return null;
@@ -968,7 +1001,7 @@ const entry = `function (ctx) {
   // previous call still correlates (a reply whose id was never issued is ignored — the bus delivers, it does not address).
   function chunkAsk(documentId, nodeId) {
     var cached = chunkCacheGet(documentId, nodeId);
-    if (cached !== null) return Promise.resolve({ engineState: 'ok', engineReason: '', neighbours: cached.neighbours, watermark: cached.watermark, cache: 'hit' });
+    if (cached !== null) return Promise.resolve({ engineState: 'ok', engineReason: '', neighbours: cached.neighbours, facts: cached.facts, watermark: cached.watermark, cache: 'hit' });
     chunkAskSeq += 1;
     var requestId = 'chunk-' + String(chunkAskSeq) + '-' + EPOCH;
     chunkAsks.push({ requestId: requestId, documentId: documentId, nodeId: nodeId, at: Date.now() });
@@ -980,7 +1013,7 @@ const entry = `function (ctx) {
         settled = true;
         delete chunkPending[requestId];
         ctx.log('chunks', 'no reply to ' + requestId + ' inside ' + String(CHUNK_TIMEOUT_MS) + 'ms — answering no-reply');
-        resolve({ engineState: 'unavailable', engineReason: 'no-reply', neighbours: [], watermark: chunkWatermark, cache: 'miss', timedOut: true, waitedMs: CHUNK_TIMEOUT_MS });
+        resolve({ engineState: 'unavailable', engineReason: 'no-reply', neighbours: [], facts: [], watermark: chunkWatermark, cache: 'miss', timedOut: true, waitedMs: CHUNK_TIMEOUT_MS });
       }, CHUNK_TIMEOUT_MS);
       chunkPending[requestId] = {
         documentId: documentId,
@@ -996,7 +1029,7 @@ const entry = `function (ctx) {
       try {
         ctx.events.emit(CHUNK_REQUEST, { requestId: requestId, documentId: documentId, nodeId: nodeId, depth: 1 }, { quiet: true });
       } catch (error) {
-        chunkPending[requestId].settle({ engineState: 'unavailable', engineReason: 'emit-failed', neighbours: [], watermark: chunkWatermark, cache: 'miss' });
+        chunkPending[requestId].settle({ engineState: 'unavailable', engineReason: 'emit-failed', neighbours: [], facts: [], watermark: chunkWatermark, cache: 'miss' });
       }
     });
   }
@@ -1012,22 +1045,38 @@ const entry = `function (ctx) {
       var reason = typeof data.reason === 'string' ? data.reason : '';
       var watermark = typeof data.watermark === 'string' ? data.watermark : (typeof data.watermark === 'number' ? String(data.watermark) : '');
       var neighbours = chunkNeighbourRows(data.neighbours);
+      var facts = chunkFactRows(data.facts);
       if (reason === '') {
         if (watermark !== '') chunkWatermark = watermark;
-        chunkCachePut(ask.documentId, ask.nodeId, neighbours, watermark);
+        chunkCachePut(ask.documentId, ask.nodeId, neighbours, watermark, facts);
       }
       var pending = chunkPending[data.requestId];
       if (pending !== undefined && pending !== null) {
-        pending.settle({ engineState: reason === '' ? 'ok' : 'unavailable', engineReason: reason, neighbours: neighbours, watermark: watermark === '' ? chunkWatermark : watermark, cache: 'miss' });
+        pending.settle({ engineState: reason === '' ? 'ok' : 'unavailable', engineReason: reason, neighbours: neighbours, facts: facts, watermark: watermark === '' ? chunkWatermark : watermark, cache: 'miss' });
       }
     });
   } catch (error) { ctx.log('chunks', 'reply subscription refused: ' + String(error)); }
+  // **A FACT CREATE INVALIDATES THE CACHED REPLIES (E1b).** The cache is keyed \`(revision, watermark)\`, and neither member
+  // moves when a FACT is created — the corpus's revision is its own, and the watermark is the last reply's. This module is
+  // the deployment's only fact writer, and \`astrographer-gnosis\` announces the write on its existing quiet \`gnosis-changed\`
+  // event (\`{op:'createFact', value}\`), so the corpus drops every cached entry and the next call ASKS: the new fact becomes
+  // visible at once instead of waiting for an unrelated corpus edit. (A fact written by a process outside this app is
+  // invisible here — the cache is as fresh as the last thing the app observed.)
+  try {
+    ctx.events.on('module:astrographer-gnosis.gnosis-changed', function (event) {
+      var data = event && event.data ? event.data : null;
+      if (data === null || typeof data !== 'object' || data.op !== 'createFact') return;
+      chunkCache = {};
+      chunkCacheOrder = [];
+      ctx.log('chunks', 'a fact was created — the cached chunk-impact replies are dropped (the next call asks again)');
+    });
+  } catch (error) { ctx.log('chunks', 'gnosis-changed subscription refused: ' + String(error)); }
   // ---- THE MERGE: ONE ITEM PER DOCUMENT, \`bases\`/\`directions\` UNIONED, the RULED precedence ---------------------------
-  // The precedence is the contract's (strongest first): broken-link > blocks-delete > links-to > linked-from >
-  // crosslinked-by > crosslinks-to > sibling-section > parent-section. \`basis\` names the WINNING reason's basis;
-  // \`bases\` tells the whole truth; \`path\`/\`distance\` come from the winner (the chunk neighbourhood is ONE hop, so its
-  // path is the root and the implicated document).
-  var IMPACT_PRECEDENCE = ['broken-link', 'blocks-delete', 'links-to', 'linked-from', 'crosslinked-by', 'crosslinks-to', 'sibling-section', 'parent-section'];
+  // The precedence is the contract's (strongest first): broken-link > blocks-delete > links-to > linked-from > fact-home >
+  // fact-citation > crosslinked-by > crosslinks-to > sibling-section > parent-section. \`basis\` names the WINNING reason's
+  // basis; \`bases\` tells the whole truth; \`path\`/\`distance\` come from the winner (the chunk neighbourhood and the fact
+  // leg are ONE hop, so their path is the root and the implicated document).
+  var IMPACT_PRECEDENCE = ['broken-link', 'blocks-delete', 'links-to', 'linked-from', 'fact-home', 'fact-citation', 'crosslinked-by', 'crosslinks-to', 'sibling-section', 'parent-section'];
   function impactRank(reason) {
     for (var i = 0; i < IMPACT_PRECEDENCE.length; i++) if (IMPACT_PRECEDENCE[i] === reason) return i;
     return IMPACT_PRECEDENCE.length;
@@ -1073,7 +1122,25 @@ const entry = `function (ctx) {
     }
     return rows;
   }
-  function impactMerge(linkItems, chunkRows, rootId) {
+  // A FACT IS NOT A DIRECTION: an item implicated by a fact carries no \`out\`/\`in\` (it is grounded in, or homed at, the
+  // asked chunk), so \`directions\` stays the LINK/CHUNK union and \`basis:'fact'\` + the attached facts say the rest. The row's
+  // reason is \`fact-home\` when the fact LIVES in the asked node (its own text changed) and \`fact-citation\` when it is
+  // GROUNDED in it (its grounding changed) — \`fact-home\` first, per the ruled precedence.
+  function impactFactRows(facts, rootId) {
+    var rows = [];
+    for (var i = 0; i < facts.length; i++) {
+      var fact = facts[i];
+      rows.push({
+        documentId: fact.documentId,
+        reason: fact.home === true ? 'fact-home' : 'fact-citation',
+        basis: 'fact',
+        path: fact.documentId === rootId ? [rootId] : [rootId, fact.documentId],
+        fact: fact,
+      });
+    }
+    return rows;
+  }
+  function impactMerge(linkItems, chunkRows, factRows, rootId) {
     var slots = {};
     var order = [];
     function slotOf(documentId) {
@@ -1113,6 +1180,18 @@ const entry = `function (ctx) {
       if (row.unstable === true) chunkSlot.unstable = true;
       chunkSlot.candidates.push({ reason: row.reason, basis: 'chunk', distance: 1, path: row.path });
     }
+    for (i = 0; i < factRows.length; i++) {
+      var factRow = factRows[i];
+      var factSlot = slotOf(factRow.documentId);
+      if (factSlot.bases.indexOf('fact') < 0) factSlot.bases.push('fact');
+      // **THE ITEM CARRIES ITS FACT EVIDENCE** (the same principle as the bundle's eight members): a bare reason word
+      // cannot say WHICH fact made this document a target. The rows are the peer's own, already filtered and bounded.
+      if (!Array.isArray(factSlot.facts)) factSlot.facts = [];
+      var known = false;
+      for (var f = 0; f < factSlot.facts.length; f++) if (factSlot.facts[f].factKey === factRow.fact.factKey) { known = true; break; }
+      if (!known) factSlot.facts.push(factRow.fact);
+      factSlot.candidates.push({ reason: factRow.reason, basis: 'fact', distance: 1, path: factRow.path });
+    }
     for (i = 0; i < order.length; i++) {
       var entry = order[i];
       var best = entry.candidates[0];
@@ -1131,7 +1210,7 @@ const entry = `function (ctx) {
     return order;
   }
   function impactCounts(items) {
-    var counts = { documents: items.length, out: 0, in: 0, broken: 0, chunkBasis: 0, crosslinkedBy: 0, crosslinksTo: 0, siblingSection: 0, parentSection: 0 };
+    var counts = { documents: items.length, out: 0, in: 0, broken: 0, chunkBasis: 0, crosslinkedBy: 0, crosslinksTo: 0, siblingSection: 0, parentSection: 0, factHome: 0, factCitation: 0 };
     for (var i = 0; i < items.length; i++) {
       if (items[i].directions.indexOf('out') >= 0) counts.out += 1;
       if (items[i].directions.indexOf('in') >= 0) counts.in += 1;
@@ -1141,6 +1220,8 @@ const entry = `function (ctx) {
       if (items[i].reason === 'crosslinks-to') counts.crosslinksTo += 1;
       if (items[i].reason === 'sibling-section') counts.siblingSection += 1;
       if (items[i].reason === 'parent-section') counts.parentSection += 1;
+      if (items[i].reason === 'fact-home') counts.factHome += 1;
+      if (items[i].reason === 'fact-citation') counts.factCitation += 1;
     }
     return counts;
   }
@@ -1153,9 +1234,17 @@ const entry = `function (ctx) {
     if (parsed.refusal !== undefined) return parsed.refusal;
     var bases = impactBases(args);
     var chunksAsked = bases.indexOf('chunks') >= 0;
+    var factsAsked = bases.indexOf('facts') >= 0;
+    var engineAsked = chunksAsked || factsAsked;
     var linkItems = bases.indexOf('links') >= 0 ? impactWalk(parsed.documentId, parsed.depth, parsed.intent) : [];
     function answered(read) {
-      var items = chunksAsked ? impactMerge(linkItems, impactChunkRows(read.neighbours, parsed.documentId, parsed.nodeId), parsed.documentId) : linkItems;
+      var items = engineAsked
+        ? impactMerge(
+          linkItems,
+          chunksAsked ? impactChunkRows(read.neighbours, parsed.documentId, parsed.nodeId) : [],
+          factsAsked ? impactFactRows(read.facts, parsed.documentId) : [],
+          parsed.documentId)
+        : linkItems;
       var truncated = items.length > IMPACT_CAP;
       var bounded = truncated ? items.slice(0, IMPACT_CAP) : items;
       var counts = impactCounts(bounded);
@@ -1173,9 +1262,9 @@ const entry = `function (ctx) {
         counts: counts,
         truncated: truncated,
       };
-      // THE ENGINE'S OWN RECEIPT IS ON THE ANSWER whenever the chunk basis was asked: a caller that gets zero chunk items
-      // must be able to tell "nothing is there" from "the engine could not answer".
-      if (chunksAsked) {
+      // THE ENGINE'S OWN RECEIPT IS ON THE ANSWER whenever an engine-asked basis was named: a caller that gets zero chunk OR
+      // fact items must be able to tell "nothing is there" from "the engine could not answer".
+      if (engineAsked) {
         answer.engineState = read.engineState;
         answer.engineReason = read.engineReason;
         answer.cache = read.cache;
@@ -1183,10 +1272,10 @@ const entry = `function (ctx) {
       }
       // The answer RIDES the existing corpus-changed as an extra member (no new event name); the pane paints ≤12 rows and
       // names a degraded engine beside the title (never silently partial).
-      emitChanged({ impact: { documentId: parsed.documentId, title: parsed.doc.title, intent: parsed.intent, depth: parsed.depth, revision: revision, engineState: chunksAsked ? read.engineState : '', items: bounded.slice(0, 12) } });
+      emitChanged({ impact: { documentId: parsed.documentId, title: parsed.doc.title, intent: parsed.intent, depth: parsed.depth, revision: revision, engineState: engineAsked ? read.engineState : '', items: bounded.slice(0, 12) } });
       return answer;
     }
-    if (!chunksAsked) return answered({ engineState: 'ok', engineReason: '', cache: 'miss', watermark: chunkWatermark, neighbours: [] });
+    if (!engineAsked) return answered({ engineState: 'ok', engineReason: '', cache: 'miss', watermark: chunkWatermark, neighbours: [], facts: [] });
     return chunkAsk(parsed.documentId, parsed.nodeId).then(answered);
   });
 
@@ -1369,11 +1458,20 @@ const entry = `function (ctx) {
     if (parsed.refusal !== undefined) return parsed.refusal;
     var bases = impactBases(args);
     var chunksAsked = bases.indexOf('chunks') >= 0;
+    var factsAsked = bases.indexOf('facts') >= 0;
+    var engineAsked = chunksAsked || factsAsked;
     var linkItems = bases.indexOf('links') >= 0 ? impactWalk(parsed.documentId, parsed.depth, parsed.intent) : [];
     function created(read) {
-      var merged = chunksAsked ? impactMerge(linkItems, impactChunkRows(read.neighbours, parsed.documentId, parsed.nodeId), parsed.documentId) : linkItems;
+      var merged = engineAsked
+        ? impactMerge(
+          linkItems,
+          chunksAsked ? impactChunkRows(read.neighbours, parsed.documentId, parsed.nodeId) : [],
+          factsAsked ? impactFactRows(read.facts, parsed.documentId) : [],
+          parsed.documentId)
+        : linkItems;
       // **THE ROOT IS NEVER AN ITEM** (the Slice 0 ruling, unchanged): a chunk neighbour inside the root's OWN document (a
-      // sibling section) makes the ROOT an impact item, and a bundle of one document's sections is not a cascade.
+      // sibling section) — or a fact homed in it — makes the ROOT an impact item, and a bundle of one document's sections is
+      // not a cascade.
       var items = [];
       for (var m = 0; m < merged.length; m++) if (merged[m].documentId !== parsed.documentId) items.push(merged[m]);
       if (items.length > CASCADE_ITEM_CAP) {
@@ -1395,7 +1493,7 @@ const entry = `function (ctx) {
         commitRevision: null,
         externalPending: 0,
       };
-      if (chunksAsked) {
+      if (engineAsked) {
         bundle.engineState = read.engineState;
         bundle.engineReason = read.engineReason;
       }
@@ -1403,7 +1501,15 @@ const entry = `function (ctx) {
         // **THE EIGHT-MEMBER ITEM (SPEC-impact-cascade §1.2, amended 2026-12-16)**: directions and path are COPIED from
         // the impact item this bundle was created from. A cascade is a durable REVIEW artifact read by cascade_get long
         // after the impact answer is gone, and a bare reason cannot defend why a document was in the set.
-        bundle.items.push({ documentId: items[i].documentId, title: items[i].title, reason: items[i].reason, basis: items[i].basis, distance: items[i].distance, directions: items[i].directions, path: items[i].path, state: 'pending' });
+        // **E1b adds ONE OPTIONAL member for a fact-derived item: \`facts\` — the fact KEYS behind it** (the same evidence
+        // principle; a durable review artifact that says only "fact-citation" cannot say which fact). It is ABSENT on every
+        // other item, so the eight members stand unchanged.
+        var held = { documentId: items[i].documentId, title: items[i].title, reason: items[i].reason, basis: items[i].basis, distance: items[i].distance, directions: items[i].directions, path: items[i].path, state: 'pending' };
+        if (Array.isArray(items[i].facts) && items[i].facts.length > 0) {
+          held.facts = [];
+          for (var k = 0; k < items[i].facts.length; k++) held.facts.push(items[i].facts[k].factKey);
+        }
+        bundle.items.push(held);
       }
       var bytes = bundleBytes(bundle);
       if (bytes > CASCADE_BYTE_CAP) {
@@ -1419,7 +1525,7 @@ const entry = `function (ctx) {
         return { status: 'created', cascade: bundle, recordWrite: receipt };
       });
     }
-    if (!chunksAsked) return created({ engineState: 'ok', engineReason: '', neighbours: [] });
+    if (!engineAsked) return created({ engineState: 'ok', engineReason: '', neighbours: [], facts: [] });
     return chunkAsk(parsed.documentId, parsed.nodeId).then(created);
   }
   ctx.tool('cascade_create', function (args) { return whenCascadesLoaded(function () { return cascadeCreate(args); }); });
@@ -2487,7 +2593,7 @@ const client = `function (app) {
     // **C3's ITEM EVIDENCE ON THE ROW** (a chunk-derived item names its basis and, for a positional \`#pre/\` id, its
     // instability): the item's TEXT still lives in the tool answer, but WHICH BASIS implicated it — and whether a caller
     // must re-check it after a mid-document delete — is what a person reading the pane needs to know.
-    if (data && data.basis === 'chunk') props['data-basis'] = 'chunk';
+    if (data && (data.basis === 'chunk' || data.basis === 'fact')) props['data-basis'] = data.basis;
     if (data && Array.isArray(data.bases) && data.bases.length > 1) props['data-bases'] = data.bases.join(',');
     if (data && data.unstable === true) props['data-unstable'] = '1';
     return { type: 'div', css: { id: id, classes: classes }, props: props, content: content, handlers: [{ name: prefix + '-row', event: 'click' }] };
@@ -2788,7 +2894,12 @@ const manifest: AppModuleManifest = {
   // 1.5.0 — R1 (`2026-12-16`): the `corpus-busy` gate retries a mutating tool ONCE after `BUSY_RETRY_MS` (60 ms) and still
   // refuses when the second look finds the writer; closes D-82 (the shell's coalesced trailing save, 1 ms old, used to
   // kill a fresh-profile `verify` at check 183). No tool, pane, event or answer field changed.
-  version: '1.5.0',
+  // 1.6.0 — E1b (`2026-12-17`): `rag_impact`/`cascade_create` take `basis:['links','chunks','facts']` (all three by
+  // DEFAULT). The `facts` basis rides the SAME one request and its EXTENDED reply (`facts:[…]`), adds the two reason words
+  // `fact-home`/`fact-citation` to the ruled precedence, unions `'fact'` into the item's `bases`, attaches the matched fact
+  // rows to the item (and their KEYS to a bundle item), and counts them (`counts.factHome`/`factCitation`). No new tool,
+  // no new pane, no new event.
+  version: '1.6.0',
   // THE DEPENDENCY EDGE THE MENU CONTRIBUTION NEEDS (C-6/CH-185): a module may inject items into the 'menus' pane's slots
   // only when it requires 'menus', and the item's role must be one of its OWN declared tools.
   requires: { modules: [{ name: 'menus', versionRange: '>=1' }] },

@@ -1263,9 +1263,16 @@ async function main() {
     check('Slice 0: rag_impact refuses an unknown intent by name (intent-invalid)',
       s0Refused(await s0Call('rag_impact', { documentId: 'home', intent: 'purge' }), 'intent-invalid'),
       JSON.stringify(await s0Call('rag_impact', { documentId: 'home', intent: 'purge' })).slice(0, 200))
-    check('Slice 0: the facts basis is not this slice’s, and it refuses by name (basis-unavailable)',
-      s0Refused(await s0Call('rag_impact', { documentId: 'home', basis: ['facts'] }), 'basis-unavailable'),
-      JSON.stringify(await s0Call('rag_impact', { documentId: 'home', basis: ['facts'] })).slice(0, 200))
+    // **E1b CLOSES THE LAST BASIS**: `basis:['facts']` is legal now, and with no engine it answers the HONEST DEGRADATION
+    // (a reason and zero fact items) rather than a refusal — an unavailable basis is not an unknown one.
+    const s0FactsOnly = await s0Call('rag_impact', { documentId: 'home', basis: ['facts'] })
+    check('E1b: the facts basis is legal on its own — with no engine it answers engineState:unavailable with a reason and ZERO fact items',
+      s0FactsOnly?.status === 'answered' && s0FactsOnly?.engineState === 'unavailable'
+        && typeof s0FactsOnly?.engineReason === 'string' && s0FactsOnly.engineReason !== ''
+        && (s0FactsOnly?.items ?? []).length === 0
+        && s0FactsOnly?.counts?.factHome === 0 && s0FactsOnly?.counts?.factCitation === 0
+        && Array.isArray(s0FactsOnly?.basis) && s0FactsOnly.basis.join(',') === 'facts',
+      JSON.stringify(s0FactsOnly).slice(0, 260))
     const s0DepthThree = await s0Call('rag_impact', { documentId: 'home', depth: 3 })
     check('Slice 0: depth 3 is accepted and the answer echoes the depth it walked',
       s0DepthThree?.status === 'answered' && s0DepthThree?.depth === 3, JSON.stringify({ status: s0DepthThree?.status, depth: s0DepthThree?.depth }))
@@ -1559,9 +1566,10 @@ async function main() {
     // ---- C3: THE CHUNK BASIS, HONESTLY DEGRADED (SPEC-impact-cascade §4) ----------------------------------------
     // LAYER (RCA-12): assembled app over MCP, WITHOUT the engine. This battery has no Gnosis bridge, so it is the one
     // place the DEGRADATION arms are measurable end-to-end: `basis:['chunks']` must answer `engineState:'unavailable'` with
-    // a reason and ZERO invented items, the links basis must still answer in FULL beside it, `basis:['facts']` must still
-    // refuse (ER-01), and the request/reply channel must be exactly ONE request per call. The merge rule, the cache HIT and
-    // the `#pre/` instability flag need a real engine (or a synthetic reply) — `verify:gnosis` and `verify:corpus-unit`.
+    // a reason and ZERO invented items, the links basis must still answer in FULL beside it, `basis:['facts']` must answer
+    // the SAME degradation (a legal basis, an unavailable engine — E1b), and the request/reply channel must be exactly ONE
+    // request per call. The merge rule, the cache HIT and the `#pre/` instability flag need a real engine (or a synthetic
+    // reply) — `verify:gnosis` and `verify:corpus-unit`.
     const c3Mark = async () => (await s0Broker()).reduce((top, row) => Math.max(top, typeof row.seq === 'number' ? row.seq : 0), 0)
     const c3Requests = async (mark) => {
       const page = textOf(await client.callTool({ name: 'provident.broker.journal', arguments: { since: mark, name: 'module:astrographer-corpus.chunk-impact-request', limit: 200 } }))
@@ -1601,11 +1609,12 @@ async function main() {
     const c3Both = await s0Call('rag_impact', { documentId: 'home' })
     const c3BothRequests = await c3Requests(c3BothMark)
     const c3BothArch = s0Item(c3Both, 'architecture')
-    check('C3: the DEFAULT basis is both — the full links answer stands beside an unavailable engine (links-to, path, counts, truncated)',
-      c3BasisOf(c3Both).join(',') === 'links,chunks' && c3Both?.status === 'answered'
+    check('C3: the DEFAULT basis is all three — the full links answer stands beside an unavailable engine (links-to, path, counts, truncated)',
+      c3BasisOf(c3Both).join(',') === 'links,chunks,facts' && c3Both?.status === 'answered'
         && c3BothArch?.reason === 'links-to' && c3BothArch?.basis === 'link' && s0PathOk(c3BothArch, 'home')
         && c3Ids(c3Both) === 'architecture,workflow'
         && c3Both?.truncated === false && typeof c3Both?.counts?.out === 'number' && c3Both.counts.out === 2
+        && c3Both?.counts?.factHome === 0 && c3Both?.counts?.factCitation === 0
         && c3Both?.engineState === 'unavailable' && c3BothRequests.length === 1,
       JSON.stringify({ answer: c3Both, requests: c3BothRequests.length }).slice(0, 340))
 
@@ -1634,16 +1643,19 @@ async function main() {
       c3Deep?.status === 'answered' && c3Deep?.depth === 3 && c3DeepRequests.length === 1 && c3DeepRequests[0]?.data?.depth === 1,
       JSON.stringify({ depth: c3Deep?.depth, asked: c3DeepRequests[0]?.data ?? null }).slice(0, 240))
 
-    // (7) THE FACTS BASIS IS STILL CUT (ER-01): the refusal names it, and names what IS available (links + chunks).
+    // (7) THE FACTS BASIS (E1b) — THE DEGRADATION ARM, END TO END: with no engine the fact counts are zero by name, the
+    // basis is echoed, and a cascade that asked it records the engine state.
     const c3Facts = await s0Call('rag_impact', { documentId: 'home', basis: ['facts'] })
-    check('C3: basis:[\'facts\'] still refuses by name (basis-unavailable) and names links+chunks as what IS available',
-      c3Facts?.status === 'refused' && c3Facts?.reason === 'basis-unavailable'
-        && Array.isArray(c3Facts?.available) && c3Facts.available.join(',') === 'links,chunks',
+    check('E1b: basis:[\'facts\'] with no engine answers the degradation (unavailable + reason + zero factHome/factCitation, no invented item)',
+      c3Facts?.status === 'answered' && c3Facts?.engineState === 'unavailable'
+        && typeof c3Facts?.engineReason === 'string' && c3Facts.engineReason !== ''
+        && (c3Facts?.items ?? []).length === 0 && c3BasisOf(c3Facts).join(',') === 'facts'
+        && c3Facts?.counts?.factHome === 0 && c3Facts?.counts?.factCitation === 0,
       JSON.stringify(c3Facts).slice(0, 260))
 
     // (8) THE BUNDLE RECORDS THE ENGINE STATE (the review's M4): a cascade created against a dead engine is marked
     // partial, so a reader days later knows the item set was not the whole story.
-    const c3BundleAnswer = await s0Call('cascade_create', { documentId: 'home', basis: ['links', 'chunks'] })
+    const c3BundleAnswer = await s0Call('cascade_create', { documentId: 'home', basis: ['links', 'chunks', 'facts'] })
     const c3Bundle = s0BundleOf(c3BundleAnswer)
     check('C3: a cascade created with the engine down records engineState/engineReason on the bundle (a partial cascade says so)',
       c3Bundle?.engineState === 'unavailable' && typeof c3Bundle?.engineReason === 'string' && c3Bundle.engineReason !== ''

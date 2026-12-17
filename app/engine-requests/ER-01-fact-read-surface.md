@@ -1,9 +1,8 @@
 # ER-01 — a FACT READ surface on the wire (list/get), without which no consumer can see the fact graph
 
-**Status:** E1 **LANDED** on `origin/main` (`ab10d6a`) and consumed downstream as E1a `2026-12-16`; the write follow-up **LANDED** too (ER-01W W1, `d1f3736`, merged as `origin/main` **`13f9fda`**) and is consumed downstream as **E1c `2026-12-17`** — CREATE only; update/delete still have no route (see the two follow-ups at the end).
-**Priority:** P1 for the impact/cascade feature; the engine already stores everything, it just cannot be read.
-**Blocks:** `SPEC-impact-cascade.md` §4 (the `facts` basis of `rag_impact`) — currently **cut** rather than shipped with a single
-`engine-unavailable` arm.
+**Status:** E1 **LANDED** on `origin/main` (`ab10d6a`) and consumed downstream as E1a `2026-12-16`; the write follow-up **LANDED** too (ER-01W W1, `d1f3736`, merged as `origin/main` **`13f9fda`**) and is consumed downstream as **E1c `2026-12-17`** — CREATE only; update/delete still have no route (see the follow-ups at the end). **E1b `2026-12-17` CLOSES the consumer side: the `facts` basis of `rag_impact` is landed** (see the last section), leaving one recorded capability gap (a fact's home node is not settable).
+**Priority:** P1 for the impact/cascade feature; the engine already stores everything, it just cannot be read. *(Historical: the read surface landed; this line records why it was P1.)*
+**Blocks:** NOTHING downstream any more — `SPEC-impact-cascade.md` §4 is closed by E1b. *(Historical: the `facts` basis was cut until this landed.)*
 
 ## The gap (measured)
 
@@ -81,3 +80,25 @@ fresh store per run, so nothing leaks between batteries.
 `document-unknown`, so this is a comment-vs-table mismatch in the engine, filed here rather than papered over.
 
 **Still parked (unchanged):** E3's `Cites` edge; fact UPDATE/DELETE (no route); the `facts` basis of `rag_impact` (E1b).
+
+---
+
+## Status `2026-12-17` — E1b: the `facts` basis is LANDED; the fact READ surface has no consumer gap left
+
+`astrographer-corpus` **1.6.0** + `astrographer-gnosis` **1.6.0**: `rag_impact`/`cascade_create` take
+`basis:['links','chunks','facts']` (all three by default), and the corpus's ONE impact request is answered with the extended
+`chunk-impact-reply.facts:[…]` (≤60) from **two** of this module's own filtered fact reads — the reverse `(citedDocumentId,
+citedNodeId)` leg and the home `documentId` leg. The reverse filters ER-01 asked for are now load-bearing, not merely served: a fact
+citing `<doc>/c1` is returned for `c1` and NOT for `<doc>/c2` (measured live, `verify:gnosis` **112/112**). **No engine ask remains open
+on this surface** — except the one recorded below.
+
+**A capability gap found while wiring the basis (filed, not worked around).** A fact's **home node is not settable**: `create_fact` DERIVES
+it as `fact-<factKey>` (`src/relate/store.rs:5279`) and `POST /graph/facts`'s args carry no `node_id`, while the home FILTER is on the home
+**document**. Consequently a fact can never be homed AT a chunk, so an impact answer can never honestly say "this fact lives in this
+chunk" about engine-stored facts: the consumer's `fact-home` reason word is reachable only on a reply whose fact row says `home:true`, which
+this engine cannot produce. The consumer ships the word anyway (the precedence, the counts and the reason are pinned deterministically in
+`verify:corpus-unit` against a scripted reply) and each live row answers `home:false` by name. **Ask (low priority, its own unit):** let
+`createFact` take an optional `nodeId` as the fact's home LOCATION (with `fact-<factKey>` the default), or document that a fact is
+document-scoped by construction — either answer closes the gap; only the first makes a chunk-homed fact expressible.
+
+**Still parked (unchanged):** E3's `Cites` edge; fact UPDATE/DELETE (no route).

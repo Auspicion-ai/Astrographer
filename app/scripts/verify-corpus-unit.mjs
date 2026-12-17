@@ -263,6 +263,9 @@ function createHarness(options = {}) {
     // C3's window onto the bus: the requests the corpus emitted (in order) and the peer's reply door.
     requests: () => chunkRequests.slice(),
     reply,
+    // **E1b's invalidation arm**: the harness can play ANY bus event the module subscribed to (the peer's fact write is the
+    // one that clears the cache), so the rule is deterministic here rather than only measurable live.
+    deliverEvent: (name, data) => deliver(name, data),
     chunkEventName: () => CHUNK_REQUEST,
   }
 }
@@ -1087,6 +1090,143 @@ async function scenarioChunkCascadeEngineState() {
     short({ engineState: bundle?.engineState, ids, items: bundle?.items }))
 }
 
+// ---- E1b: THE FACTS BASIS (`SPEC-impact-cascade` §4, CLOSED) ---------------------------------------------------
+// LAYER (RCA-12): module-half / PURE. The corpus asks the SAME one request (`chunk-impact-request`) and the harness plays
+// the peer's EXTENDED reply (`facts:[…]`), so the consumer half of the third basis is deterministic here: the two reason
+// words and their place in the RULED precedence, the item `bases` union, the counts, the untrusted-row filter, the
+// ONE-ask rule and the `(revision, watermark)` cache. The ENGINE half (the two fact reads the peer makes) is
+// `verify-gnosis-live.mjs`'s E1b block; the degradation arms are `verify.mjs`'s (no bridge at all).
+const FACT_CITED = {
+  factKey: 'fact-cited', documentId: 'architecture', nodeId: 'fact-fact-cited',
+  value: 'the chunk grounds this fact', citations: [{ documentId: 'architecture', nodeId: 'home/c1' }],
+  updatedAt: '2026-12-17T00:00:00Z', home: false, citesChunk: true,
+}
+const FACT_HOMED = {
+  factKey: 'fact-homed', documentId: 'workflow', nodeId: 'home/c1',
+  value: 'this fact lives in the chunk', citations: [{ documentId: 'workflow', nodeId: 'workflow/c1' }],
+  updatedAt: '2026-12-17T00:00:01Z', home: true, citesChunk: false,
+}
+const factPeer = (facts, watermark) => (request) => ({ requestId: request.requestId, watermark, neighbours: [], facts })
+
+async function scenarioFactsBasis() {
+  const h = createHarness({
+    durableText: DURABLE_TEXT,
+    // A MALFORMED ROW RIDES THE SAME REPLY: the peer is another module, so a row with no `factKey` — and one that
+    // claims NEITHER home NOR citation — must never become an item.
+    chunkPeer: factPeer([FACT_CITED, FACT_HOMED, { documentId: 'search', citesChunk: false, home: false }, { factKey: 'fact-ghost-doc', documentId: 'no-such-document', nodeId: 'no-such-document/c1', home: true, citesChunk: true }, null], 'e-9:facts-4'),
+  })
+  await h.settle(SETTLED)
+  const only = await h.call('rag_impact', { documentId: 'home', basis: ['facts'] })
+  check('E1b-1 basis:[\'facts\'] ALONE is legal: it answers the two fact-derived items (one per document) and no link/chunk item',
+    only?.status === 'answered' && (only?.basis ?? []).join(',') === 'facts'
+      && itemIds(only) === 'architecture,workflow'
+      && (only?.items ?? []).every((item) => item?.basis === 'fact' && item?.distance === 1),
+    short(only))
+  check('E1b-2 a fact GROUNDED in the chunk is reason fact-citation and a fact whose HOME is the chunk is reason fact-home (both carry basis fact)',
+    itemOf(only, 'architecture')?.reason === 'fact-citation' && itemOf(only, 'architecture')?.basis === 'fact'
+      && (itemOf(only, 'architecture')?.bases ?? []).join(',') === 'fact'
+      && (itemOf(only, 'architecture')?.facts ?? []).some((row) => row?.factKey === 'fact-cited' && row?.citesChunk === true && row?.home === false)
+      && itemOf(only, 'workflow')?.reason === 'fact-home'
+      && (itemOf(only, 'workflow')?.facts ?? []).some((row) => row?.factKey === 'fact-homed' && row?.home === true),
+    short(only?.items))
+  check('E1b-3 counts name the two fact reasons (factCitation/factHome) and the malformed rows are DROPPED (never an invented item)',
+    only?.counts?.factCitation === 1 && only?.counts?.factHome === 1 && only?.counts?.documents === 2
+      && !(only?.items ?? []).some((item) => item?.documentId === 'search')
+      && !(only?.items ?? []).some((item) => item?.documentId === 'no-such-document'),
+    short({ counts: only?.counts, ids: itemIds(only) }))
+  check('E1b-4 the fact basis names its engine receipt (ok, the reply\'s watermark) and answered in ONE ask',
+    only?.engineState === 'ok' && only?.engineReason === '' && only?.cache === 'miss'
+      && only?.watermark === 'e-9:facts-4' && h.requests().length === 1,
+    short({ engineState: only?.engineState, watermark: only?.watermark, requests: h.requests().length }))
+
+  // THE PRECEDENCE: `home` links-to `architecture`, and a fact also grounds in it — the LINK word wins, `bases` says both.
+  const merged = createHarness({ durableText: DURABLE_TEXT, chunkPeer: factPeer([FACT_CITED], 'e-9:facts-4') })
+  await merged.settle(SETTLED)
+  const all = await merged.call('rag_impact', { documentId: 'home' })
+  const arch = itemOf(all, 'architecture')
+  check('E1b-5 the DEFAULT basis is all THREE (links, chunks, facts) and the ruled precedence holds: links-to outranks fact-citation on the same item',
+    (all?.basis ?? []).join(',') === 'links,chunks,facts' && all?.status === 'answered'
+      && arch?.reason === 'links-to' && arch?.basis === 'link'
+      && Array.isArray(arch?.bases) && arch.bases.join(',') === 'link,fact'
+      && (arch?.facts ?? []).some((row) => row?.factKey === 'fact-cited')
+      && all?.counts?.factCitation === 0 && all?.counts?.out === 1,
+    short({ basis: all?.basis, arch, counts: all?.counts }))
+
+  // THE CACHE: a second call is a HIT with NO second request, and a corpus revision bump MISSES (the chunk graph and the
+  // fact grounding both move with the corpus).
+  const warm = await merged.call('rag_impact', { documentId: 'home' })
+  const warmRequests = merged.requests().length
+  await merged.call('edit_set_content', { documentId: 'workflow', body: 'the corpus moved' })
+  const stale = await merged.call('rag_impact', { documentId: 'home' })
+  check('E1b-6 the (revision, watermark) cache still governs the EXTENDED reply: hit → miss after a revision bump (one ask per miss)',
+    warm?.cache === 'hit' && warmRequests === 1 && stale?.cache === 'miss'
+      && merged.requests().length === 2 && itemOf(stale, 'architecture')?.facts?.[0]?.factKey === 'fact-cited',
+    short({ warm: warm?.cache, warmRequests, stale: stale?.cache, requests: merged.requests().length, facts: itemOf(stale, 'architecture')?.facts, ids: itemIds(stale) }))
+
+  // A FACT CREATE IS OBSERVED — AND ONLY A FACT WRITE INVALIDATES. Neither cache member moves for a fact (the corpus's
+  // revision is its own; the reply's watermark is the last observation), so the invalidation rides the peer's EXISTING quiet
+  // `gnosis-changed` event: `{op:'createFact'}` drops the cached replies, and any other op leaves them alone.
+  const settledAgain = await merged.call('rag_impact', { documentId: 'home' })
+  merged.deliverEvent('module:astrographer-gnosis.gnosis-changed', { op: 'updateDocument', value: { id: 'home' } })
+  const unrelated = await merged.call('rag_impact', { documentId: 'home' })
+  merged.deliverEvent('module:astrographer-gnosis.gnosis-changed', { op: 'createFact', value: { factKey: 'fact-new' } })
+  const invalidated = await merged.call('rag_impact', { documentId: 'home' })
+  check('E1b-12 a FACT CREATE drops the cached replies (the next call misses and asks again); another gnosis op does not',
+    settledAgain?.cache === 'hit' && unrelated?.cache === 'hit'
+      && invalidated?.cache === 'miss' && merged.requests().length === 3,
+    short({ settled: settledAgain?.cache, unrelated: unrelated?.cache, invalidated: invalidated?.cache, requests: merged.requests().length }))
+
+  // AN OLD PEER (no `facts` member) IS NOT AN ERROR: the chunk half merges, the fact half is empty, and the state is ok.
+  const oldPeer = createHarness({
+    durableText: DURABLE_TEXT,
+    chunkPeer: (request) => ({ requestId: request.requestId, watermark: 'e-9:facts-0', neighbours: [] }),
+  })
+  await oldPeer.settle(SETTLED)
+  const legacy = await oldPeer.call('rag_impact', { documentId: 'home' })
+  check('E1b-7 a reply with NO facts member (an older peer) still answers its links/chunk set with engineState ok and zero fact counts',
+    legacy?.status === 'answered' && legacy?.engineState === 'ok'
+      && legacy?.counts?.factCitation === 0 && legacy?.counts?.factHome === 0
+      && itemIds(legacy) === 'architecture',
+    short({ engineState: legacy?.engineState, counts: legacy?.counts, ids: itemIds(legacy) }))
+
+  // HONEST DEGRADATION: `facts` alone with no engine answers unavailable, a reason, and ZERO items — never an invented one.
+  const off = createHarness({ durableText: DURABLE_TEXT })
+  await off.settle(SETTLED)
+  const down = await off.call('rag_impact', { documentId: 'home', basis: ['facts'] })
+  check('E1b-8 basis:[\'facts\'] with the engine down answers engineState:unavailable + a reason and ZERO fact items (no invention, no hang)',
+    down?.status === 'answered' && down?.engineState === 'unavailable'
+      && typeof down?.engineReason === 'string' && down.engineReason !== ''
+      && (down?.items ?? []).length === 0
+      && down?.counts?.factCitation === 0 && down?.counts?.factHome === 0,
+    short(down))
+
+  // THE CASCADE takes the same basis: a fact item is an ORDINARY per-document item, the ROOT is still excluded, the
+  // bundle records the engine state, and `externalPending` does NOT move (its meaning is unchanged: the fact's home
+  // document IS a corpus document, so a commit lands; the fact's own value update has no route at all, which no bundle
+  // count could discharge — the item's `facts` evidence is what tells the operator).
+  const cascade = createHarness({ durableText: DURABLE_TEXT, chunkPeer: factPeer([FACT_CITED, FACT_HOMED], 'e-9:facts-4') })
+  await cascade.settle(SETTLED)
+  const factBundle = bundleOf(await cascade.call('cascade_create', { documentId: 'home', basis: ['facts'] }))
+  const bundleIds = (factBundle?.items ?? []).map((item) => item?.documentId).sort().join(',')
+  check('E1b-9 cascade_create takes basis:[\'facts\']: fact-derived items are ordinary per-document items carrying their fact evidence, the root is still excluded',
+    factBundle?.engineState === 'ok' && bundleIds === 'architecture,workflow'
+      && (factBundle?.items ?? []).every((item) => item?.basis === 'fact' && item?.state === 'pending' && Array.isArray(item?.facts) && item.facts.length === 1)
+      && (factBundle?.items ?? []).find((item) => item?.documentId === 'architecture')?.facts?.[0] === 'fact-cited'
+      && !(factBundle?.items ?? []).some((item) => item?.documentId === 'home'),
+    short(factBundle))
+  check('E1b-10 a fact-derived item does NOT mark the bundle externalPending (the count\'s meaning is unchanged, and the reason is recorded)',
+    factBundle?.externalPending === 0
+      && (factBundle?.items ?? []).every((item) => typeof item?.reason === 'string' && /^fact-/.test(item.reason)),
+    short({ externalPending: factBundle?.externalPending, items: (factBundle?.items ?? []).map((row) => ({ id: row?.documentId, reason: row?.reason, facts: row?.facts })) }))
+  const cascadeDown = createHarness({ durableText: DURABLE_TEXT })
+  await cascadeDown.settle(SETTLED)
+  const downBundle = bundleOf(await cascadeDown.call('cascade_create', { documentId: 'home', basis: ['facts'] }))
+  check('E1b-11 a fact-only cascade against a dead engine records engineState/engineReason and has NO items (M4: a partial cascade says so)',
+    downBundle?.engineState === 'unavailable' && typeof downBundle?.engineReason === 'string' && downBundle.engineReason !== ''
+      && (downBundle?.items ?? []).length === 0,
+    short({ engineState: downBundle?.engineState, engineReason: downBundle?.engineReason, items: downBundle?.items }))
+}
+
 async function scenarioLedgerBatchRestore() {
   const h = createHarness({ durableText: DURABLE_TEXT })
   await h.settle(SETTLED)
@@ -1135,6 +1275,7 @@ try {
   await scenarioChunkCacheStale()
   await scenarioChunkTimeout()
   await scenarioChunkCascadeEngineState()
+  await scenarioFactsBasis()
   scenarioGnosisMirror()
 } catch (error) {
   failures.push('corpus-unit')

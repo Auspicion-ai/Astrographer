@@ -1200,6 +1200,13 @@ const entry = `function (ctx) {
     var result = payload !== null && payload.result !== undefined ? payload.result : null;
     var created = result !== null && typeof result === 'object' ? gnosisFactItem(result) : null;
     if (created === null) return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a createFact result (no payload.result)' };
+    // **A FACT WRITE IS A CORPUS-VISIBLE EVENT (E1b's cache rule).** The corpus caches a chunk-impact reply per
+    // \`(revision, watermark)\`, and a fact create moves NEITHER of the corpus's own key members — the corpus has no revision
+    // of the engine's fact table. This module is the ONLY fact writer on this deployment, so it says so on the bus
+    // (\`gnosis-changed {op:'createFact', value}\` — the EXISTING event, the panes' own repaint signal) and the corpus drops
+    // its cached replies: the next \`rag_impact\` asks again and sees the new fact. Without this, a freshly created fact would
+    // be invisible until an unrelated corpus edit bumped the revision.
+    gnosisChanged('createFact', created);
     return { status: 'created', value: created };
   });
 
@@ -1225,6 +1232,7 @@ const entry = `function (ctx) {
   var CHUNK_EDGE_KINDS = { Link: true, Crosslink: true, NextSection: true, DocChild: true };
   var CHUNK_WALK_PAGES = 20;
   var CHUNK_MAX_NEIGHBOURS = 60;
+  var CHUNK_MAX_FACTS = 60;
   function chunkDocumentOfNode(nodeId) {
     var held = typeof nodeId === 'string' ? nodeId : '';
     var cut = held.lastIndexOf('/c');
@@ -1277,8 +1285,113 @@ const entry = `function (ctx) {
     }
     return { state: 'settled', edges: edges, watermark: watermark };
   }
-  function replyChunkImpact(requestId, neighbours, watermark, reason) {
-    var payload = { requestId: requestId, neighbours: neighbours };
+  // ---- E1b: THE FACT LEGS (the reply's \`facts:[…]\`, from the engine's own fact reads) ---------------------------------
+  // The corpus's impact answer must name the FACTS that a chunk change puts at risk: the facts GROUNDED in the chunk (their
+  // citations name it — C3's \`fact-citation\`) and the facts HOMED at it (they live there — \`fact-home\`). Both come from ONE
+  // pass of the engine's own filtered fact reads, and both are asked HERE because this is the only module that can read the
+  // engine:
+  //
+  //   · **THE CITATION LEG — 1 call.** \`gnosis_fact_list {citedDocumentId, citedNodeId}\` is the engine's reverse filter: the
+  //     \`(document, node)\` PAIR narrows the whole wiki's fact table to the facts citing that exact chunk. That is the
+  //     discrimination the feature depends on (a second fact citing a DIFFERENT chunk of the same document is not returned).
+  //   · **THE HOME LEG — 1 call.** \`gnosis_fact_list {documentId}\` is the HOME filter: the facts whose own document this is.
+  //     Among those, \`home:true\` marks the row whose home NODE is the asked node.
+  //
+  // **WHY THAT IS ≤2 CALLS, ALWAYS.** Both legs are engine-FILTERED reads, not scans: the engine selects, so there is no page
+  // walk (unlike \`/wikis/:id/edges\`, which is wiki-wide with no node filter and therefore needs C3's paged walk). One page
+  // each (the engine's own 100-row bound), the two lists deduplicated by \`factKey\`, and the reply bounded to
+  // \`CHUNK_MAX_FACTS\` = 60 rows.
+  //
+  // **THE MEASURED LIMIT (recorded, not papered over): a fact CANNOT be homed at a chunk on this engine.** \`create_fact\`
+  // DERIVES the home node as \`fact-<factKey>\` (\`../Gnosis/src/relate/store.rs:5279\`) and the wire's create route has no
+  // \`node_id\` field, so \`home:true\` can only fire on a fact whose home node id IS the asked chunk — i.e. on a future engine
+  // or a consumer-minted fact. The home leg is asked anyway (it is the only route by which the word can ever be true, and
+  // C3's cache rule needs its watermark), and every live row therefore answers \`home:false\` honestly.
+  function gnosisCorpusDocumentOf(engineDocumentId) {
+    var ids = Object.keys(gnosisMirror.docs);
+    for (var i = 0; i < ids.length; i++) {
+      var held = gnosisMirror.docs[ids[i]];
+      if (held !== null && typeof held === 'object' && held.documentId === engineDocumentId) return ids[i];
+    }
+    return '';
+  }
+  function chunkFactRow(item, nodeId) {
+    var citations = [];
+    for (var i = 0; i < item.citations.length; i++) {
+      var citation = item.citations[i];
+      // A CITATION'S DOCUMENT is projected into the corpus's coordinates from the NODE id where possible (C1b makes the engine's
+      // node ids the corpus's chunkIds, so \`<doc>/c<n>\` names its own document) and from the mirror otherwise.
+      var cited = chunkDocumentOfNode(citation.nodeId);
+      if (cited === '') cited = gnosisCorpusDocumentOf(citation.documentId);
+      citations.push({ documentId: cited, nodeId: citation.nodeId });
+    }
+    var citesChunk = false;
+    for (var c = 0; c < citations.length; c++) if (citations[c].nodeId === nodeId) { citesChunk = true; break; }
+    // THE ROW NAMES THE FACT'S HOME DOCUMENT IN THE CORPUS'S OWN IDS: that is the document a chunk edit puts at risk (its fact
+    // is the thing that may need updating), and an engine document this corpus does not hold is left as \`''\` for the corpus to
+    // drop rather than being attributed to the wrong one.
+    var row = {
+      factKey: item.factKey,
+      documentId: gnosisCorpusDocumentOf(item.documentId),
+      nodeId: item.nodeId,
+      citations: citations,
+      updatedAt: item.updatedAt,
+      home: item.nodeId === nodeId,
+      citesChunk: citesChunk,
+    };
+    if (typeof item.value === 'string') row.value = item.value;
+    return row;
+  }
+  function chunkFactWatermark(edgeWatermark, factWatermark) {
+    // **THE CACHE RULE (E1b).** The corpus caches a reply per \`(corpusRevision, watermark)\`, so the watermark NAMES everything
+    // the reply depends on: the edge route's change cursor AND the fact page's own commit epoch (a fact write commits, so that
+    // half moves; the edges' half does not). A composite is therefore the reply's epoch, and a reply built against a moved
+    // fact table can never be mistaken for the one it replaced.
+    // **The watermark ALONE cannot make a fact create miss**, and that is measured rather than assumed: the corpus only learns
+    // a watermark FROM a reply, so a move it never observes cannot invalidate an entry. The invalidation is the WRITE EVENT —
+    // this module emits its existing quiet \`gnosis-changed {op:'createFact'}\` and the corpus drops its cached replies
+    // (measured in \`verify:gnosis\` and pinned deterministically in \`verify:corpus-unit\` E1b-12).
+    var edge = typeof edgeWatermark === 'string' ? edgeWatermark : '';
+    var fact = typeof factWatermark === 'string' && factWatermark !== '' ? factWatermark : '';
+    if (fact === '') return edge;
+    return (edge === '' ? 'e0' : 'e' + edge) + ':facts-' + fact;
+  }
+  async function chunkFactImpact(wikiId, documentId, nodeId) {
+    var mirrored = documentId === '' ? null : gnosisMirror.docs[documentId];
+    var engineDocumentId = mirrored !== null && typeof mirrored === 'object' && typeof mirrored.documentId === 'string' ? mirrored.documentId : '';
+    if (engineDocumentId === '') return { facts: [], watermark: '', reason: '' };
+    var citing = await gnosisFactList({ wikiId: wikiId, citedDocumentId: engineDocumentId, citedNodeId: nodeId, pageSize: 100 });
+    if (citing === null || typeof citing !== 'object' || citing.status !== 'answered') {
+      return { facts: [], watermark: '', reason: citing !== null && typeof citing === 'object' && typeof citing.reason === 'string' ? citing.reason : 'engine-unavailable' };
+    }
+    var homed = await gnosisFactList({ wikiId: wikiId, documentId: engineDocumentId, pageSize: 100 });
+    if (homed === null || typeof homed !== 'object' || homed.status !== 'answered') {
+      return { facts: [], watermark: '', reason: homed !== null && typeof homed === 'object' && typeof homed.reason === 'string' ? homed.reason : 'engine-unavailable' };
+    }
+    var facts = [];
+    var seen = {};
+    var lists = [citing.items, homed.items];
+    for (var l = 0; l < lists.length && facts.length < CHUNK_MAX_FACTS; l++) {
+      var rows = Array.isArray(lists[l]) ? lists[l] : [];
+      for (var i = 0; i < rows.length && facts.length < CHUNK_MAX_FACTS; i++) {
+        var item = rows[i];
+        if (item === null || typeof item !== 'object' || typeof item.factKey !== 'string' || item.factKey === '') continue;
+        if (Array.isArray(item.citations) !== true) continue;
+        var row = chunkFactRow(item, nodeId);
+        // A ROW THAT MATCHES NEITHER LEG IS NOT A MATCH: the home page returns every fact homed in the document, and only the
+        // one whose home NODE is the asked node belongs here. (The home leg's page is also the only place \`home:true\` can
+        // come from, so this filter is what keeps the word honest.)
+        if (row.home !== true && row.citesChunk !== true) continue;
+        if (row.documentId === '') continue;
+        if (seen[row.factKey] === true) continue;
+        seen[row.factKey] = true;
+        facts.push(row);
+      }
+    }
+    return { facts: facts, watermark: typeof citing.watermark === 'string' ? citing.watermark : '', reason: '' };
+  }
+  function replyChunkImpact(requestId, neighbours, watermark, reason, facts) {
+    var payload = { requestId: requestId, neighbours: neighbours, facts: facts === undefined || facts === null ? [] : facts };
     if (typeof watermark === 'string' && watermark !== '') payload.watermark = watermark;
     if (typeof reason === 'string' && reason !== '') payload.reason = reason;
     try { ctx.events.emit(CHUNK_REPLY, payload, { quiet: true }); } catch (error) {
@@ -1295,21 +1408,30 @@ const entry = `function (ctx) {
       var mirrored = documentId === '' ? null : find(documentId);
       if (mirrored !== null) nodeId = gnosisHeadChunk(mirrored, documentId);
     }
-    if (nodeId === '') { replyChunkImpact(requestId, [], '', 'not-mirrored'); return; }
+    if (nodeId === '') { replyChunkImpact(requestId, [], '', 'not-mirrored', []); return; }
     Promise.resolve(gnosisEnsureWiki()).then(function (wikiId) {
-      if (!wikiId) { replyChunkImpact(requestId, [], '', 'engine-unavailable'); return null; }
+      if (!wikiId) { replyChunkImpact(requestId, [], '', 'engine-unavailable', []); return null; }
       return chunkEdgeWalk(wikiId).then(function (walk) {
-        if (walk.state !== 'settled') { replyChunkImpact(requestId, [], '', 'engine-unavailable'); return null; }
+        if (walk.state !== 'settled') { replyChunkImpact(requestId, [], '', 'engine-unavailable', []); return null; }
         var neighbours = chunkNeighboursOf(walk.edges, nodeId);
-        // AN UNMIRRORED DOCUMENT HAS NO GRAPH THE ENGINE COULD ANSWER FROM: an empty list would read as "no neighbours",
-        // which is a different claim, so the reason says which one it is.
-        if (neighbours.length === 0 && documentId !== '' && find(documentId) === null) { replyChunkImpact(requestId, [], walk.watermark, 'not-mirrored'); return null; }
-        replyChunkImpact(requestId, neighbours, walk.watermark, '');
-        return null;
+        // **E1b: THE FACT LEGS RIDE THIS SAME REPLY.** Two engine reads (the citation leg and the home leg), asked only once
+        // the chunk half settled — an engine that cannot answer its edge route cannot answer its fact table either.
+        return chunkFactImpact(wikiId, documentId, nodeId).then(function (factRead) {
+          var facts = factRead.facts;
+          var watermark = chunkFactWatermark(walk.watermark, factRead.watermark);
+          // AN UNMIRRORED DOCUMENT HAS NO GRAPH THE ENGINE COULD ANSWER FROM: an empty list would read as "no neighbours",
+          // which is a different claim, so the reason says which one it is.
+          if (neighbours.length === 0 && facts.length === 0 && documentId !== '' && find(documentId) === null) { replyChunkImpact(requestId, [], walk.watermark, 'not-mirrored', []); return null; }
+          // A REFUSED FACT READ IS A PARTIAL ANSWER AND SAYS SO (its own reason, carried verbatim): the chunk half still
+          // rides, and the corpus turns the reason into \`engineState:'unavailable'\` rather than reporting an empty fact set.
+          if (typeof factRead.reason === 'string' && factRead.reason !== '') { replyChunkImpact(requestId, neighbours, walk.watermark, factRead.reason, []); return null; }
+          replyChunkImpact(requestId, neighbours, watermark, '', facts);
+          return null;
+        });
       });
     }).catch(function (error) {
       ctx.log(MODULE, 'chunk-impact-request threw: ' + String(error));
-      replyChunkImpact(requestId, [], '', 'engine-unavailable');
+      replyChunkImpact(requestId, [], '', 'engine-unavailable', []);
     });
   }
   ctx.events.on(CHUNK_REQUEST, function (event) {
@@ -1351,7 +1473,7 @@ const entry = `function (ctx) {
     if (options.maxHops !== undefined) normalised.maxHops = options.maxHops;
     return normalised;
   });
-  ctx.log(MODULE, 'gnosis main: 17 engine tools (fifteen query/CRUD + the two graph reads), the corpus mirror fed by module:astrographer-corpus.corpus-changed, the payload a CHUNK GRAPH (one Content per live chunk, tombstones as value:"" citation targets, one DocHead/DocEnd, Links skipped when unresolved), and the corpus chunk-impact request answered from /wikis/:id/edges (chunk-impact-reply, one hop, reason when the engine cannot answer); queries reported as query-made (no audit write)');
+  ctx.log(MODULE, 'gnosis main: 17 engine tools (fifteen query/CRUD + the two graph reads), the corpus mirror fed by module:astrographer-corpus.corpus-changed, the payload a CHUNK GRAPH (one Content per live chunk, tombstones as value:"" citation targets, one DocHead/DocEnd, Links skipped when unresolved), and the corpus chunk-impact request answered from /wikis/:id/edges AND the two engine-filtered fact reads (chunk-impact-reply: one hop, + facts ≤60, reason when the engine cannot answer); queries reported as query-made (no audit write)');
 }`
 
 // ---- the client half: the four panes the module OWNS, repainted from the module's own events ---------------------------
@@ -1669,7 +1791,12 @@ const client = `function (app) {
 
 const manifest: AppModuleManifest = {
   name: 'astrographer-gnosis',
-  version: '1.5.0',
+  version: '1.6.0',
+  // 1.6.0 — E1b (`2026-12-17`): the corpus's `chunk-impact-reply` is EXTENDED with `facts:[{factKey, documentId, nodeId,
+  // value?, citations, updatedAt, home, citesChunk}]` (≤60), derived from TWO engine-filtered fact reads — the citation leg
+  // (`citedDocumentId` + `citedNodeId`) and the home leg (`documentId`) — and the reply's `watermark` becomes the composite
+  // `e<edge>:facts-<commit>`, so a FACT CREATE moves it and the corpus's cache MISSES. No tool, pane, event or `requests`
+  // change: the same ONE request, a wider answer.
   capabilities: {
     // THE FOUR ENGINE PANES, UNDER THE MODULE'S OWN IDS (D-47: a same-id declaration is resolved by census order and the
     // later declarer would hold four DEAD handles). The visible cost of the strangler is exactly these four beside the app's

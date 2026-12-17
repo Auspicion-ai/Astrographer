@@ -167,7 +167,38 @@ sibling `NextSection`, parent `DocChild`. Asked of `astrographer-gnosis` over a 
 **one ask per call ever**, correlated by `requestId`, 3000 ms consumer timeout, `engineState:'ok'|'unavailable'` + `reason:'no-reply'`.
 Because `/wikis/:id/edges` is wiki-wide with no node filter, the corpus **caches** the edge list per `(revision, watermark)` and answers
 from the cache; a loop over N documents costs one request, not N.
-⚠ The **facts** basis stays cut until an engine fact read route exists (`engine-requests/ER-01-fact-read-surface.md`).
+⚠ *(superseded `2026-12-17` by E1b — the read route landed and the basis is built; see the note below.)* The **facts** basis stays cut until an engine fact read route exists (`engine-requests/ER-01-fact-read-surface.md`).
+
+**CLOSED `2026-12-17` (E1b) — the `facts` basis is landed; §4 now has all three bases.** `rag_impact` and `cascade_create` take
+`basis:['links','chunks','facts']` with **all three as the DEFAULT** (an engine-free call stays honest: `engineState:'unavailable'` +
+`engineReason`, facts and chunks zero, links in full). **ONE ask, an EXTENDED reply** — no second request: the existing
+`module:astrographer-gnosis.chunk-impact-reply` gains `facts:[{factKey, documentId, nodeId, value?, citations:[{documentId,nodeId}],
+updatedAt, home:boolean, citesChunk:boolean}]`, **bounded to 60**, derived by the answerer from **TWO** of its own filtered fact reads —
+one reverse-filtered to the exact chunk (`citedDocumentId` + `citedNodeId`) and one home-filtered (`documentId`); the engine's filters do
+the selection, so there is no page walk (why it is ≤2 calls, not N: the fact route is *filtered*, unlike the wiki-wide edge route).
+**Two reason words, wired into the ruled precedence** (`broken-link > blocks-delete > links-to > linked-from > **fact-home** >
+**fact-citation** > crosslinked-by > crosslinks-to > sibling-section > parent-section`): `fact-home` = the fact LIVES at the asked node
+(its text changed), `fact-citation` = it is GROUNDED there (its grounding changed). Both carry `basis:'fact'`, union into the item's
+`bases`, attach the matched rows to the item (`item.facts`), and count as `counts.factHome`/`counts.factCitation`.
+**A real merged answer** (`verify:gnosis`, the E1b fixture): the item is the document, `reason:'fact-citation'`, `bases:['chunk','fact']`,
+`facts:[{factKey:'e1b-fact-c1-only', home:false, citesChunk:true, value:'grounded in the FIRST chunk'}]` — the sibling-section chunk word
+lost to the fact word (it is ranked lower), and the fact citing `c2` is absent.
+**A fact item does NOT mark the bundle `externalPending`** (its meaning is unchanged): the fact's home DOCUMENT is a corpus document, so a
+commit writes and lands it; what has no route at all is the fact's own value update (ER-01W: UPDATE/DELETE are lib-only), which no bundle
+count could ever discharge — so the fact-derived bundle item carries its fact KEYS (`facts:[factKey…]`, an optional ninth member, absent
+on every other item) as its evidence instead.
+⚠ **The measured limit, recorded not papered over: `fact-home` has no LIVE arm on this engine.** `create_fact` derives a fact's home node
+as `fact-<factKey>` (`../Gnosis/src/relate/store.rs:5279`) and the create route carries no `node_id`, so no fact can be homed AT a chunk;
+the home leg is still asked (it is the only route by which the word can ever be true) and every live row answers `home:false` honestly. The
+reason word, its precedence and its counts are pinned deterministically in `verify-corpus-unit` against a scripted reply. The engine ask is
+filed in `engine-requests/ER-01-fact-read-surface.md`.
+**The cache rule, and the fact-create MISS.** The per-document cache is still keyed `(corpusRevision, watermark)`; the reply's `watermark`
+is now the COMPOSITE `e<edge-cursor>:facts-<commit-epoch>`, so the epoch names both reads it depends on. A fact create cannot move either
+member the corpus observes (the corpus learns a watermark only FROM a reply), so the invalidation is the WRITE EVENT: `gnosis_fact_create`
+emits its existing quiet `gnosis-changed {op:'createFact', value}` and the corpus drops every cached reply — the next `rag_impact` asks
+again and the new fact is visible at once (measured live; pinned deterministically in `verify:corpus-unit` E1b-12). A fact written by a
+process outside this app is invisible to the cache (it is as fresh as the last thing the app observed) — a foreign writer is caught only by
+the next revision bump or another document's reply.
 
 ## 5. Unit C5 — markers (last, cheap)
 
@@ -303,7 +334,7 @@ crosslinks-to > sibling-section > parent-section`. The neighbourhood is ONE hop 
 ever**; a per-document cache keyed `(corpusRevision, watermark)`, bounded to 32 documents, observable as `cache:'hit'|'miss'`; the consumer
 owns absence — 3000 ms → `engineState:'unavailable'` + `engineReason:'no-reply'`, and a late reply fills the NEXT call's cache only. A
 chunk item carries `basis:'chunk'`, `bases`, and `unstable:true` for a `#pre/` chunk. `cascade_create` takes the same basis, records
-`engineState`/`engineReason` (M4), and keeps excluding the root. **`facts` stays cut (ER-01).** Measured: `verify` 813/813, corpus-unit 64/64,
+`engineState`/`engineReason` (M4), and keeps excluding the root. **`facts` stays cut (ER-01)** *(superseded `2026-12-17` by E1b)*. Measured: `verify` 813/813, corpus-unit 64/64,
 gnosis 79/79. **Open defect D-79:** `persistCascades` never lands (a durable family root written through the address door), so bundles are
 activation-local until that is fixed.
 
@@ -316,3 +347,21 @@ reads the committed bundle back (`verify:cascade-persist` 10/10), corpus-unit 84
 crossing admits no `null`, and an open bundle has `preImages: null` — `ValueRefusedAtBoundary`, not a family-root refusal (D-79's corrected
 cause; the unprintable refusal is D-80).
 
+
+**E1b landed `2026-12-17` (§4 closed) — the `facts` basis, and the last clause of the goal.** `astrographer-corpus` **1.6.0** +
+`astrographer-gnosis` **1.6.0**. `rag_impact`/`cascade_create` take `basis:['links','chunks','facts']` (all three by DEFAULT — an
+engine-free call answers in full for links, zero for chunks/facts, with `engineState`/`engineReason` on the answer). The facts ride the
+EXISTING one request: the reply gains `facts:[…]` (≤60) from **two** engine-filtered fact reads (the reverse `(citedDocumentId,
+citedNodeId)` leg and the home `documentId` leg), the precedence gains `fact-home > fact-citation` between `linked-from` and
+`crosslinked-by`, `counts` gains `factHome`/`factCitation`, the impact item carries its matched fact rows and a bundle item its fact KEYS.
+**Measured:** `verify:corpus-unit` **99/99** (87 + 12: the third basis, both reason words, the precedence, the counts, the untrusted-row
+filter, the one-ask rule, the cache hit/bump/fact-create arms, the old-peer arm, the two degradation arms and the two cascade arms),
+`verify` **845/845**, `verify:gnosis` **112/112** (105 + 7), cascade-persist 10, event 15, panes 4, display 7, rich 195, template 14,
+paths 19, preflight GREEN, typecheck clean, **`rm -rf profile && npm run check` exit 0 (978 PASS rows)**. Red first: corpus-unit
+**11 FAIL** (of 98), `verify` **4 FAIL** (of 845 — the two facts-basis rows, the default-basis row and the cascade row that asks it),
+`verify:gnosis` **5 FAIL** (of 112). **Two adjudications:** (1) `fact-home` has **no live arm** — the engine derives a fact's home node as
+`fact-<factKey>` (`../Gnosis/src/relate/store.rs:5279`) and the create route has no `node_id`, so no fact can be homed at a chunk; the
+live row measures the honest `home:false` and the word is pinned in the node harness against a scripted reply, with the ask filed in
+`engine-requests/ER-01-fact-read-surface.md`; (2) **the cache's fact-create miss is an EVENT, not a watermark move** — the corpus only
+learns a watermark from a reply, so `gnosis_fact_create` emits its existing quiet `gnosis-changed {op:'createFact'}` and the corpus drops
+its cached replies (the composite watermark still names both reads the reply depends on).

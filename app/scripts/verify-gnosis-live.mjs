@@ -654,7 +654,7 @@ try {
     const c3Merged = await corpusCall('rag_impact', { documentId: c3AId })
     const c3MergedIds = (Array.isArray(c3Merged?.items) ? c3Merged.items : []).map((item) => item?.documentId)
     check('C3 live: the merged answer keeps ONE item per document and unions `bases` (home is links-to AND crosslinks-to)',
-      (c3Merged?.basis ?? []).join(',') === 'links,chunks'
+      (c3Merged?.basis ?? []).join(',') === 'links,chunks,facts'
         && new Set(c3MergedIds).size === c3MergedIds.length
         && Array.isArray(c3Item(c3Merged, 'home')?.bases) && c3Item(c3Merged, 'home').bases.join(',') === 'link,chunk'
         && c3Item(c3Merged, 'home')?.reason === 'links-to' && c3Item(c3Merged, 'home')?.basis === 'link'
@@ -989,6 +989,116 @@ try {
       e1cGhostHome?.status === 'refused' && e1cGhostHome.reason === 'document-unknown'
         && typeof e1cGhostHome.message === 'string' && e1cGhostHome.message !== '',
       JSON.stringify(e1cGhostHome).slice(0, 280))
+    // ---- E1b (`SPEC-impact-cascade` §4, closed): THE FACTS BASIS AGAINST A LIVE ENGINE -------------------------------
+    // The goal's last unbuilt clause is *"flag what related documents/paragraphs/facts may need updating"*. E1a made facts
+    // READABLE and E1c made them WRITABLE, so the basis can now be measured rather than parked: `rag_impact` asks the SAME
+    // one request and `astrographer-gnosis` answers the EXTENDED reply (`facts:[…]`) from TWO of its own fact reads — one
+    // reverse-filtered to the exact chunk (`citedDocumentId` + `citedNodeId`) and one home-filtered (`documentId`).
+    //
+    // **THE DISCRIMINATION IS THE WHOLE UNIT.** Two facts on the SAME document, each citing a DIFFERENT chunk: the ask for
+    // `c1` must return the `c1` fact with `reason:'fact-citation'` and must NOT carry the `c2` fact. A presence-only row
+    // would pass while both facts came back.
+    //
+    // **THE MEASURED LIMIT — `fact-home` HAS NO LIVE ARM (adjudicated, not worked around).** The engine DERIVES a fact's
+    // home node as `fact-<factKey>` (`../Gnosis/src/relate/store.rs:5279`; the create route has no `node_id` field), and the
+    // home FILTER is on the home DOCUMENT — so no fact can be homed AT a chunk, and the word `fact-home` can only fire on a
+    // reply whose row says `home:true`. The row below measures that honestly (the home leg is ASKED, and it does not
+    // over-report: every fact homed in the queried document carries `home:false`); the reason word itself is pinned
+    // deterministically in `verify:corpus-unit` (E1b-2/E1b-3) against a scripted reply. The engine gap is filed in
+    // `engine-requests/ER-01-fact-read-surface.md`.
+    const e1bMade = await corpusCall('create_document', { title: 'E1b Fact Impact', folder: 'Guides' })
+    const e1bCorpusId = e1bMade?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: e1bCorpusId, body: '# Theta\ntheta body\n\n## Theta Child\nchild body' })
+    await sleep(1_000)
+    let e1bEngineId = ''
+    for (let attempt = 0; attempt < 12 && e1bEngineId === ''; attempt += 1) {
+      await syncNow()
+      e1bEngineId = await engineDocByTitle('E1b Fact Impact')
+      if (e1bEngineId === '') await sleep(400)
+    }
+    const e1bChunkA = e1bCorpusId + '/c1'
+    const e1bChunkB = e1bCorpusId + '/c2'
+    const e1bLedger = ((await corpusCall('rag_get_document', { documentId: e1bCorpusId }))?.document?.chunks ?? [])
+      .filter((chunk) => typeof chunk.hash === 'string' && chunk.hash !== '').map((chunk) => chunk.chunkId)
+    check('E1b live: the two-chunk fixture is mirrored, so the facts below cite REAL engine chunks (<doc>/c1 and <doc>/c2)',
+      e1bCorpusId !== '' && e1bEngineId !== '' && e1bLedger.join(',') === e1bChunkA + ',' + e1bChunkB,
+      JSON.stringify({ corpusId: e1bCorpusId, engineId: e1bEngineId, ledger: e1bLedger }).slice(0, 300))
+    const e1bKeyA = 'e1b-fact-c1-only'
+    const e1bKeyB = 'e1b-fact-c2-only'
+    const e1bMadeA = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: e1bEngineId, factKey: e1bKeyA, value: 'grounded in the FIRST chunk',
+      citations: [{ documentId: e1bEngineId, nodeId: e1bChunkA }],
+    })
+    const e1bMadeB = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: e1bEngineId, factKey: e1bKeyB, value: 'grounded in the SECOND chunk',
+      citations: [{ documentId: e1bEngineId, nodeId: e1bChunkB }],
+    })
+    const e1bFactItem = (answer, documentId) => (Array.isArray(answer?.items) ? answer.items : []).find((item) => item?.documentId === documentId)
+    const e1bFactKeys = (item) => (Array.isArray(item?.facts) ? item.facts : []).map((row) => row?.factKey).sort()
+    check('E1b live: both facts are CREATED on the engine (a fact citing each chunk of the same document)',
+      e1bMadeA?.status === 'created' && e1bMadeB?.status === 'created',
+      JSON.stringify({ a: e1bMadeA?.status ?? e1bMadeA, b: e1bMadeB?.status ?? e1bMadeB }).slice(0, 300))
+    // THE ASK: `basis:['facts']` ALONE, at the exact chunk `c1`. One request, one engine-side pair of fact reads.
+    const e1bMark = await c3Mark()
+    const e1bC1 = await corpusCall('rag_impact', { documentId: e1bCorpusId, nodeId: e1bChunkA, basis: ['facts'] })
+    const e1bC1Requests = await c3AskRows(e1bMark)
+    const e1bRootItem = e1bFactItem(e1bC1, e1bCorpusId)
+    check('E1b live (the discrimination): a fact citing c1 is returned for c1 with reason fact-citation, and the fact citing c2 is NOT returned',
+      e1bC1?.status === 'answered' && e1bC1?.engineState === 'ok'
+        && e1bRootItem?.reason === 'fact-citation' && e1bRootItem?.basis === 'fact'
+        && e1bFactKeys(e1bRootItem).includes(e1bKeyA) && !e1bFactKeys(e1bRootItem).includes(e1bKeyB)
+        && e1bC1?.counts?.factCitation === 1 && e1bC1?.counts?.factHome === 0,
+      JSON.stringify({ status: e1bC1?.status, engineState: e1bC1?.engineState, reason: e1bRootItem?.reason, facts: e1bFactKeys(e1bRootItem), counts: e1bC1?.counts, requests: e1bC1Requests.length }).slice(0, 400))
+    const e1bC2Mark = await c3Mark()
+    const e1bC2 = await corpusCall('rag_impact', { documentId: e1bCorpusId, nodeId: e1bChunkB, basis: ['facts'] })
+    const e1bC2Item = e1bFactItem(e1bC2, e1bCorpusId)
+    check('E1b live (the other half): the c2 ask returns the c2 fact and NOT the c1 one (each chunk answers only its own)',
+      e1bC2?.engineState === 'ok'
+        && e1bFactKeys(e1bC2Item).join(',') === e1bKeyB && !e1bFactKeys(e1bC2Item).includes(e1bKeyA)
+        && (await c3AskRows(e1bC2Mark)).length === 1,
+      JSON.stringify({ engineState: e1bC2?.engineState, facts: e1bFactKeys(e1bC2Item) }).slice(0, 320))
+    // THE HOME LEG, MEASURED HONESTLY: it is asked (the answer's cache is a MISS, so the reply was built), and it does NOT
+    // over-report — the facts above are homed in this document but at `fact-<key>`, never at the chunk.
+    check('E1b live: the home leg is asked and does not OVER-report — every fact row carries home:false (the engine derives a fact home as fact-<key>, never a chunk)',
+      (e1bRootItem?.facts ?? []).length > 0 && (e1bRootItem?.facts ?? []).every((row) => row?.home === false && typeof row?.nodeId === 'string' && row.nodeId.indexOf('fact-') === 0),
+      JSON.stringify(e1bRootItem?.facts ?? null).slice(0, 340))
+    // THE MERGED DEFAULT: all three bases, ONE item per document, `bases` unioned and the ruled precedence (a link word wins
+    // over a fact word on the same document), and the engine state on the answer.
+    const e1bMergedMark = await c3Mark()
+    const e1bMerged = await corpusCall('rag_impact', { documentId: e1bCorpusId, nodeId: e1bChunkA })
+    const e1bMergedIds = (Array.isArray(e1bMerged?.items) ? e1bMerged.items : []).map((item) => item?.documentId)
+    check('E1b live: the DEFAULT basis is all three and the merged answer keeps ONE item per document with `bases` unioned',
+      (e1bMerged?.basis ?? []).join(',') === 'links,chunks,facts'
+        && e1bMerged?.engineState === 'ok'
+        && new Set(e1bMergedIds).size === e1bMergedIds.length
+        && Array.isArray(e1bFactItem(e1bMerged, e1bCorpusId)?.bases)
+        && e1bFactItem(e1bMerged, e1bCorpusId).bases.indexOf('fact') >= 0
+        && typeof e1bMerged?.counts?.factCitation === 'number',
+      JSON.stringify({ basis: e1bMerged?.basis, ids: e1bMergedIds, root: e1bFactItem(e1bMerged, e1bCorpusId) ?? null, counts: e1bMerged?.counts }).slice(0, 400))
+    // THE CACHE, AND THE FACT-CREATE MISS (the contract's cache rule): a repeated call is a HIT with NO second request — and
+    // a fact CREATE moves the reply's watermark (the fact page's commit sequence rides it), so the NEXT call MISSES. That is
+    // how a new fact becomes visible without a corpus edit.
+    const e1bRepeatMark = await c3Mark()
+    const e1bRepeat = await corpusCall('rag_impact', { documentId: e1bCorpusId, nodeId: e1bChunkA })
+    const e1bRepeatRequests = await c3AskRows(e1bRepeatMark)
+    const e1bThird = await engineCall('gnosis_fact_create', {
+      wikiId: factHome, documentId: e1bEngineId, factKey: 'e1b-fact-c1-extra', value: 'a second fact on the FIRST chunk',
+      citations: [{ documentId: e1bEngineId, nodeId: e1bChunkA }],
+    })
+    const e1bAfterCreate = await corpusCall('rag_impact', { documentId: e1bCorpusId, nodeId: e1bChunkA, basis: ['facts'] })
+    const e1bAfterItem = e1bFactItem(e1bAfterCreate, e1bCorpusId)
+    check('E1b live (the cache rule): a repeated call is cache:hit with NO second request, and a FACT CREATE (the peer\'s quiet gnosis-changed {op:createFact}) drops the cached replies so the next call MISSES and sees the new fact',
+      e1bRepeat?.cache === 'hit' && e1bRepeatRequests.length === 0
+        && e1bThird?.status === 'created'
+        && e1bAfterCreate?.cache === 'miss'
+        && e1bFactKeys(e1bAfterItem).includes('e1b-fact-c1-extra') && e1bFactKeys(e1bAfterItem).includes(e1bKeyA)
+        && !e1bFactKeys(e1bAfterItem).includes(e1bKeyB),
+      JSON.stringify({ repeat: e1bRepeat?.cache, repeatRequests: e1bRepeatRequests.length, created: e1bThird?.status ?? e1bThird, after: e1bAfterCreate?.cache, facts: e1bFactKeys(e1bAfterItem) }).slice(0, 400))
+    // CLEANUP: no fact delete route exists, so the facts stand (the bridge mints a fresh store per run); the engine
+    // document goes, and then the corpus record.
+    if (e1bEngineId !== '') await engineCall('gnosis_document_delete', { documentId: e1bEngineId })
+    if (e1bCorpusId !== '') await corpusCall('delete_document', { documentId: e1bCorpusId })
+
     // NO FACT DELETE ROUTE EXISTS, so the created facts stand: the store is fresh per bridge run (the bridge mints one), which
     // is why leaving them is correct rather than convenient.
     console.log(`[verify-gnosis] fact write: created '${e1cKeyOne}' + '${e1cKeyTwo}' citing ${e1cChunkA} and ${e1cChunkB} (no fact delete route exists — the store is fresh per run)`)

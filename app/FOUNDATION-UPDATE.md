@@ -1,5 +1,80 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-FORTIETH UPDATE — E1b: the `facts` basis — the goal's last clause is built (2026-12-17)
+
+**The unit.** *"flag what related documents/paragraphs/**facts** may need updating"* had one unbuilt word in it. E1a made facts READABLE and
+E1c made them WRITABLE, so the impact answer can finally be grounded in them: `rag_impact`/`cascade_create` take
+**`basis:['links','chunks','facts']`**, all three by DEFAULT, and a fact now implicates the document whose fact it is. `astrographer-corpus`
+**1.5.0 → 1.6.0** (181,033 → **187,687 B**), `astrographer-gnosis` **1.5.0 → 1.6.0** (121,464 → **131,105 B**). No new tool, no new pane,
+no new event, no `requests` change: the SAME one request, a wider answer.
+
+**1 — ONE ASK, AN EXTENDED REPLY (the whole extension, verbatim).** `module:astrographer-corpus.chunk-impact-request` is unchanged. Its
+answer gains one member:
+
+```
+module:astrographer-gnosis.chunk-impact-reply
+{ requestId,
+  neighbours: [{documentId, nodeId, kind, direction, state?}],      // unchanged (C3)
+  facts: [{ factKey, documentId, nodeId, value?, citations:[{documentId, nodeId}],
+            updatedAt, home:boolean, citesChunk:boolean }],          // NEW, ≤60
+  watermark?,                                                       // now "e<edge-cursor>:facts-<commit-epoch>"
+  reason? }
+```
+
+`documentId` on a fact row is the fact's HOME document **in the corpus's own ids** (the engine document id is translated through
+`gnosisMirror.docs`; a citation's document is projected from its node id's own `<doc>/c<n>` prefix), `nodeId` is the engine's DERIVED home
+node, `home` says the home node IS the asked chunk and `citesChunk` says one citation names it exactly. A row that claims neither is
+dropped, and so is a row with no `factKey` — the reply is another module's, i.e. untrusted input.
+
+**2 — THE ANSWERER MAKES TWO ENGINE READS, NEVER N.** The citation leg is `gnosis_fact_list {citedDocumentId, citedNodeId}` (ER-01's
+reverse filter — the *pair* narrows the whole wiki's fact table to the facts citing that exact chunk); the home leg is
+`gnosis_fact_list {documentId}` (the HOME filter), from which only the row whose home node is the asked node survives. Both are
+engine-FILTERED reads, so there is no page walk (unlike the wiki-wide `/wikis/:id/edges` that C3 must page), which is why the cost is
+**≤2 calls per ask, always** — one page each, deduplicated by `factKey`, the reply bounded to 60.
+
+**3 — TWO REASON WORDS IN THE RULED PRECEDENCE.** `broken-link > blocks-delete > links-to > linked-from > **fact-home** >
+**fact-citation** > crosslinked-by > crosslinks-to > sibling-section > parent-section`. `fact-home` = the fact LIVES at the asked node (its
+text changed); `fact-citation` = it is GROUNDED there (its grounding changed). Both carry `basis:'fact'`, union into the item's `bases`,
+attach the matched rows to the item (so the flag is actionable in one read, `value` included), and are counted as
+`counts.factHome`/`counts.factCitation`. A real merged answer from the live battery: the item `reason:'fact-citation'`,
+`bases:['chunk','fact']`, `facts:[{factKey:'e1b-fact-c1-only', home:false, citesChunk:true, value:'grounded in the FIRST chunk'}]` — the
+sibling-section chunk word lost to the fact word, because it ranks lower.
+
+**4 — THE DISCRIMINATION (the point of the unit, measured).** Two facts on ONE document, each citing a DIFFERENT chunk: the ask for `c1`
+returns the `c1` fact with `reason:'fact-citation'` and **not** the `c2` one; the ask for `c2` returns only its own. A presence-only row
+would pass while both came back. Measured live (`{"facts":["e1b-fact-c1-only"]}` / `{"facts":["e1b-fact-c2-only"]}`).
+
+**5 — THE CACHE RULE, AND THE FACT-CREATE MISS.** The per-document cache is still `(corpusRevision, watermark)`; the reply's watermark is
+now the COMPOSITE `e<edge-cursor>:facts-<commit-epoch>`, naming BOTH reads the reply depends on. **A watermark alone cannot make a fact
+create miss** (measured, not assumed): the corpus only learns a watermark *from* a reply, so a move it never observes cannot invalidate an
+entry. The invalidation is therefore the WRITE EVENT — `gnosis_fact_create` emits its existing quiet `gnosis-changed {op:'createFact',
+value}` and the corpus drops every cached reply, so the next `rag_impact` asks again and sees the new fact (`cache:'miss'`, measured). A
+fact written by a process outside this app stays invisible to the cache: it is as fresh as the last thing the app observed.
+
+**6 — THE CASCADE, AND `externalPending` (its meaning is unchanged).** `cascade_create` takes the same bases; a fact-derived item is an
+ordinary per-document item (the bundle stays per-document, the root is still excluded, `engineState`/`engineReason` are still recorded) and
+it gains ONE OPTIONAL member — `facts:[factKey…]`, absent on every other item — because a durable review artifact that says only
+"fact-citation" cannot say which fact. **It does NOT increment `externalPending`:** that count means "bundle items whose write cannot land",
+and a fact's home document is a corpus document that a commit writes and lands. What has no route at all is the fact's own VALUE update
+(ER-01W: UPDATE/DELETE are lib-only), and no bundle count could discharge an engine write that does not exist — the item's `facts` evidence
+is what tells an operator the engine-side work is theirs.
+
+**7 — THE MEASURED LIMIT (adjudicated, filed, not worked around).** `fact-home` has **no live arm**: `create_fact` DERIVES a fact's home
+node as `fact-<factKey>` (`../Gnosis/src/relate/store.rs:5279`) and the create route carries no `node_id`, so no fact can be homed at a
+chunk. The home leg is still asked (it is the only route by which the word can ever be true, and the cache depends on its watermark) and
+every live row answers `home:false` by name; the word, its precedence and its counts are pinned deterministically in
+`verify:corpus-unit` against a scripted reply. The engine ask (a settable home node) is filed in
+`engine-requests/ER-01-fact-read-surface.md`.
+
+**8 — GATE (sequential, one instance at a time; from `app/`).** Red first: `verify:corpus-unit` **11 FAIL** (of 98), `verify` **4 FAIL**
+(of 845 — the two facts-basis rows, the default-basis row, and the cascade row that now asks all three), `verify:gnosis` **5 FAIL** (of
+112). Green after: `typecheck` clean, `verify:paths` **19/19**, `verify:corpus-unit` **99/99** (87 + 12), `verify` **845/845**,
+`verify:cascade-persist` **10/10**, `verify:event` **15/15**, `verify:panes` **4/4**, `verify:display` **7/7**, `verify:rich` **195/195**,
+`verify:gnosis` **112/112** (105 + 7), `verify:template` **14/14**, and **`rm -rf profile && npm run check` exit 0 — 978 PASS rows**,
+preflight GREEN. **Layers (RCA-12):** the merge/precedence/counts/invalidation rows are the module-half (pure, against the DEPLOYED
+artifact with the test owning the bus); the discrimination, the two fact reads and the fact-create miss are the assembled app through MCP
+against the REAL engine; the degradation arms are the assembled app with NO bridge.
+
 ## HUNDRED-AND-THIRTY-NINTH UPDATE — A1: the pane declaration states its PLACE and its SIZE, and `provident-electron@0.1.11` is adopted (2026-12-17)
 
 **The unit.** ONE adoption plus the two declarations it buys: the deployment moves from the published `provident-electron@0.1.10` to the

@@ -1,5 +1,28 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-FORTIETH UPDATE `2026-12-17` (E1b — the `facts` basis: the goal's last clause is built).** `astrographer-corpus`
+> **1.5.0 → 1.6.0** (181,033 → **187,687 B**) + `astrographer-gnosis` **1.5.0 → 1.6.0** (121,464 → **131,105 B**). `rag_impact` and
+> `cascade_create` take **`basis:['links','chunks','facts']`** with **all three as the DEFAULT** (engine-free call: links in full,
+> chunks/facts zero, `engineState` + `engineReason` on the answer). **ONE ask, an extended reply** — the existing
+> `module:astrographer-gnosis.chunk-impact-reply` gains `facts:[{factKey, documentId, nodeId, value?, citations, updatedAt, home,
+> citesChunk}]` (**≤60**), derived by the answerer from **TWO** engine-filtered fact reads (the reverse `(citedDocumentId,citedNodeId)`
+> leg + the home `documentId` leg — filtered, so no page walk: ≤2 calls per ask, never N). **Two reason words** in the ruled precedence,
+> between `linked-from` and `crosslinked-by`: **`fact-home`** (the fact LIVES at the asked node) **> `fact-citation`** (it is GROUNDED
+> there); both carry `basis:'fact'`, union into `bases`, attach their rows to the item (`item.facts`, `value` included) and count as
+> `counts.factHome`/`counts.factCitation`. The impact item carries its fact evidence, and a **fact-derived bundle item** gains its fact
+> KEYS (`facts:[factKey…]`, an optional ninth member, absent elsewhere); **`externalPending` does NOT move** — its meaning (items whose
+> write cannot land) is unchanged and a fact's home document IS writable, while the fact's own value update has no route at all (ER-01W).
+> **The cache:** still `(corpusRevision, watermark)`, the watermark now the composite `e<edge-cursor>:facts-<commit-epoch>`; a fact create
+> cannot move a member the corpus observes, so `gnosis_fact_create` emits its existing quiet **`gnosis-changed {op:'createFact'}`** and the
+> corpus drops its cached replies (the next call MISSES and sees the new fact — measured). **The discrimination, measured live:** two facts
+> on ONE document citing DIFFERENT chunks — the `c1` ask returns only the `c1` fact (`reason:'fact-citation'`) and the `c2` ask only its
+> own. **Measured limit (adjudicated + filed):** `fact-home` has **no live arm** — the engine derives a fact's home node as
+> `fact-<factKey>` (`../Gnosis/src/relate/store.rs:5279`) with no `node_id` on the create route, so the live rows answer `home:false` by
+> name and the word is pinned deterministically (`verify:corpus-unit` E1b-2/E1b-3); the ask is in ER-01. No new tool, pane, event or
+> `requests` entry. Rows: **845** main (unchanged: three rows rewritten and one call widened, none added), corpus-unit **99** (+12), gnosis **112** (+7),
+> cascade-persist 10, event 15, panes 4, display 7, rich 195, template 14, paths 19, preflight GREEN, typecheck clean, **`rm -rf profile
+> && npm run check` exit 0 (978 PASS rows)**.
+>
 > **HUNDRED-AND-THIRTY-NINTH UPDATE `2026-12-17` (A1 — the pane declaration states its PLACE and its SIZE; `provident-electron@0.1.11`
 > adopted).** The deployment moves from the published `0.1.10` to the published **`0.1.11`** (`^0.1.11`; tarball
 > `033631ac08ea8269debd633aa0affe36a7ad298b`, 20 files / 7,435,462 B, its `dist` **byte-identical** to the foundation tree at `7d68d83`
@@ -1048,8 +1071,13 @@ agent-facing, so a field is SURFACED when the same quantity is on screen from it
 | `watermark` | `rag_impact` — NON-UI: the engine epoch the cache is keyed by; a diagnostic |
 | `bases` | `rag_impact` item — SURFACED by `corpus-impact-slot-<i>` `data-bases` (emitted only when the union says more than the single `basis` word can) |
 | `unstable` | `rag_impact` item — SURFACED by `corpus-impact-slot-<i>` `data-unstable="1"` + ` · positional` in the row text (the C1a re-check warning) |
+| `basis` (`chunk`/`fact`) | `rag_impact` item — SURFACED by `corpus-impact-slot-<i>` `data-basis="chunk"|"fact"`: a row implicated by the ENGINE (a neighbouring chunk, or a fact grounded in / homed at the asked one) says so, because its evidence is not in the corpus's own link graph. `link` emits no `data-basis` (the pane's ordinary rows are the links) |
 | `chunkBasis` | `rag_impact` counts — NON-UI: how many items the chunk basis touched (a merged item's one reason word can hide it) |
 | `crosslinkedBy`/`crosslinksTo`/`siblingSection`/`parentSection` | `rag_impact` counts — NON-UI: per-reason item counts; the reason is already on each row |
+| `factHome`/`factCitation` | `rag_impact` counts — NON-UI: the two fact-basis reason counts (E1b). A merged item's one reason word can hide that a fact also implicated it — `bases` names the union on the item, the counts name the answer |
+| `facts` (impact item) | `rag_impact` item — NON-UI: the matched fact rows behind the item (`[{factKey, nodeId, home, citesChunk, value?}]`), so a `fact-citation`/`fact-home` reason is auditable in ONE read rather than a second `gnosis_fact_get` per row. Present only on an item a fact reached |
+| `facts` (bundle item) | `cascade_create` item — NON-UI: the fact KEYS behind a fact-derived item, an OPTIONAL ninth member (absent on every other item) for the same reason the eight fixed members exist: a durable review artifact's item must defend itself. `externalPending` is untouched by it — a fact's home document is a corpus document a commit lands |
+| `home`/`citesChunk` (a fact row) | the reply's fact rows (`chunk-impact-reply`) — NON-UI: `home` = the fact's home node IS the asked chunk (its text changed), `citesChunk` = a citation names it exactly (its grounding changed). The reason word the consumer derives from them is on the impact item; no pane renders a fact row |
 | `chunks` | `rag_get_document`/`rag_list_documents` document record — NON-UI: the per-document chunk ledger `[{chunkId, headingPath, hash, start, end}]`, with a retained `hash:''` row for a vanished section. No pane shows a chunk identity (the stage renders the body, the tree a title per document); it exists so a fact can cite `(documentId, chunkId)` across a replace-only wire and so an orphaned citation is detectable (SPEC-impact-cascade §3, scheme D). Not caught by `pinFields` because it is nested inside `document`/`documents`, not a top-level answer key |
 | `renamed` | `edit_set_content` (and the other body writes) — NON-UI: the ledger's verdict on a body write. A rename names the chunk whose path moved while its id stood, so a citing fact can be re-pointed deliberately; nothing on screen shows chunk identity |
 | `vanished` | `edit_set_content` (and the other body writes) — NON-UI: the chunks whose ledger entry is now retained with `hash:''`; the operator sees the body change, the agent sees the citation risk |
