@@ -102,3 +102,8 @@ this engine cannot produce. The consumer ships the word anyway (the precedence, 
 document-scoped by construction — either answer closes the gap; only the first makes a chunk-homed fact expressible.
 
 **Still parked (unchanged):** E3's `Cites` edge; fact UPDATE/DELETE (no route).
+
+**Successor `2026-12-17`:** the two gaps this surface left — a settable fact **home node** and a fact **update/delete** — are filed as
+`ER-02-fact-home-and-update.md`. E1c consumed create (`13f9fda`); ER-02 is what turns *"this fact needs re-pointing"* into something a
+consumer can actually do.
+
