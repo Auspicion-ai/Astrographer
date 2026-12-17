@@ -370,14 +370,16 @@ const entry = `function (ctx) {
   }
   // THE BUSY GATE'S RECEIPT: when a mutation is refused \`corpus-busy\`, the operator (and the battery) can see WHICH tool
   // hit it and HOW LONG the write in flight had been pending — a healthy write is single-digit ms, so a three-digit
-  // number names a stuck door rather than normal jitter.
+  // number names a stuck door rather than normal jitter. \`note\` is the retry's own receipt (D-82): the first look says
+  // how long the retry will wait, the second says the writer is stuck.
+  function busyReceipt(toolLabel, note) {
+    var pendingMs = writeStartedAt === 0 ? -1 : Date.now() - writeStartedAt;
+    ctx.log('corpus', 'gate: corpus-busy on ' + String(toolLabel) + (typeof note === 'string' && note !== '' ? ' (' + note + ')' : '') + ' — the write started by ' + String(writeBy) + ' has been pending ' + String(pendingMs) + 'ms');
+    return pendingMs;
+  }
   function gateForMutation(toolLabel) {
     if (corpusState === 'loading') return { status: 'refused', reason: 'corpus-loading' };
-    if (busy) {
-      var pendingMs = writeStartedAt === 0 ? -1 : Date.now() - writeStartedAt;
-      ctx.log('corpus', 'gate: corpus-busy on ' + String(toolLabel) + ' — the write started by ' + String(writeBy) + ' has been pending ' + String(pendingMs) + 'ms');
-      return { status: 'refused', reason: 'corpus-busy' };
-    }
+    if (busy) { busyReceipt(toolLabel, ''); return { status: 'refused', reason: 'corpus-busy' }; }
     return null;
   }
   function refusalFor(answer, receipt) {
@@ -397,19 +399,36 @@ const entry = `function (ctx) {
   }
   // **THE GATE ON EVERY MUTATING TOOL (F3/D-75)**: one wrapper, so no corpus write can happen against the authored seed
   // while the durable read is in flight, and no second mutation can interleave with a commit that is await-ing its receipt.
+  // **D-82 — ONE BOUNDED RETRY ON \`corpus-busy\`.** The only ASYNCHRONOUS corpus writer is the shell's coalesced trailing
+  // content save (250 ms \`scheduleContentSave\` → \`module:astrographer-shell.save\` → this module's \`edit_set_content\`),
+  // which the boot-open paint schedules and every \`corpus-changed\` repaint re-schedules — so an AGENT mutation can arrive
+  // while that write is 1 ms old. On a fresh profile that killed \`verify\` at check 183 (\`create_document\` refused, the
+  // next line read \`undefined.id\`). A healthy write is single-digit ms, so ONE retry after a SHORT BOUNDED backoff
+  // (\`BUSY_RETRY_MS\` = 60 ms) lets the in-flight write settle. A write still in flight on the SECOND look is a genuinely
+  // stuck door and STILL answers \`corpus-busy\`: the retry is a grace, never a disabled gate, and \`corpus-loading\` is
+  // never retried (a seed-time readiness gate is not transient). The cascade tools keep the immediate gate (D-82 is about
+  // the mutating wrapper; the unit battery pins the cascade's refusal unchanged).
+  var BUSY_RETRY_MS = 60;
+  function attemptMutation(name, handler, args, retried) {
+    if (corpusState === 'loading') return { status: 'refused', reason: 'corpus-loading' };
+    if (busy) {
+      busyReceipt(name, retried ? 'the second look still finds it — a stuck writer' : 'retrying once in ' + String(BUSY_RETRY_MS) + 'ms');
+      if (retried) return { status: 'refused', reason: 'corpus-busy' };
+      return new Promise(function (resolve) { setTimeout(resolve, BUSY_RETRY_MS); }).then(function () {
+        return attemptMutation(name, handler, args, true);
+      });
+    }
+    var before = snapshotText();
+    pendingDelta = null;
+    pendingLabel = name;
+    var answer = handler(args);
+    if (answer !== null && typeof answer === 'object' && typeof answer.then === 'function') {
+      return answer.then(function (value) { return settleMutation(value, before); });
+    }
+    return settleMutation(answer, before);
+  }
   function mutating(name, handler) {
-    ctx.tool(name, function (args) {
-      var gate = gateForMutation(name);
-      if (gate !== null) return gate;
-      var before = snapshotText();
-      pendingDelta = null;
-      pendingLabel = name;
-      var answer = handler(args);
-      if (answer !== null && typeof answer === 'object' && typeof answer.then === 'function') {
-        return answer.then(function (value) { return settleMutation(value, before); });
-      }
-      return settleMutation(answer, before);
-    });
+    ctx.tool(name, function (args) { return attemptMutation(name, handler, args, false); });
   }
   // **F3 — THE READINESS GATE'S SOURCE** (D-75). Until this read SETTLES, byId is the authored SEED; a mutation in that
   // window would persist the seed over the durable corpus, so every mutating tool is refused corpus-loading until it
@@ -2765,7 +2784,10 @@ const manifest: AppModuleManifest = {
   // 1.1.0 — U7b: the shell's three duplicate corpus-content panes retired INTO this module: its tree/cross-links/history
   // panes now carry the shell's unique features (the Recent section, the persisted folder collapse, the row open route) and
   // the tree's view state lives in this module's own `corpus-view` family.
-  version: '1.4.0',
+  // 1.5.0 — R1 (`2026-12-16`): the `corpus-busy` gate retries a mutating tool ONCE after `BUSY_RETRY_MS` (60 ms) and still
+  // refuses when the second look finds the writer; closes D-82 (the shell's coalesced trailing save, 1 ms old, used to
+  // kill a fresh-profile `verify` at check 183). No tool, pane, event or answer field changed.
+  version: '1.5.0',
   // THE DEPENDENCY EDGE THE MENU CONTRIBUTION NEEDS (C-6/CH-185): a module may inject items into the 'menus' pane's slots
   // only when it requires 'menus', and the item's role must be one of its OWN declared tools.
   requires: { modules: [{ name: 'menus', versionRange: '>=1' }] },

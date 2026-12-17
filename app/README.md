@@ -48,8 +48,8 @@ modules above. The paragraphs below explain the pre-split rationale and no longe
 ```sh
 npm run deploy      # npm run build:foundation + app modules + runtime assembly
 npm run preflight   # the boot gate: bare-import resolution + a 15s live boot (runs before every battery)
-npm run verify:paths  # the app resolves every path inside the repo
-npm run check       # typecheck + the main suite (832) + the event battery (15)
+npm run verify:paths  # the path audit + the retired-name guard (19 checks): every path resolves inside the repo
+npm run check       # the FRESH-PROFILE gate: preflight (live boot) + verify:paths + typecheck + the main suite (832) + corpus-unit (87) + event (15)
 npm run verify:panes # the LIVE pointer check: grip drag + zone-strip drag (needs a display)
 npm run verify:gnosis # the LIVE engine check: bridge + status + query + mirrored corpus + the three engine panes + the CRUD family (needs ../Gnosis built)
 npm run verify:template # the durable records across THREE boots: the template store + the workspace settings (the default document opens, the saved mode seeds the editor)
@@ -63,10 +63,17 @@ npm start           # run it for a human; MCP on http://127.0.0.1:3799/mcp
 ```
 
 `PROVIDENT_FOUNDATION=/path/to/Provident-Electron` points at another checkout.
-`PROVIDENT_DEMO_PORT=3800` changes the port. `PROVIDENT_DEMO_NO_SANDBOX=1` adds
+`PROVIDENT_APP_PORT=3800` changes the port. `PROVIDENT_APP_NO_SANDBOX=1` adds
 `--no-sandbox` in containers. `npm run verify:event` runs only the fresh-session event
-battery. `npm run reset` drops the demo profile (the seed is idempotent by module name; bump
+battery. `npm run reset` drops the app profile (the seed is idempotent by module name; bump
 the version or reset after changing a module).
+
+Both variable names are the APP's own (`R1`, 2026-12-16): the demo-era `PROVIDENT_DEMO_*`
+spellings are gone with **no back-compat alias** — this is a production build, and
+`npm run verify:paths` fails by name if either old spelling reappears under `scripts/`.
+`npm run check` passes from a CLEAN profile (`rm -rf profile && npm run check`): the corpus
+write gate's one bounded retry absorbs the shell's coalesced trailing save, so no seeding
+step and no settling boot is needed.
 
 ## What the replica does
 

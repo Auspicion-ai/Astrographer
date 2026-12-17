@@ -1,5 +1,21 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **R1 UPDATE `2026-12-16` (the demo-era env names retire; D-82's write gate retries once; D-83's clock).** `scripts/lib.mjs` and
+> `README.md`: `PROVIDENT_DEMO_PORT` → **`PROVIDENT_APP_PORT`**, `PROVIDENT_DEMO_NO_SANDBOX` → **`PROVIDENT_APP_NO_SANDBOX`**, with **no
+> back-compat alias** (a production build; the old names were misnomers), and `verify:paths` gains a **19th row** that fails by name if either
+> old spelling reappears under `scripts/` (both retired names are scanned in EVERY script, the scanner included, because each is assembled
+> from parts). `astrographer-corpus` **1.4.0 → 1.5.0**: the `corpus-busy` gate **retries a mutating tool ONCE after `BUSY_RETRY_MS` = 60 ms**
+> and still refuses `corpus-busy` when the second look also finds a writer (a grace, never a disabled gate); `corpus-loading` is never
+> retried, the cascade tools keep the immediate gate. That closes **D-82**: the shell's coalesced trailing save (250 ms `scheduleContentSave`
+> → `save` → `edit_set_content`) is 1 ms old when an agent create arrives, which on a FRESH profile killed `verify` at check 183
+> (`create_document` refused, `undefined.id` next). Rows: `corpus-unit` 84 → **87** (D-82-1 land-under-a-1-ms-write, D-82-2 two overlapping
+> agents both land, D-82-3 a stuck writer still refuses), red first with the defect's own numbers. `verify.mjs`'s cluster timeout arm:
+> `silentStarted` moved **before** `mark()`/`showGraph()` (floor not lowered) and the row also asserts the request→answer latency from the
+> request row's own `at` (**D-83**) — the retired post-poll clock read **2,599 ms** (red) on the boot the fixed shape read 3,157 ms.
+> **832** main, corpus-unit **87/87**, paths **19/19**, cascade-persist 10, event 15, panes 4, display 7, rich **193**, gnosis **91**,
+> template 14/14, preflight GREEN, typecheck clean, and **`rm -rf profile && npm run check` exit 0** (953 rows — no seeding step, no
+> settling-boot tolerance).
+>
 > **HUNDRED-AND-THIRTY-FIFTH UPDATE `2026-12-16` (E1a — the FACT reads, consuming ER-01).** `astrographer-gnosis` **1.4.0** (98,764 →
 > 110,811 B); **19 tools / 38 leaves** (`rag.gnosis_facts`, `rag.gnosis_fact`). ER-01's E1 landed on `origin/main` (`ab10d6a`, tree
 > byte-identical to the verified merge): `GET /wikis/:id/facts` (paged) and `/:fact_key`, with the home filter plus **two reverse filters**
@@ -923,7 +939,8 @@ module client code (`ctx.action`); server code is a module main half (`entry`).
 | **GNOSIS-ENGINE-SURFACE** | REPLICATED (connected + mirrored + CRUD, async) | Declared `services` + `gnosis_status`/`gnosis_query`/`gnosis_stream`/`gnosis_sync` + the eleven `gnosis.{wiki,document}` CRUD tools, each an async tool answering its settled value on the first call; the corpus is mirrored into the engine (incremental, valid doc-head/doc-end graphs) and a query returns a real snippet; `npm run verify:gnosis` **45/45** (the engine is also the registry's second STORE: `stores:'all'` merges it). The engine's wire is PINNED upstream (§17 + `tests/wire_shape.rs`) and the consumer follows it: the trace normaliser covers all four variants, and the engine's `{code,message}` error is a REFUSAL (not an empty answer). The query vocabulary is ADOPTED: `mode`/`maxHops`/`expand`/`maxParentContext`/`filters` are forwarded and `results`/`citations`/`trace`/`blockedBy` are surfaced in the module's vocabulary (raw envelope kept), the audit naming the real mode — `verify:gnosis` 34/34. |
 | **MCP-ENDPOINT-CONTRACT** — `provident.*`/`rag.*`/`edit.*`/`gnosis.*` names | REPLICATED (aliases, per owning module) | **87 module tools / 167 leaves**: the reference's **37** app tools each have a counterpart, pinned by name in §2b, and the 80 reference `rag.*` names are owned by the module that answers them (corpus 56, retrieval 4, gnosis 19, template 6) — no leaf is left with a deleted module; dynamic tools answer over BOTH stdio and HTTP. |
 | **MCP/UI EQUIVALENCE** | REPLICATED | The UI drives the same main-half tools an agent calls (`ctx.call`): an agent's create/rename/import/delete repaints the UI, and the live battery drives the engine panes' Create/Delete from the UI. |
-| **RECORD ENGINE / DISPLAY PERSISTENCE** | REPLICATED | The `session`/`workspace` families + the main-store journal + the durable corpus and template records; the `session.display` map keeps each DOCUMENT's caret/scroll (the runtime tab is one document, so per-tab is per-document) and the editor restores it on reopen — `verify:display` 5/5. |
+| **RECORD ENGINE / DISPLAY PERSISTENCE** | REPLICATED | The `session`/`workspace` families + the main-store journal + the durable corpus and template records; the `session.display` map keeps each DOCUMENT's caret/scroll (the runtime tab is one document, so per-tab is per-document) and the editor restores it on reopen — `verify:display` 7/7. |
+| **DURABILITY — the corpus write gate** | REPLICATED (host-side, `astrographer-corpus`) | One awaited durable write (`corpus.json`, revision envelope), the `corpus-loading` readiness gate and the `corpus-busy` exclusivity gate. A `corpus-busy` **mutation is retried once after a bounded backoff (`BUSY_RETRY_MS` = 60 ms)** and still answers `corpus-busy` when the writer is genuinely stuck (D-82, `2026-12-16`), so an agent write that meets the shell's coalesced trailing save lands instead of being lost — a fresh-profile `verify` used to die at check 183 on exactly that gate. `corpus-loading` is never retried; the cascade tools keep the immediate gate. Pinned by `verify:corpus-unit` **D-82-1..3** (a write 1 ms old, two overlapping agents, a stuck door). |
 | **SECURITY / AUTHORITY / IDEMPOTENCY** | FOUNDATION / HOST-ONLY | The foundation's gate/authority stand, and the security controls (token, exclusion, grants, journal cap) are HOST-ONLY by ruling (`FR-11` §4) — a module may not declare a control that writes them. A module's own SETTINGS section is expressible and used (`D-408`/`C-21`; D-11 resolved for that half). |
 | **THEME TOKENS / APP CSS** | REPLICATED | `capabilities.styles` composes the app's own stylesheet (`.astro-row`, `.astro-folder`, …) over the foundation's tokens; the composed sheet is asserted. |
 

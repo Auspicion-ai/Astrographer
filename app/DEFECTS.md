@@ -431,7 +431,7 @@ It is now a bounded **watch** (7 checks ≈ 4.9 s) that re-focuses only when the
 active tab**. **Evidence:** `verify:boot-open-unit` **19/19** (12 RED on the old gate), `verify:boot-open` **9/9** (2 were red), and the two
 U7a boot rows green in `verify:rich` with a record landing at **10,354 ms**.
 
-## D-82 — LOW (HOST-SIDE, `astrographer-corpus`): the `set_doc_meta` folder-move row flakes against the shell's coalesced content save
+## D-82 — FIXED `2026-12-16` (R1) — LOW (HOST-SIDE, `astrographer-corpus`): the `set_doc_meta` folder-move row flakes against the shell's coalesced content save
 
 **STATUS `2026-12-16` — OBSERVED (E1a's gate and earlier passes), NOT patched.** `verify` intermittently loses one corpus-write row —
 `set_doc_meta moves a document between folders` (E1a) or `rag_replace_in_corpus rewrites the corpus` (C2-lite) — and both re-run green with no
@@ -449,13 +449,65 @@ boot-open paint schedules and every `corpus-changed` repaint re-schedules. Measu
 **retries a `corpus-busy` write once** (a short backoff) before refusing, and the battery tolerates a single refusal; optionally shorten the
 shell's coalescing window.
 
-## D-83 — LOW (HOST-SIDE, live battery): the cluster channel's timeout row starts its clock AFTER a 250 ms poll, so a loaded machine reads 2,831 ms against a `>= 2,900` floor
+**D-82 STATUS `2026-12-16` — FIXED in this repo (R1), regression-tested.** The gate now **retries a `corpus-busy` mutation
+once after a short bounded backoff**: `BUSY_RETRY_MS = 60` in `modules/astrographer-corpus/index.ts` (the mutating wrapper's
+`attemptMutation`). A healthy write is single-digit ms, so 60 ms is margin, not a wait; **the retry only happens when the
+gate is busy**, so an uncontended mutation pays nothing. The **second look still refuses `corpus-busy`** — the retry is a
+grace, never a disabled gate — and both looks are logged with the in-flight write's age (`… (retrying once in 60ms) …`,
+`… (the second look still finds it — a stuck writer) …`), so a refusal is still attributable. `corpus-loading` is **not**
+retried (a readiness gate is not transient). The cascade tools keep the immediate gate (this defect is the MUTATING
+wrapper's; the unit battery pins the cascade's refusal unchanged, S0-a22).
+**Rows (`npm run verify:corpus-unit`, 84 → 87).** Red first — the three new rows failed on the pre-fix artifact with the
+defect's own numbers (`agent: {status:'refused', reason:'corpus-busy'}`, `ageMs:7`, `elapsedMs:0`, exactly ONE durable
+write landed): **D-82-1** a mutation issued while a durable write is in flight (the harness holds the door open; the
+receipt names the age) **lands**, and the retry is measured (`elapsed >= 50 ms`) — **D-82-2** two overlapping agent
+mutations **both land** with one durable write each (the second waits out the backoff instead of being lost) —
+**D-82-3** a **genuinely stuck writer** (the door never settles) still answers `corpus-busy` after the retry, with TWO
+gate receipts and **no** landed bytes. Green: **87/87**.
+**Fresh-profile proof (the arm that killed the battery).** `rm -rf profile && npm run check` → **exit 0**, 953 PASS
+(preflight GREEN + paths 19 + typecheck clean + `verify` 832 + corpus-unit 87 + event 15); two further `rm -rf profile &&
+npm run verify` runs: **832 green** and one **environmental** red (`realm-timeout` — the renderer did not answer the realm
+crossing; this host was running unrelated Rust test binaries at 100–200 % CPU, load 4–8, and the same run never reached
+check 183 — no `corpus-busy` in its log) . **Residual (recorded, not fixed):** the retry covers the GATE refusal; a
+mutation whose handler is ASYNC can still meet `commitDurable`'s own busy check after the gate was clear (the existing
+double gate), and that refusal is not retried — no shipped mutating tool in this app has an async handler except the two
+file-dialog importers, which verify does not drive.
+
+## D-83 — FIXED `2026-12-16` (R1) — LOW (HOST-SIDE, live battery): the cluster channel's timeout row starts its clock AFTER a 250 ms poll, so a loaded machine reads 2,831 ms against a `>= 2,900` floor
 
 **STATUS `2026-12-16` — OBSERVED (P1 and earlier passes), NOT patched.** `verify.mjs:4735` asserts `silentElapsed >= 2_900` for the "no reply
 inside ~3000 ms" arm, but `silentStarted` is taken **after** `waitRows` observed the request row (poll every 250 ms), so a ~170 ms observation
 latency yields **2,831 ms** and a red row while the app behaved exactly as contracted (`engineState:'unavailable'`, `engineReason:'no-reply'`).
 Seen at 2,785 / 2,823 / 2,831 ms across passes. **Fix shape:** start the clock before `mark()`/`showGraph()`, or lower the floor to ~2,500 ms
 (the contract is "the consumer owns absence", not a millisecond budget).
+
+**D-83 STATUS `2026-12-16` — FIXED in this repo (R1), regression-tested.** The clock now starts **BEFORE `mark()`/`showGraph()`** — the
+floor is not lowered, it is measured from before the view was asked at all (`CLUSTER_ASK_TIMEOUT_MS = 3_000`, the view's own `ASK_TIMEOUT_MS`)
+— and the row **also** measures the request→answer latency from the **request row's own `at`**, so the timeout's latency is asserted without a
+poll in it: `silentElapsed >= 2,900` **and** `2,900 <= requestAtLatency <= 8,000` (the upper edge is a HANG guard, never a budget — a blocked
+event loop fires a 3000 ms timer late). The retired clock's position is still computed, so the defect's arithmetic is measurable beside the
+fix in every run (the row prints a `NOTE D-83` line with all three numbers). **Before/after, measured on the same fresh-profile boot
+(`rm -rf profile && npm run check`):** the retired post-poll clock read **2,599 ms** (a RED row — the defect, live, in this environment) while
+the fixed measurement read **5,846 ms** from before `mark()`/`showGraph()` and **3,157 ms** from the request row's own emission (the timeout's
+latency proper). Other runs on this (loaded) host: 3,033 / 3,022 ms for the retired clock, 3,215 / 3,157 ms request-relative, 5,909 / 5,945 /
+5,846 ms from before `mark()` — the last figure is why the upper edge must stay a hang guard rather than a tight budget (the observation step
+alone cost ~2.7 s at load 4–8). **Rows:** the one timeout row (`verify` 832 unchanged) — no new row count, a stronger measurement.
+
+## D-84 — LOW (HOST-SIDE, live battery): the U6c/S1 settings-and-mode block reads the `workspace` record and the stage's state WITHOUT a settle, so a heavily loaded fresh boot fails 11 rows on readiness, not behavior
+
+**STATUS `2026-12-16` — OBSERVED (R1's fresh-profile gate), NOT patched.** Three consecutive `rm -rf profile && npm run check` runs:
+**exit 0 / 953 PASS** twice, and once **11 red rows** while this host ran unrelated Rust test binaries at 100–200 % CPU (load **8.7–11.2**;
+the same window measured the cluster arm's observation step at ~2.9 s). Every failing row is in the U6c/S1 settings-and-mode block and every
+detail names READINESS, not a wrong answer: `provident.data.read {path:['workspace']}` answered **no record** where the rows expect
+`{topK, defaultDocumentId, stageMode}` (`settingBefore:null, settingAfter:null, record:null, {}`), and the two stage rows read the PREVIOUS
+stage state (`a hostile runtime id is refused…` answered `status:'accepted'` with the prior `runtimePages:['stage-runtime-u3-runtime']`;
+`the U6c fixture document is open…` carried the previous `receipt:'../evil'`). **The record existed later in the SAME run** — the row
+`every mode write CARRIED the record's other members` read `after:{topK:3, defaultDocumentId:'workflow', stageMode:'rich'}` — so it is the
+boot's own record write landing after those rows started (the D-77/D-81 class: the rows are correct, their readiness is not). **Ask:** a
+bounded settle (like `waitFor`) for `provident.data.read(['workspace'])` at the top of that block and for the stage's adopted state before
+its two rows — or a documented "a fresh profile may need one settling boot" rule, which is exactly what the 136th update claimed
+`README.md` said (it did not; R1's measured rule is that the fresh-profile `check` PASSES at ordinary load, so no tolerance was added to the
+gate).
 
 ## D-81 — MED (FOUNDATION, stage landing settle): the host settles its landing row ~2.3 s AFTER the modules load, hiding a page a module opened before it
 

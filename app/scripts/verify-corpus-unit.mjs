@@ -196,21 +196,31 @@ function createHarness(options = {}) {
     try { return await fn(args) } catch (error) { return { status: 'threw', reason: error && error.message ? error.message : String(error), tool: name } }
   }
   const settle = async (answer) => { readBox.resolve(answer); await tick() }
+  const releaseHeld = (mode = 'answered') => {
+    const held = pending.splice(0, pending.length)
+    for (const entry of held) {
+      const answer = answerFor(mode, entry.record.path, entry.record.text)
+      if (answer.status === 'answered') { entry.record.landed = true; entry.slot.landed = true; files.set(entry.record.path, entry.record.text) }
+      entry.box.resolve(answer)
+    }
+    return held.length
+  }
   return {
     call,
     settle,
     flush: () => tick(),
     setWriteMode: (mode) => { writeMode = mode },
-    holdNextWrite: () => { heldMode = 'pending' },
-    releasePending: (mode = 'answered') => {
-      const held = pending.splice(0, pending.length)
-      for (const entry of held) {
-        const answer = answerFor(mode, entry.record.path, entry.record.text)
-        if (answer.status === 'answered') { entry.record.landed = true; entry.slot.landed = true; files.set(entry.record.path, entry.record.text) }
-        entry.box.resolve(answer)
+    // **A HELD WRITE, OR A SLOW ONE.** `holdNextWrite()` holds the next write open until `releasePending()` — the STUCK
+    // DOOR (D-82's third arm). `holdNextWrite(ms)` settles it on the test's own timer `ms` later — the SHELL's coalesced
+    // save as an agent sees it (in flight for a few ms, not stuck), so the busy gate's retry can be measured without a
+    // human releasing anything.
+    holdNextWrite: (releaseAfterMs) => {
+      heldMode = 'pending'
+      if (typeof releaseAfterMs === 'number' && isFinite(releaseAfterMs) && releaseAfterMs > 0) {
+        setTimeout(() => { releaseHeld('answered') }, releaseAfterMs)
       }
-      return held.length
     },
+    releasePending: (mode = 'answered') => releaseHeld(mode),
     pendingWrites: () => pending.length,
     toolNames: () => Array.from(tools.keys()).sort(),
     corpusWrites: () => corpusWrites.slice(),
@@ -491,6 +501,81 @@ async function scenarioCascades() {
   check('S0-a30 the revision never decreases across a commit and a restore',
     base?.revision < afterCommit?.revision && afterCommit?.revision < afterRollback?.revision,
     short({ base: base?.revision, commit: afterCommit?.revision, restore: afterRollback?.revision }))
+}
+
+// ---- D-82: THE BUSY GATE'S ONE RETRY (DEFECTS D-82 / D-82 EXTENDED) ---------------------------------------------
+// The ONLY asynchronous corpus writer is the SHELL's coalesced trailing content save (`scheduleContentSave`, 250 ms →
+// `module:astrographer-shell.save` → this module's `edit_set_content`), which the boot-open paint schedules and every
+// `corpus-changed` repaint re-schedules. An agent mutation can therefore arrive while that write is 1 ms old — and on a
+// FRESH profile that killed `verify` at check 183: `create_document` was refused `corpus-busy` and the next line read
+// `undefined.id` (`verify.mjs:634`). The gate now retries a `corpus-busy` mutation ONCE after a short bounded backoff
+// (the module's `BUSY_RETRY_MS`); a write still in flight on the SECOND look is a genuinely stuck door and STILL
+// answers `corpus-busy` — the retry is a grace, never a disabled gate. The harness owns the storage door, so all three
+// arms are deterministic here (a slow write that lands inside the backoff window; two agents overlapping; a stuck door).
+const BUSY_RETRY_MS = 60 // the contract's backoff, pinned: the module's own value must match this band (not the other way)
+const slowDoorMs = 40    // the shell's save as the agent sees it: shorter than the backoff, so one retry is enough
+const busyLogs = (h, tool) => h.logs().filter((row) => new RegExp('gate: corpus-busy on ' + tool).test(row.message))
+const busyAge = (h, tool) => {
+  const line = busyLogs(h, tool)[0]
+  const match = line === undefined ? null : /has been pending (-?[0-9]+)ms/.exec(line.message)
+  return match === null ? undefined : Number(match[1])
+}
+
+async function scenarioBusyRetry() {
+  // (1) A MUTATION ISSUED WHILE A DURABLE WRITE IS 1 ms OLD LANDS (the shell's save, replayed as a SLOW door that
+  // settles 40 ms later — inside the retry's backoff window).
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  h.holdNextWrite(slowDoorMs)
+  const shellSave = h.call('edit_set_content', { documentId: 'home', body: 'the shell’s coalesced save' })
+  await h.flush()
+  const inFlight = h.pendingWrites() === 1
+  const started = Date.now()
+  const agentCreate = await h.call('create_document', { title: 'Busy Retry' })
+  const elapsed = Date.now() - started
+  const shellAnswer = await shellSave
+  const agentId = typeof agentCreate?.document?.id === 'string' ? agentCreate.document.id : undefined
+  const age = busyAge(h, 'create_document')
+  check('D-82-1 a mutation issued while a durable write is 1 ms old LANDS (the gate retries once, backoff ' + String(BUSY_RETRY_MS) + ' ms)',
+    inFlight && agentCreate?.status === 'created' && agentId === 'busy-retry' && shellAnswer?.status === 'applied'
+      && h.landedCorpusWrites().length === 2 && busyLogs(h, 'create_document').length === 1
+      && typeof age === 'number' && age >= 0 && age < BUSY_RETRY_MS && elapsed >= BUSY_RETRY_MS - 10 && elapsed < 2_000,
+    short({ inFlight, agent: agentCreate, shell: shellAnswer?.status, landed: h.landedCorpusWrites().length, ageMs: age, elapsedMs: elapsed }))
+
+  // (2) TWO OVERLAPPING AGENT MUTATIONS BOTH LAND: the first holds the door 40 ms, so the second meets the busy gate and
+  // waits it out — its answer is the write it asked for, not a refusal (nothing is lost, nothing is doubled).
+  const both = createHarness({ durableText: DURABLE_TEXT })
+  await both.settle(SETTLED)
+  both.holdNextWrite(slowDoorMs)
+  const firstCall = both.call('edit_set_content', { documentId: 'home', body: 'agent one' })
+  const secondCall = both.call('edit_set_content', { documentId: 'workflow', body: 'agent two' })
+  const [firstAnswer, secondAnswer] = await Promise.all([firstCall, secondCall])
+  const homeAfter = bodyOf(documentOf(await both.call('rag_get_document', { documentId: 'home' })))
+  const workflowAfter = bodyOf(documentOf(await both.call('rag_get_document', { documentId: 'workflow' })))
+  check('D-82-2 two overlapping agent mutations both land (the second waits out the backoff; one durable write each)',
+    firstAnswer?.status === 'applied' && secondAnswer?.status === 'applied'
+      && both.landedCorpusWrites().length === 2 && homeAfter === 'agent one' && workflowAfter === 'agent two'
+      && busyLogs(both, 'edit_set_content').length === 1,
+    short({ first: firstAnswer?.status, second: secondAnswer, landed: both.landedCorpusWrites().length, homeAfter, workflowAfter }))
+
+  // (3) A GENUINELY STUCK WRITER STILL ANSWERS `corpus-busy` AFTER THE RETRY. The door never settles, so both looks find
+  // it busy: the second hands back the same refusal the gate always gave, twice-logged (the retry is visible), and the
+  // refused mutation lands NO bytes.
+  const stuck = createHarness({ durableText: DURABLE_TEXT })
+  await stuck.settle(SETTLED)
+  stuck.holdNextWrite()
+  const stuckWrite = stuck.call('edit_set_content', { documentId: 'home', body: 'never lands' })
+  await stuck.flush()
+  const refusedStarted = Date.now()
+  const refused = await stuck.call('create_document', { title: 'Stuck Writer' })
+  const refusedElapsed = Date.now() - refusedStarted
+  const looks = busyLogs(stuck, 'create_document').length
+  stuck.releasePending('refused')
+  await stuckWrite
+  check('D-82-3 a genuinely stuck writer still answers corpus-busy after the retry (the gate is a grace, never a disable)',
+    refused?.status === 'refused' && refused?.reason === 'corpus-busy' && looks === 2
+      && refusedElapsed >= BUSY_RETRY_MS - 10 && stuck.landedCorpusWrites().length === 0,
+    short({ refused, looks, elapsedMs: refusedElapsed, landed: stuck.landedCorpusWrites().length }))
 }
 
 // ---- D-79: THE BUNDLE RECORD'S DURABILITY, ITS REFUSALS AND ITS RESTORE (SPEC-impact-cascade §1.2/§8) ----------
@@ -1036,6 +1121,7 @@ try {
   await scenarioRefusedRead()
   await scenarioRefusedWrite()
   await scenarioBatchRefused()
+  await scenarioBusyRetry()
   await scenarioCascades()
   await scenarioCascadesDurability()
   await scenarioLedgerStability()

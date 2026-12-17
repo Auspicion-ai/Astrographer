@@ -41,7 +41,7 @@ export const ENGINE_COPY_BIN = join(ENGINE_COPY, 'target', 'debug', 'gnosis-serv
 export const ENGINE_REPO = resolve(process.env.PROVIDENT_ENGINE_REPO ?? join(ROOT, '..', '..', 'Gnosis'))
 export const ENGINE_REPO_BIN = join(ENGINE_REPO, 'target', 'debug', 'gnosis-server')
 
-export const DEFAULT_PORT = Number(process.env.PROVIDENT_DEMO_PORT ?? 3799)
+export const DEFAULT_PORT = Number(process.env.PROVIDENT_APP_PORT ?? 3799)
 
 /** Resolve from THIS app's install: `provident-electron` and its dependency `@modelcontextprotocol/sdk` are here, and
  *  `esbuild`/`typescript`/`electron` are the app's own devDependencies (the foundation declares esbuild as an OPTIONAL
@@ -158,8 +158,9 @@ export function spawnApp({ port = DEFAULT_PORT, profile = PROFILE, stdio = 'inhe
     `--mcp-port=${port}`,
     ...extraArgs,
   ]
-  // A container without user namespaces needs the sandbox off; the demo opts in.
-  if (process.env.PROVIDENT_DEMO_NO_SANDBOX === '1') args.push('--no-sandbox')
+  // A container without user namespaces needs the sandbox off; the operator opts in explicitly (it is our app's own
+  // variable — there is no demo-era alias, this is a production build).
+  if (process.env.PROVIDENT_APP_NO_SANDBOX === '1') args.push('--no-sandbox')
   return spawn(electronBinary(), args, {
     cwd: ROOT,
     env: { ...process.env },

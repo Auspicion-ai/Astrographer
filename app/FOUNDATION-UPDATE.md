@@ -1,5 +1,77 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-THIRTY-SEVENTH UPDATE — R1: the demo-era env names are gone, the write gate retries once (D-82), and the timeout clock starts before the request (D-83) (2026-12-16)
+
+**The unit.** Three things, in this order: (A) the mechanical rename of the two demo-era environment variables; (B) **D-82** — the corpus
+write gate's one bounded retry, which closes the fresh-profile `verify` death at check 183; (C) **D-83** — the cluster channel's timeout
+clock, which now starts before the request instead of after a 250 ms poll. `astrographer-corpus` **1.4.0 → 1.5.0** (artifact 180,731 B) is
+the only module that changed; no tool, pane, event or answer field was added or renamed.
+
+**A — THE RENAME (no back-compat alias).** This is the production app and the old names were misnomers, so a silent alias would let a stale
+harness keep working while the documented name rotted. Two files carried them, plus the guard:
+
+| file | before | after |
+| --- | --- | --- |
+| `scripts/lib.mjs:44` (`DEFAULT_PORT`) | `PROVIDENT_DEMO_PORT` | **`PROVIDENT_APP_PORT`** |
+| `scripts/lib.mjs:163` (`spawnApp`) | `PROVIDENT_DEMO_NO_SANDBOX` | **`PROVIDENT_APP_NO_SANDBOX`** |
+| `README.md:66` (the env paragraph) | both demo names | both app names, + the "no alias" rule and the fresh-profile `check` rule |
+| `scripts/verify-repo-paths.mjs` | — | **NEW ROW** (19 checks now): `no script carries the retired PROVIDENT_DEMO env literal (the app's own names are PROVIDENT_APP_*)`, beside the existing tree-name row — both scan **every** script, **including the scanner** (each name is assembled from parts, so the scanner's own source carries no literal) |
+| `scripts/verify-repo-paths.mjs:3` | a comment naming the retired tree | reworded — the scanner's source no longer contains the tree name at all |
+
+**Env vars the brief did not name, found in `scripts/` and deliberately left alone:** `PROVIDENT_FOUNDATION` (the optional source-tree
+override), `PROVIDENT_ENGINE_COPY` / `PROVIDENT_ENGINE_REPO` / `PROVIDENT_ENGINE_BIN` / `PROVIDENT_ENGINE_PRE_ER01_BIN`,
+`PROVIDENT_ENGINE_STORE` (named in a comment), `PROVIDENT_EMBEDDINGS`, `PROVIDENT_OLLAMA_URL` / `PROVIDENT_OLLAMA_MODEL`,
+`GNOSIS_SERVER_OLLAMA_TIMEOUT_MS`, and the foundation's own `PROVIDENT_ELECTRON` (set by `check`/`preflight`). **None carries a demo-era
+name** — no other `PROVIDENT_DEMO_*` spelling existed anywhere in the repo — so the rename is exactly the two rows above.
+
+**B — D-82: THE WRITE GATE RETRIES ONCE (red → green, recorded).** The only asynchronous corpus writer is the SHELL's coalesced trailing
+save (`scheduleContentSave`, 250 ms → `module:astrographer-shell.save` → the corpus's `edit_set_content`), so an agent mutation can arrive
+while that write is 1 ms old — deterministic on a fresh profile, where it killed `verify` at check 183 (`create_document` refused, the next
+line read `undefined.id`). `mutating` now routes through `attemptMutation`: on `corpus-busy` it waits **`BUSY_RETRY_MS = 60` ms** once and
+re-looks; a second sighting answers the same `corpus-busy` refusal, with a receipt for each look naming the in-flight write's age.
+`corpus-loading` is never retried and the cascade tools keep the immediate gate. **Red first** (3 rows, on the pre-fix artifact, with the
+defect's own numbers — `agent:{status:'refused',reason:'corpus-busy'}`, `ageMs:7`, `elapsedMs:0`, ONE landed write):
+
+```
+FAIL  D-82-1 a mutation issued while a durable write is 1 ms old LANDS (the gate retries once, backoff 60 ms)
+FAIL  D-82-2 two overlapping agent mutations both land (the second waits out the backoff; one durable write each)
+FAIL  D-82-3 a genuinely stuck writer still answers corpus-busy after the retry (the gate is a grace, never a disable)
+```
+
+**Green: corpus-unit 87/87** (84 + 3). The harness gained a SLOW DOOR (`holdNextWrite(ms)`) beside its held door, so the shell's save is
+replayed deterministically: D-82-1 lands under a 40 ms in-flight write and proves the retry was taken (`elapsed >= 50 ms`), D-82-2 lands
+two overlapping agent mutations (one durable write each, nothing doubled), D-82-3 (the door never settles) still refuses `corpus-busy`
+after the retry with **two** gate receipts and no landed bytes.
+
+**C — D-83: THE CLOCK IS THE TIMEOUT'S.** `silentStarted` moved from AFTER `waitRows` (a 250 ms poll) to BEFORE `mark()`/`showGraph()`,
+the floor was **not** lowered, and the row now additionally measures the request→answer latency from the **request row's own `at`** (no poll
+in it) inside a band that names the contract (`2,900 … 8,000` ms around the view's own 3,000 ms `ASK_TIMEOUT_MS`; the upper edge is a hang
+guard). A `NOTE D-83` line prints all three numbers every run. **Measured:** on the fresh-profile `check` boot the **retired** post-poll clock
+read **2,599 ms — a RED row, the defect live in this environment** — while the fixed measurement read **5,846 ms** (from before
+`mark()`/`showGraph()`) and **3,157 ms** from the request row's own emission. Other runs (same loaded host): 3,033 / 3,022 ms retired,
+3,157–3,215 ms request-relative, 5,846–5,945 ms before-`mark()`.
+
+**Fresh-profile `check` — IT PASSES OUTRIGHT.** `rm -rf profile && npm run check` → **exit 0**: preflight GREEN (live boot), paths **19**,
+typecheck clean, `verify` **832**, corpus-unit **87**, event **15** — 953 PASS rows, twice, at ordinary load. No seeding step and no
+settling-boot tolerance was needed; the busy retry is the whole fix. Two further `rm -rf profile && npm run verify` runs: **832 green** and
+one **environmental** red (`realm-timeout`: the renderer did not answer a realm crossing while this host ran unrelated Rust test binaries at
+100–200 % CPU, load 4–8; the run had already passed check 183 and logged no `corpus-busy`).
+**A THIRD `check` attempt is the honest caveat.** It ran at load **8.7–11.2** on the same shared host and failed **11 rows, all in the
+U6c/S1 settings-and-mode block** — every one a READINESS failure, not a behavior one: `provident.data.read(['workspace'])` answered no record
+where the rows expect `{topK, defaultDocumentId, stageMode}` (the SAME record read populated later in the same run), and two stage rows read
+the previous stage state. **Filed as D-84** (host-side, live battery; fix shape: a bounded settle at the top of that block). The immediately
+repeated run at load ~2.7 was **953 PASS, exit 0**.
+**The whole gate (from `app/`, one instance at a time).** typecheck clean · `verify:paths` **19/19** · `verify:corpus-unit` **87/87** ·
+`verify` **832/832** · `verify:cascade-persist` **10/10** · `verify:event` **15/15** · `verify:panes` **4/4** · `verify:display` **7/7** ·
+`verify:rich` **193/193** · `verify:gnosis` **91/91** · `verify:template` **14/14** · `rm -rf profile && npm run check` **exit 0 (953)**.
+
+**Doc drift fixed in the same pass.** The 136th entry claims `app/README.md` documents "a fresh profile needs one settling boot" — it did
+not; R1 replaces that with the measured rule (the fresh-profile `check` passes). `README.md`'s `check` line now names every leg it runs
+(preflight + paths + typecheck + 832 + 87 + 15) instead of "typecheck + the main suite + event", and its `verify:paths` line names the new
+retired-name row. **Residual recorded, not fixed (D-82's entry):** the retry covers the GATE refusal; an ASYNC mutating handler can still
+meet `commitDurable`'s own busy check after a clear gate (the pre-existing double gate) and that refusal is not retried — today only the two
+file-dialog importers are async, and no battery drives them.
+
 ## HUNDRED-AND-THIRTY-SIXTH UPDATE — P1: the app RUNS FROM THE REPO, and the demo is sunset (2026-12-16)
 
 **The unit.** `app/` was copied out of the retired `Provident-Demo` at `cbe13ef` with 93 files and **no** `node_modules`, `runtime/`, `dist/`

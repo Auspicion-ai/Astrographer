@@ -4715,25 +4715,45 @@ async function clusterChannelPhase() {
 
     // (1) THE TIMEOUT ARM: the fixture receives the request and answers NOTHING. There is no absence signal on the wire
     // (D-57), so the view's own clock is the only honest receipt — and it must name it.
+    // **D-83 — THE CLOCK STARTS BEFORE THE REQUEST, NOT AFTER THE POLL.** `waitRows` observes the request row on a 250 ms
+    // poll, so a clock taken AFTER it (the retired shape) SUBTRACTED that observation latency from a measurement whose
+    // floor is `>= 2,900` — a loaded machine read 2,831 ms (and 2,785 / 2,823 in earlier passes) with the app behaving
+    // exactly as contracted; the fresh-profile `check` of R1 measured the retired shape at **2,599 ms** (a red row) on
+    // the same boot the fixed shape read 3,157 ms. Starting here (before `mark()`/`showGraph()`, i.e. before the view is
+    // asked at all) can only OVER-count, so the floor is a real "never earlier than the timeout" claim; the row ALSO
+    // measures the request→answer latency from the request row's own `at`, which is the timeout's latency proper (no poll
+    // in it). `CLUSTER_ASK_TIMEOUT_MS` is `provident-graph-view`'s own `ASK_TIMEOUT_MS`; the upper edge is a HANG guard
+    // (a blocked event loop fires a timer late — measured 3,157–3,215 ms on a loaded 6-core host), never a budget.
+    const CLUSTER_ASK_TIMEOUT_MS = 3_000
+    const silentStarted = Date.now()
     const silentMark = await mark()
     const silentShow = await showGraph()
     const silentRequest = (await waitRows(silentMark, REQUEST_NAME, () => true, 6_000))[0]
-    const silentStarted = Date.now()
+    // The retired clock's position, kept ONLY so the defect's arithmetic is measurable beside the fix (the note below).
+    const silentObservedAt = Date.now()
     let silentRead = null
     for (let attempt = 0; attempt < 40; attempt += 1) {
       silentRead = await readGraph()
       if (silentRead?.clusters?.engineState === 'unavailable') break
       await sleep(250)
     }
-    const silentElapsed = Date.now() - silentStarted
+    const silentSettledAt = Date.now()
+    const silentElapsed = silentSettledAt - silentStarted
+    const silentObservedElapsed = silentSettledAt - silentObservedAt
+    const silentRequestAt = typeof silentRequest?.at === 'number' ? silentRequest.at : undefined
+    const silentAnsweredAfter = silentRequestAt === undefined ? undefined : silentSettledAt - silentRequestAt
     const silentReplies = await rowsSince(silentMark, REPLY_NAME)
+    console.log(`  NOTE  D-83: the cluster timeout arm measured ${silentElapsed} ms from BEFORE mark()/showGraph(), ${String(silentAnsweredAfter)} ms from the request row's own emission (the timeout is ${CLUSTER_ASK_TIMEOUT_MS} ms); the retired post-poll clock would have read ${silentObservedElapsed} ms`)
     check('the requester emits its request and waits (no answerer answers in the timeout arm)',
       (silentShow?.status === 'shown' || silentShow?.status === 'requested') && silentRequest?.data?.cluster === 'gnosis' && silentReplies.length === 0,
       JSON.stringify({ show: silentShow?.status ?? null, request: silentRequest?.data ?? null, replies: silentReplies.length }).slice(0, 260))
     check('no reply inside ~3000 ms marks the engine UNAVAILABLE with reason no-reply (the consumer-side honesty D-57 owes)',
       silentRead?.clusters?.engineState === 'unavailable' && silentRead?.clusters?.engineReason === 'no-reply'
-        && silentRead?.clusters?.engine?.wikis === 0 && silentElapsed >= 2_900 && silentElapsed <= 8_000,
-      JSON.stringify({ clusters: silentRead?.clusters ?? null, elapsedMs: silentElapsed }).slice(0, 320))
+        && silentRead?.clusters?.engine?.wikis === 0
+        && silentElapsed >= CLUSTER_ASK_TIMEOUT_MS - 100
+        && typeof silentAnsweredAfter === 'number' && silentAnsweredAfter >= CLUSTER_ASK_TIMEOUT_MS - 100
+        && silentAnsweredAfter <= CLUSTER_ASK_TIMEOUT_MS + 5_000,
+      JSON.stringify({ clusters: silentRead?.clusters ?? null, elapsedMs: silentElapsed, answeredAfterMs: silentAnsweredAfter, timeoutMs: CLUSTER_ASK_TIMEOUT_MS }).slice(0, 320))
     const silentHtml = await waitView((html) => /engine: unavailable \(no-reply\)/.test(statusText(html)), 8_000)
     check('the status line says the engine is unavailable and names no-reply',
       /engine: unavailable \(no-reply\)/.test(statusText(silentHtml)), statusText(silentHtml).slice(0, 220))

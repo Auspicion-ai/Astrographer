@@ -1,6 +1,6 @@
 // scripts/verify-repo-paths.mjs — **THE APP RESOLVES EVERYTHING FROM ITS OWN TREE** (P1's portability gate).
 //
-// WHY IT EXISTS. This app was authored inside the retired `Provident-Demo` tree, where four things it needs live one
+// WHY IT EXISTS. This app was authored inside the retired demo tree (now SUNSET), where four things it needs live one
 // directory up: the foundation's SOURCE TREE (`../Provident-Electron`: its `node_modules` held `electron`, `esbuild`,
 // `typescript` and the MCP SDK) and the engine checkout (`../Gnosis`). Copied into `Astrographer/app`, those relatives
 // resolve to paths that do not exist — and a battery that fails with "electron not found" reads like a broken app rather
@@ -32,17 +32,26 @@ const check = (label, ok, extra = '') => (ok ? pass(label, extra) : fail(label, 
 const insideRepo = (path) => typeof path === 'string' && (path === ROOT || path.startsWith(ROOT + sep))
 
 const scripts = readdirSync(SCRIPTS).filter((name) => name.endsWith('.mjs')).sort()
-// This scanner NAMES the forbidden literals (it is not a path input), so it is the one file the TEXT scans skip. The
+// The two NAME scans below cover EVERY script (the names are assembled from parts, so this scanner passes too). The
+// PATH scans (home literals, `..` writes) still skip this scanner, which carries quoted example paths by design. The
 // exclusion is pinned to this exact filename — a second script cannot be added to it without editing a check by name.
 const SCANNER = 'verify-repo-paths.mjs'
 const scanned = scripts.filter((name) => name !== SCANNER)
 const source = (name) => readFileSync(join(SCRIPTS, name), 'utf8').split('\n')
 
 // ---- 1. THE RETIRED DEMO IS NOT A PATH INPUT ------------------------------------------------------------------------
-// The name is assembled from parts so this scanner does not flag its own source.
+// The two names are assembled from parts so this scanner does not flag its own source — and every script (this one
+// included) is scanned, so the guard cannot be disarmed by adding a file.
 const RETIRED = ['Provident', 'Demo'].join('-')
-const offenders = scanned.filter((name) => readFileSync(join(SCRIPTS, name), 'utf8').includes(RETIRED))
+const RETIRED_ENV = ['PROVIDENT', 'DEMO'].join('_')
+const offenders = scripts.filter((name) => readFileSync(join(SCRIPTS, name), 'utf8').includes(RETIRED))
 check(`no script references the retired ${RETIRED} tree`, offenders.length === 0, offenders.join(', '))
+// 1b. THE DEMO-ERA ENV NAMES ARE GONE (R1's rename guard). This app is a PRODUCTION build: `PROVIDENT_APP_PORT` /
+// `PROVIDENT_APP_NO_SANDBOX` are its names, with NO back-compat alias (the old names were misnomers and a silent alias
+// would let a stale harness keep working while the documented one rotted). One row, so the rename cannot creep back.
+const envOffenders = scripts.filter((name) => readFileSync(join(SCRIPTS, name), 'utf8').includes(RETIRED_ENV))
+check(`no script carries the retired ${RETIRED_ENV} env literal (the app's own names are PROVIDENT_APP_*)`,
+  envOffenders.length === 0, envOffenders.join(', '))
 
 // ---- 2. NO HOME-DIRECTORY LITERAL -----------------------------------------------------------------------------------
 // `/tmp/opencode/...` is fine (this environment's scratch dir, identical for every checkout). A literal `/home/...`
