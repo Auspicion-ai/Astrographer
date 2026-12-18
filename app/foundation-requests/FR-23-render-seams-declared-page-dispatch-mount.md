@@ -1,7 +1,12 @@
 # FR-23 — three render seams a page-owning module cannot see: no descriptor for a declared page, a dispatch that races the id mirror, and a single mountable parent per pane
 
-**Status:** **ANSWERED IN `provident-electron@0.2.1` (P21, `2026-12-17`) — §2 by the ask's third shape and §1 with a measured
-caveat.** Registry `gitHead` **`a6243415` = `CH-319`** (`src/renderer/render-descriptor.ts`, `Runtime.containsNode`, the two
+**Status:** **§1 FULLY ANSWERED IN `provident-electron@0.3.0` (P30, `2026-12-18`) — the descriptor is OWNED by the authoring module
+and carries the applied `revision`, so `provident-stage` settles on it and its 150 ms re-settle is DELETED** (proving rows
+`verify:release` `P30-B1/B2/B3`, red on 0.2.1: 0/7 paints had a descriptor before their first settle, `revision: null` on every
+descriptor, 18/29 deliveries dead a turn later; and the four `verify:rich` W1/W2 rows the timer was kept for are PASS with the timer
+deleted). §2 by the ask's third shape, §3 FIXED — both unchanged from P21. **The `2026-12-17` reading below is kept as filed (it was
+the 0.2.1 state).** **PREVIOUS STATUS (SUPERSEDED `2026-12-18`): ANSWERED IN `provident-electron@0.2.1` (P21, `2026-12-17`) — §2 by the
+ask's third shape and §1 with a measured caveat.** Registry `gitHead` **`a6243415` = `CH-319`** (`src/renderer/render-descriptor.ts`, `Runtime.containsNode`, the two
 `docs/guides/modules.md` paragraphs). Measured on THIS app by `npm run verify:release`:
 **§1** — *a DECLARED stage page's apply emits `stage-rendered` (`template stage-doc` — 0 events under 0.1.x)*: **2 events on one
 document open**, read from the RENDERER console (`D-89`: a client log never reaches stderr). **CAVEAT, MEASURED:** the descriptor

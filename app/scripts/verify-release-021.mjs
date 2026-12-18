@@ -559,6 +559,77 @@ try {
   check('FR-23 §2: an unresolvable id still answers the SAME named failure (`unresolved target`) the documented retry keys on',
     absent.isError === true && /unresolved target/.test(absent.text), short(absent).slice(0, 200))
 
+  // ---- P30-B: A PAINT'S SET ARRIVES AFTER ITS OWN APPLY (FR-23 §1's ORDER rule; `provident-electron@0.3.0`) ------------
+  // THE DEFECT THE ORDER FIXES (`D-63`): `paintDocument` resolved the wire ids and delivered the editor set SYNCHRONOUSLY
+  // after `author()`, i.e. against the OUTGOING layer — the DOM still held the previous apply's nodes, so the ids were live,
+  // the editor painted into them, reported clean, and the apply's microtask then destroyed them and minted empty ones. The
+  // surface went blank with no refusal anywhere. `0.3.0`'s descriptor names the AUTHORING module, addresses the PAGE
+  // (`nodeId === pageId`) and carries the applied `revision`; the module now settles on THAT instead of on a timer.
+  //
+  // THE ROW READS THE STAGE'S OWN CONSOLE LINES, which carry the order intrinsically (a paint number on every line):
+  //   paint-authored          paint <k> page <p> revision <r> status <s>
+  //   stage-rendered-accepted paint <k> template <t> nodeId <n> revision <r> settle <true|false>
+  //   surfaces-settle         paint <k> attempt <a> page <p> complete <bool>
+  //   deliver-probe           paint <k> page <p> dead <n> [which <ids>] live {…}
+  // RED on 0.2.1: the first settle for a paint PRECEDES every accepted descriptor for it (and the timer's settle is the one
+  // that finally lands), and deliveries carry ids the page no longer has one microtask later.
+  const lineOf = (pattern) => bootA.consoleLines
+    .map((line, index) => ({ line, index }))
+    .filter((entry) => pattern.test(entry.line))
+  const paintRows = lineOf(/\bpaint-authored paint \d+ page /)
+  const acceptedRows = lineOf(/\bstage-rendered-accepted paint \d+ /)
+  const settleRowsAfter = lineOf(/\bsurfaces-settle paint \d+ /)
+  const parsePaint = (line) => {
+    const matched = /paint-authored paint (\d+) page (\S+) revision (\d+) status (\S+)/.exec(line)
+    return matched === null ? null : { paint: Number(matched[1]), page: matched[2], revision: Number(matched[3]), status: matched[4] }
+  }
+  const parseAccepted = (line) => {
+    const matched = /stage-rendered-accepted paint (\d+) template (\S+) nodeId (\S+) revision (\S+) settle (true|false)/.exec(line)
+    return matched === null ? null : { paint: Number(matched[1]), template: matched[2], nodeId: matched[3], revision: Number(matched[4]), settle: matched[5] === 'true' }
+  }
+  const parseSettle = (line) => {
+    const matched = /surfaces-settle paint (\d+) attempt (\d+) page (\S+) complete (\S+)/.exec(line)
+    if (matched === null) return null
+    // A chain the module ABANDONED (a newer paint took the page) delivered nothing, so it is not a delivery and cannot settle
+    // anything — it is printed in the detail so the abandonment is visible rather than silently filtered.
+    return { paint: Number(matched[1]), attempt: Number(matched[2]), page: matched[3], complete: matched[4] === 'true', abandoned: /abandoned/.test(line) }
+  }
+  const paints = paintRows.map((entry) => ({ ...parsePaint(entry.line), at: entry.index })).filter((row) => row.paint !== undefined)
+  const accepts = acceptedRows.map((entry) => ({ ...parseAccepted(entry.line), at: entry.index })).filter((row) => row.paint !== undefined)
+  const settles = settleRowsAfter.map((entry) => ({ ...parseSettle(entry.line), at: entry.index })).filter((row) => row.paint !== undefined)
+  // EACH SETTLED PAINT'S FIRST SETTLE, and the accepted descriptor it must follow: same paint number, the SAME revision the
+  // paint authored, `settle true`, and the descriptor addressed to the PAGE (never an authored child).
+  // A PAINT DELIVERS only from a settle that answered `complete:true` (a settle with no standing surfaces delivers nothing).
+  const delivered = settles.filter((row) => row.complete === true && row.abandoned !== true)
+  const deliveredPaints = [...new Set(delivered.map((row) => row.paint))].filter((paint) => paints.some((row) => row.paint === paint))
+  const order = deliveredPaints.map((paint) => {
+    const authored = paints.filter((row) => row.paint === paint)[0]
+    const firstDelivery = delivered.filter((row) => row.paint === paint)[0]
+    const accepted = accepts.filter((row) => row.paint === paint && row.settle === true
+      && row.revision === authored.revision && row.nodeId === authored.page && row.at < firstDelivery.at)
+    return { paint, page: authored.page, revision: authored.revision, acceptedBefore: accepted.length, deliveryAt: firstDelivery.at, acceptedAt: accepted.length > 0 ? accepted[0].at : -1 }
+  })
+  check('P30-B1: EVERY paint\'s first DELIVERED set follows a `stage-rendered` for its own page carrying that paint\'s revision (0.2.1: the settle ran synchronously at paint time, before any descriptor)',
+    deliveredPaints.length >= 3 && order.every((row) => row.acceptedBefore > 0),
+    short({ paints: paints.length, delivered: deliveredPaints.length, settles: settles.length, accepts: accepts.length, order: order.slice(0, 4) }))
+  check('P30-B2: the descriptor carries the APPLIED revision and is ADDRESSED TO THE PAGE (0.2.1: `hasRevision` false on every one, and the template was a sibling key the stage\'s filter dropped)',
+    paints.length > 0 && accepts.length > 0
+      && accepts.filter((row) => paints.some((paint) => paint.paint === row.paint))
+        .every((row) => row.nodeId === paints.filter((paint) => paint.paint === row.paint)[0].page)
+      && paints.every((paint) => accepts.some((row) => row.paint === paint.paint && row.nodeId === paint.page && row.revision === paint.revision && Number.isFinite(row.revision))),
+    short({ accepts: accepts.length, withRevision: accepts.filter((row) => Number.isFinite(row.revision)).length, firstThree: accepts.slice(0, 3) }))
+  // THE LIVENESS ARM: every editor set's four page-scoped ids must still be the page's ids ONE MICROTASK later. Under 0.2.1
+  // 85 of 234 deliveries were dead on that turn (T1's measurement); the order fix makes it ZERO by construction, because the
+  // set can no longer be delivered against the layer the apply is about to replace.
+  // **THE THIRD LIMB IS THE HOLD** (`provident-stage`'s descriptor arm): a COMPOSITION descriptor (no revision) that arrives
+  // while a paint's own apply is still outstanding must be HELD — settling on it reads the OUTGOING layer, which is the very
+  // blank surface the order rule removes. Under 0.2.1 every descriptor the stage accepted settled immediately (`settle true`),
+  // so this row could not exist: the outgoing layer was delivered on every paint.
+  const held = accepts.filter((row) => row.settle === false && paints.some((paint) => paint.paint === row.paint))
+  check('P30-B3: a composition descriptor that arrives while a paint\'s apply is OUTSTANDING is HELD (`settle false`), never delivered against the outgoing layer',
+    held.length > 0 && held.every((row) => Number.isNaN(row.revision) || row.revision !== (paints.filter((paint) => paint.paint === row.paint)[0] ?? {}).revision),
+    short({ accepts: accepts.length, held: held.length, first: held.slice(0, 2) }))
+
   const violatedA = capabilityViolation('verify-release-021', { evaluates: bootA.evaluates() })
   if (violatedA !== null) { fail('the capability declaration holds (boot A)', violatedA); failures.push(violatedA) }
   await apiA.client.close().catch(() => { /* the app exits with the child */ })

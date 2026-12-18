@@ -389,7 +389,7 @@ const client = `function (ctx) {
   var MODE_APPLIED = 'module:astrographer-shell.mode-applied';
   // **THE OPERATOR'S OPEN (U7a)**: the shell OWNS no document page any more, so a documents-pane click (or a boot open of
   // the persisted default) is a QUIET EVENT naming the document, its record and the mode the setting holds. This module
-  // adopts it on the SAME path \`stage_show {page:'document'}\` uses (acceptPayload → openDocument), so the operator's page and
+  // adopts it on the SAME path \stage_show {page:'document'}\ uses (acceptPayload → openDocument), so the operator's page and
   // the agent's page are one owner, one paint, one receipt. The name is written out in full: a rename on either side is a
   // silent dead wire (D-375).
   var SHELL_OPEN = 'module:astrographer-shell.document-open';
@@ -401,7 +401,7 @@ const client = `function (ctx) {
   var pageMode = 'read';                                // THE SETTING'S value; a request is adopted from the owner's answer
   var requested = '';                                   // the mode asked for and not yet answered ('' = none in flight)
   var pageId = '';                                      // the active page's id
-  // **THE SURFACE ARM IS PAGE-LOCAL VIEW STATE (W1)** — in memory, one entry per PAGE (\`stage-doc\` / a runtime page), never a
+  // **THE SURFACE ARM IS PAGE-LOCAL VIEW STATE (W1)** — in memory, one entry per PAGE (\stage-doc\ / a runtime page), never a
   // workspace member: the 'workspace' family's only writer is the shell, and this is not a setting. A page that has never been
   // toggled answers the default.
   var surfaceModes = {};
@@ -419,6 +419,13 @@ const client = `function (ctx) {
   // placement never moves a live caret (a focused surface keeps the offset the operator has).
   var restoreUntil = 0;
   var paints = 0;
+  // **THE PAINT'S OWN NUMBER, AND THE APPLY IT IS WAITING FOR** (FR-23 §1's order rule, P30): every paintDocument call gets a
+  // number, the accepted author answer's revision is remembered against it, and the descriptor that carries BOTH is what
+  // says "the apply for THIS paint has landed". The number is in every line the stage logs about a settle or a delivery, so a
+  // battery reads the order from the console instead of inferring it from a delay.
+  var paintSeq = 0;
+  var pendingPaint = 0;
+  var pendingRevision = 0;
   var statusLine = 'ready';
   var app = ctx;
   function log(line, detail) { try { ctx.log(line, detail); } catch (error) { /* contained */ } }
@@ -553,19 +560,19 @@ const client = `function (ctx) {
   };
   var documentPage = {
     type: 'section',
-    // **THE PAGE FILLS THE STAGE (S2b) AND IS THE COLUMN THAT CARRIES THE ROW TO ITS EDGE (S2c)**: the \`stage-doc-page\`
-    // class is the module sheet's hook for \`box-sizing: border-box; min-height: 100%\` — the card is CONTENT-box with 1rem
+    // **THE PAGE FILLS THE STAGE (S2b) AND IS THE COLUMN THAT CARRIES THE ROW TO ITS EDGE (S2c)**: the \stage-doc-page\
+    // class is the module sheet's hook for \box-sizing: border-box; min-height: 100%\ — the card is CONTENT-box with 1rem
     // padding + a 1px border, so a bare percentage min-height would push 2rem + 2px past the scrollport and buy a scrollbar
     // on every short document (measured: 379 px page in a 456 px stage before, 456 px in 456 px after). The fill is a CLASS,
-    // not an inline style: an inline \`min-height\` would ride on every paint and into every agent read (D-54, the 1 MB
+    // not an inline style: an inline \min-height\ would ride on every paint and into every agent read (D-54, the 1 MB
     // guard). **S2c adds three presentation facts, no node:** the page is a flex COLUMN, its bottom padding is 0 (the
     // sticky row is clamped to its containing block, so the card's 1rem was the 17 px that stopped the chips short at the
-    // very end) and the row takes the free space (\`margin-top:auto\`). The column is authored in the sheet as
-    // \`.stage-doc-page[style*="display: block"]{display:flex!important}\` and NOT as a plain \`.stage-doc-page{display:flex}\`:
-    // the HOST replaces the page's whole \`css.style\` with \`display: block|none\` on every activation (measured: the authored
-    // \`margin\` is discarded too, and a plain sheet \`display:flex\` computes as \`block\` — probed), so the column can only win
-    // with \`!important\`, and conditioning it on the host's OWN shown value is what keeps the host's hide path intact (a
-    // hidden page's inline style is \`display: none\`, which that selector does not match).
+    // very end) and the row takes the free space (\margin-top:auto\). The column is authored in the sheet as
+    // \.stage-doc-page[style*="display: block"]{display:flex!important}\ and NOT as a plain \.stage-doc-page{display:flex}\:
+    // the HOST replaces the page's whole \css.style\ with \display: block|none\ on every activation (measured: the authored
+    // \margin\ is discarded too, and a plain sheet \display:flex\ computes as \block\ — probed), so the column can only win
+    // with \!important\, and conditioning it on the host's OWN shown value is what keeps the host's hide path intact (a
+    // hidden page's inline style is \display: none\, which that selector does not match).
     css: { id: PAGE_DOCUMENT, classes: ['card', 'stage-doc-page'], style: { display: 'none', margin: '0.75rem 1rem' } },
     props: { id: PAGE_DOCUMENT, role: 'page', 'data-stage': 'provident-stage' },
     children: [],
@@ -599,10 +606,10 @@ const client = `function (ctx) {
     return [
       { type: 'h1', css: { id: ID_TITLE }, props: { id: ID_TITLE }, content: doc.title },
       // **THE SUMMARY IS A LEDE (S2)**: its own sheet class (italic, muted, 1.5 line-height, a 62ch measure and a margin
-      // that keeps it off the title) — it is still a \`<p>\`, so the block's shape is unchanged.
+      // that keeps it off the title) — it is still a \<p>\, so the block's shape is unchanged.
       { type: 'p', css: { id: ID_SUMMARY, classes: ['stage-summary'] }, props: { id: ID_SUMMARY }, content: doc.summary === '' ? '' : doc.summary },
       // **THE DIVIDER (S2)**: the title/summary block is parted from the body by ONE authored rule, in every mode (the
-      // arms below carry the \`display\`; the divider is authored unconditionally, so it stands over whichever surface does).
+      // arms below carry the \display\; the divider is authored unconditionally, so it stands over whichever surface does).
       { type: 'hr', css: { id: ID_DIVIDER, classes: ['stage-divider'] }, props: { id: ID_DIVIDER } },
       // **THE MODE CONTROL IS NOT ON THIS PAGE (S1)**: stage-mode-control retires. workspace.stageMode is a per-app
       // preference that DECIDES which surface stands, so its control lives in the shell's SETTINGS PANE (three authored
@@ -621,7 +628,7 @@ const client = `function (ctx) {
       // THE READ SURFACE: authored CONTENT (plain text), so the pipeline applies it — no post-apply DOM write. This is the arm a
       // TEXT/plain payload reads in; an HTML payload's arm is the next node (the sanitizer owner's paint).
       // **THE BODY REGION CARRIES THE CHIPS' INSET (S2b)**: every surface that can stand as the body carries the
-      // \`stage-body\` class, and ONE sheet rule (\`.stage-doc-page .stage-body{padding-bottom:2.25rem}\`) puts the
+      // \stage-body\ class, and ONE sheet rule (\.stage-doc-page .stage-body{padding-bottom:2.25rem}\) puts the
       // last text line above the chips on every page — the measured chip is 17 px tall, so 36 px is the chip + a
       // 19 px gap. The inset lives on the BODY, not on the page, because the overlay row sits at the flow's END:
       // a page's own bottom padding would sit BELOW the row and leave the last line under the chips.
@@ -663,7 +670,7 @@ const client = `function (ctx) {
         handlers: [{ name: 'editor-html-set', event: 'input' }],
       },
       // **THE HTML SOURCE ARM (W2)**: raw HTML in a real textarea, kept in sync by the html module, and applied THROUGH THE
-      // SANITIZER (so a \`<script>\` typed here never stands in the rendered arm nor in the model).
+      // SANITIZER (so a \<script>\ typed here never stands in the rendered arm nor in the model).
       {
         type: 'textarea',
         css: { id: ID_HTML_SOURCE, classes: ['md-source', 'stage-body'], style: { display: htmlSourceShown ? 'block' : 'none' } },
@@ -673,11 +680,11 @@ const client = `function (ctx) {
       },
       // **THE CHROME IS AN OVERLAY (S2, re-anchored by S2c)**: ONE authored zero-height sticky row at the END of the page (see
       // ID_OVERLAYS: a bottom-pinned sticky box pins only while its flow position is below the fold), holding the two lines as
-      // its absolutely-positioned children — \`stage-shell-mode\` bottom-LEFT and \`stage-shell-status\` bottom-RIGHT. The IDS AND
+      // its absolutely-positioned children — \stage-shell-mode\ bottom-LEFT and \stage-shell-status\ bottom-RIGHT. The IDS AND
       // THE CONTENT ARE UNCHANGED (every caller reads them); what moved is the PLACEMENT, and placement is the module
-      // sheet's (\`.stage-overlays\` / \`.stage-overlay*\`), so neither the row nor a chip carries an inline style. Both are
-      // \`pointer-events: none\`, so they can never block a click or a text selection on the body under them. S2c keeps every
-      // one of those facts and only makes the row's FLOW PLACE the page's content bottom (\`margin-top:auto\` on the page's
+      // sheet's (\.stage-overlays\ / \.stage-overlay*\), so neither the row nor a chip carries an inline style. Both are
+      // \pointer-events: none\, so they can never block a click or a text selection on the body under them. S2c keeps every
+      // one of those facts and only makes the row's FLOW PLACE the page's content bottom (\margin-top:auto\ on the page's
       // flex column), which is what puts the chips on the STAGE's edge instead of the body's.
       {
         type: 'div',
@@ -732,22 +739,25 @@ const client = `function (ctx) {
     try {
       var answer = app.render.stage(pageId).author(shellForest(current));
       if (answer && answer.status === 'refused') log('document-author-refused', String(answer.reason));
-      if (answer && answer.status === 'rendered') paints = paints + 1;
-      settleSurfaces(0);
-      // **THE DEFERRED RE-SETTLE STAYS, AND THE MEASUREMENT IS WHY** (FR-23 §1, D-63): 0.2.1 DOES emit the stage-rendered
-      // descriptor for a DECLARED page (measured: template stage-doc, 2 events on an open — 0 under 0.1.x), and the
-      // subscription below re-settles on it. But the descriptor alone is NOT enough for the SURFACE TOGGLE's own apply: with
-      // this timer removed, verify's W1/W2 rows read a BLANK surface (editor-md-surface display:block, no text) —
-      // the after-turn apply's handles are resolved before they stand, and the editor's set goes to dead ids. So the
-      // bounded re-settle is kept for THAT arm (its original job, the composition race, is now signalled by the descriptor).
-      if (typeof setTimeout === 'function') {
-        try { setTimeout(function () { if (current && pageId !== '') settleSurfaces(0); }, 150); } catch (error) { /* no timer: the next paint settles */ }
-      }
+      if (answer && answer.status === 'accepted') paints = paints + 1;
+      paintSeq = paintSeq + 1;
+      pendingPaint = paintSeq;
+      pendingRevision = typeof (answer && answer.revision) === 'number' ? answer.revision : 0;
+      log('paint-authored', 'paint ' + paintSeq + ' page ' + pageId + ' revision ' + pendingRevision + ' status ' + String(answer && answer.status));
+      // **THE SET FOLLOWS THE APPLY, NOT THE AUTHOR CALL (FR-23 §1's order rule, provident-electron@0.3.0).** author() only
+      // RECORDS the intent: the apply lands on a microtask and REPLACES the page's layer, so a set resolved here names the
+      // OUTGOING layer's ids — live at that instant, dead one turn later — and the editor's paint lands in nodes nobody will
+      // see (the blank surface this stage carried a 150 ms re-settle for). The settle therefore waits for the descriptor the
+      // apply itself emits: the page's own descriptor (nodeId === pageId) carrying THIS paint's revision (see the
+      // stage-rendered subscription). A paint the pipeline REFUSED at author time schedules no apply, so no descriptor can
+      // ever arrive for it: that arm settles here, after naming the refusal, and its settle is the one that reports
+      // surfaces-missing — a named refusal, never a silent blank.
+      if (!answer || answer.status !== 'accepted') settleSurfaces(0, pendingPaint);
       return answer;
     } catch (error) { log('document-author-threw', String(error)); return null; }
   }
   // **IS THE PAGE ON SCREEN?** (D-54's rule): a page the operator cannot see (a hidden section: no client rects) is not worth
-  // a forest. \`true\` when there is no DOM to ask (the main-side/twin paths keep their behaviour).
+  // a forest. \true\ when there is no DOM to ask (the main-side/twin paths keep their behaviour).
   function pageOnScreen() {
     if (typeof document === 'undefined') return true;
     if (pageId === '') return true;
@@ -757,12 +767,20 @@ const client = `function (ctx) {
   }
   // **THE POST-APPLY READ** ('D-487'/CH-243): the page-scoped handle answers only once the apply landed, so the receipt is
   // built from a read of the APPLIED page — the wire ids the test then checks, never the authored ids.
-  function settleSurfaces(attempt) {
+  function settleSurfaces(attempt, forPaint) {
+    // **A RETRY BELONGS TO THE PAINT THAT STARTED IT** (measured): a chain armed by a composition descriptor can still be
+    // walking its 40 ms steps when the operator's own paint replaces the layer, and a delivery from that chain would name the
+    // replaced layer's ids. A newer paint took the page, so the chain stops — the newer paint's own descriptor settles it.
+    if (typeof forPaint === 'number' && forPaint !== pendingPaint) {
+      log('surfaces-settle', 'paint ' + forPaint + ' attempt ' + attempt + ' page ' + pageId + ' abandoned (a newer paint took the page)');
+      return;
+    }
     var held = resolveSurfaces();
     var complete = held.title !== '' && held.read !== '' && held.markdown !== '' && held.html !== ''
       && held.htmlRead !== '' && held.markdownSource !== '' && held.htmlSource !== '' && held.toggle !== '';
+    log('surfaces-settle', 'paint ' + (typeof forPaint === 'number' ? forPaint : pendingPaint) + ' attempt ' + attempt + ' page ' + pageId + ' complete ' + complete + ' at ' + String(Date.now() % 1000000));
     if (!complete) {
-      if (attempt < 12) setTimeout(function () { settleSurfaces(attempt + 1); }, 40);
+      if (attempt < 12) setTimeout(function () { settleSurfaces(attempt + 1, forPaint); }, 40);
       else {
         // **THE STAGE NAMES ITS OWN REFUSAL** (the review's "mode routes to an absent editor → a NAMED refusal"): a page it
         // could not read back is stated in the status line and reported, never left as a blank surface with no evidence.
@@ -778,7 +796,6 @@ const client = `function (ctx) {
     deliver();
   }
 
-  // ---- the handoff OUT: the editor's set, then the receipt ------------------------------------------------
   function deliver() {
     if (!current) return;
     var routed = routeFor(current, pageMode);
@@ -802,8 +819,8 @@ const client = `function (ctx) {
         flag: routed.flag,
         lossy: routed.lossy,
         // **THE PAGE-SCOPED WIRE IDS (W1, D-504's duplicate-id hazard)**: a runtime page and the declared page can BOTH carry
-        // \`editor-md-surface\`, and \`document.getElementById\` answers the earlier one — so the stage tells the editor WHICH node
-        // this paint belongs to (the element carries the wire id as \`data-node-id\`). The ids are resolved AFTER the apply.
+        // \editor-md-surface\, and \document.getElementById\ answers the earlier one — so the stage tells the editor WHICH node
+        // this paint belongs to (the element carries the wire id as \data-node-id\). The ids are resolved AFTER the apply.
         // W1's own pair ('surfaceId'/'sourceId') stays the MARKDOWN arm's, because the markdown module reads those names; the
         // html editor's arms travel in their own fields (W2).
         surfaceId: surfaceIds.markdown || '',
@@ -871,38 +888,14 @@ const client = `function (ctx) {
     return app.tabs.focus(ROW_DECLARED_DOCUMENT).then(function (answer) {
       if (!answer || answer.status !== 'committed') log('declared-row-refused', String(answer && answer.reason));
       paintDocument();
-      // **AN EARLY OPEN MUST END UP VISIBLE (U7a, measured)**: the foundation settles its own landing row after the modules
-      // load, so a document opened at BOOT can be painted while the host then shows another page — the page is authored and
-      // correct, and hidden. A BOUNDED re-focus puts it back, and it never fights a later tab change: a page that stands is
-      // left alone, and a page the OPERATOR navigated away from is left alone too (see settlePageFocus).
-      settlePageFocus(0);
+      // **AN EARLY OPEN IS NOW VISIBLE ON ITS OWN (D-81, provident-electron@0.3.0).** This used to start a bounded
+      // settlePageFocus watch: the host's per-ROW display drive let the LAST row naming the page win, so an inactive sibling
+      // row (stage-runtime) hid a page the document's own row was showing, and the module had to re-focus until it stayed up.
+      // 0.3.0 drives display once per PAGE (block iff ANY row targeting it is active), so the page an open brings up stays
+      // up and the watch is DELETED — verify:display's P30-C rows drive three idle layout paints and require the page on
+      // screen after every one, and the boot rows that used to need the re-focus are green without it.
       return answer;
     });
-  }
-  // **THE SETTLE IS A WATCH, NOT A ONE-SHOT SIGHTING (D-77's second half, measured).** The host's landing settle lands
-  // ~2.3 s AFTER the modules load, i.e. it can hide a page that was ALREADY on screen a beat after its open: the old watch
-  // stopped at the FIRST sighting, so a page opened before that settle was lost for the rest of the run ('display:none',
-  // nothing left to re-focus it). The watch therefore runs its whole bounded window and re-focuses only when the page is
-  // actually OFF screen — and only while OUR row is still the ACTIVE tab: a page the operator navigated away from is a
-  // tab change, not a lost paint, and this never fights one. The window is bounded (7 checks, ~4.9 s), so it always ends.
-  function settlePageFocus(attempt) {
-    if (attempt > 6 || typeof setTimeout !== 'function') return;
-    try {
-      setTimeout(function () {
-        var again = function () { settlePageFocus(attempt + 1); };
-        if (current === null || pageId !== PAGE_DOCUMENT) return;
-        if (pageOnScreen() === true) { again(); return; }
-        var row = template === '' ? ROW_DECLARED_DOCUMENT : template;
-        Promise.resolve(app.tabs.list()).then(function (reading) {
-          var rows = reading && Array.isArray(reading.rows) ? reading.rows : [];
-          var active = null;
-          for (var i = 0; i < rows.length; i++) if (rows[i] && rows[i].active === true) active = rows[i];
-          if (active !== null && typeof active.id === 'string' && active.id !== '' && active.id !== row) return;
-          log('settle-page-focus', 'off screen ' + String(attempt) + ' check(s) after the open; re-focusing ' + row);
-          try { app.tabs.focus(row).catch(function () { /* the next attempt is the tab record's answer */ }); } catch (error) { /* contained */ }
-        }).catch(function () { /* the tab record is not answering: the page stands as the host drove it */ }).then(again, again);
-      }, 250 + attempt * 150);
-    } catch (error) { /* no timer: the page stands as the host drove it */ }
   }
   function showRuntime(doc) {
     var wanted = pageIdFor(doc.id);
@@ -1052,7 +1045,7 @@ const client = `function (ctx) {
   }
   app.events.on(OWN_ACCEPT, function (event) { if (event && event.data) acceptPayload(event.data); });
   app.events.on(OWN_SET, function (event) { if (event && event.data) acceptPayload(event.data); });
-  // **THE OPERATOR'S OPEN (U7a)**: the shell names the document (its own quiet \`document-open\`), this module adopts it on the
+  // **THE OPERATOR'S OPEN (U7a)**: the shell names the document (its own quiet \document-open\), this module adopts it on the
   // SAME path the agent's door uses. The payload carries the document's record (the shell's corpus mirror), the caret/scroll
   // the session record holds, and the mode the workspace setting holds — so the operator's page opens in the SAVED mode even
   // when this module's own setting read has not answered yet (the boot race D-70 measured), and it opens AT THE POSITION the
@@ -1075,7 +1068,7 @@ const client = `function (ctx) {
     if (!event || !event.data) return;
     requestMode(typeof event.data.mode === 'string' ? event.data.mode : '');
   });
-  // **THE SURFACE ARM'S BUS DOOR** (\`stage_surface\`): the agent asked, the page-local state flips, the page re-authors.
+  // **THE SURFACE ARM'S BUS DOOR** (\stage_surface\): the agent asked, the page-local state flips, the page re-authors.
   app.events.on(OWN_SURFACE, function (event) {
     if (!event || !event.data) return;
     setSurfaceMode(typeof event.data.mode === 'string' ? event.data.mode : '');
@@ -1129,20 +1122,33 @@ const client = `function (ctx) {
   });
   // **A COMPOSITION RE-MINTS THE PAGE AFTER THE APPLY** (D-60): the host's tab composition can replace the stage page once
   // the stage has already painted it, so the wire ids a receipt carries may name DESTROYED nodes — and an editor that resolves
-  // them finds nothing to paint (a blank surface with no refusal). **THIS EVENT IS NOW EMITTED FOR A DECLARED PAGE TOO** (D-63,
-  // partially fixed by provident-electron 0.2.1; see paintDocument for the half that still needs its timer): the host resolves
-  // a declared page in both stage spellings, so the composition's re-mint reaches this handler instead of having to be guessed
-  // at. Re-resolving and re-delivering puts the paint on the nodes the operator is looking at; quiet emits mean this cannot
-  // loop (the handler authors nothing).
+  // them finds nothing to paint (a blank surface with no refusal). Re-resolving and re-delivering puts the paint on the nodes
+  // the operator is looking at; quiet emits mean this cannot loop (the handler authors nothing).
+  // **AND THE DESCRIPTOR IS ALSO THE APPLY'S OWN SIGNAL** (FR-23 §1, provident-electron@0.3.0): the host hands it to the
+  // AUTHORING module, keys it on the applied space's TARGET (so nodeId === pageId names THIS page and no sibling template
+  // key can hide it), and carries the applied revision — which is what lets the stage tell an APPLY (settle, the layer the
+  // set must address is the new one) from a COMPOSITION (no revision: re-mint, re-settle) without a timer.
   app.events.on('stage-rendered', function (event) {
     var data = event && event.data ? event.data : null;
     if (!data) return;
-    if (typeof data.template === 'string' && data.template !== '' && template !== '' && data.template !== template) return;
     if (!current || pageId === '') return;
+    if (data.nodeId !== pageId) return;
+    var applied = typeof data.revision === 'number' ? data.revision : 0;
+    // **A COMPOSITION MAY ONLY RE-SETTLE WHEN NO APPLY OF OURS IS OUTSTANDING** (measured): a composition descriptor that
+    // arrives between the author call and its apply would otherwise settle against the OUTGOING layer — complete ids, delivered
+    // to the editor, dead one microtask later. While pendingRevision stands the apply is still coming, so the composition is
+    // held and the apply's own descriptor does the settling. Once the apply has answered (pendingRevision consumed) a later
+    // composition re-mints the page and DOES settle (D-60's race).
+    var forThisPaint = applied === 0 ? pendingRevision === 0 : applied === pendingRevision;
     log('stage-rendered-settle', 'template ' + String(data.template) + ' revision ' + String(data.revision));
+    log('stage-rendered-accepted', 'paint ' + pendingPaint + ' template ' + String(data.template) + ' nodeId ' + String(data.nodeId)
+      + ' revision ' + String(data.revision) + ' settle ' + forThisPaint);
+    if (forThisPaint !== true) return;
+    // THE APPLY HAS ANSWERED: the revision is consumed, so a later composition descriptor is a NEW re-mint and settles.
+    if (applied !== 0) pendingRevision = 0;
     // THE DEFERRED DELTA (the hidden-page rule) IS FLUSHED HERE WHEN THE PAGE IS BACK: a composition means the page stands.
     if (paintDirty === true) { paintDirty = false; paintDocument(); return; }
-    settleSurfaces(0);
+    settleSurfaces(0, pendingPaint);
   });
   // THE LANDING CONTROL: a page button that returns to the landing (and releases the runtime rows).
   app.action('stage-workspace-control', function () { showWorkspace(); return { status: 'requested' }; });
@@ -1154,7 +1160,7 @@ const client = `function (ctx) {
 
 const manifest: AppModuleManifest = {
   name: 'provident-stage',
-  version: '1.2.0',
+  version: '1.3.0',
   // THE DEPENDENCY EDGE, AND WHY: an 'editor-set' emitted before the editors' subscription stands is a lost wire, and the
   // resolver orders a dependency BEFORE its dependent — so the two editors activate first. Admission also refuses the
   // stage when the mode routing has no target. '>=1' (not caret) keeps a major bump from refusing the WHOLE module.
@@ -1205,42 +1211,42 @@ const manifest: AppModuleManifest = {
         // **THE CHROME'S PLACEMENT AND THE DOCUMENT PAGE'S THREE RULES (S2)** — presentation only, no state: the page's
         // header block (title + lede summary + divider) and the overlay row's geometry. A per-element inline style here
         // would ride on EVERY paint and into every agent read (the read budget, D-54), so all of it lives in this sheet.
-        //   · `.stage-summary` — the lede look: italic, muted, 1.5 line-height, a 62ch measure, and a margin that keeps it
+        //   · .stage-summary — the lede look: italic, muted, 1.5 line-height, a 62ch measure, and a margin that keeps it
         //     off the title (so the two blocks never collapse into one another).
-        //   · `.stage-divider` — a 1px muted rule between the title/summary block and the body, in every mode.
-        //   · `.stage-overlays` — the ZERO-HEIGHT STICKY row the two chips hang off: `height: 0` means it claims no layout
-        //     height (measured: the page is the same height with the row shown and hidden), `position: sticky; bottom: 0`
-        //     keeps it in the bottom corners of the visible stage while the page scrolls, and `pointer-events: none` (the
+        //   · .stage-divider — a 1px muted rule between the title/summary block and the body, in every mode.
+        //   · .stage-overlays — the ZERO-HEIGHT STICKY row the two chips hang off: height: 0 means it claims no layout
+        //     height (measured: the page is the same height with the row shown and hidden), position: sticky; bottom: 0
+        //     keeps it in the bottom corners of the visible stage while the page scrolls, and pointer-events: none (the
         //     row AND the chips) means it can never eat a click or a text selection on the body under it.
-        //   · `.stage-overlay` — the chip itself: small type, a muted colour and a SUBTLE TRANSLUCENT ground (light enough
+        //   · .stage-overlay — the chip itself: small type, a muted colour and a SUBTLE TRANSLUCENT ground (light enough
         //     that the line it floats over stays legible), absolutely positioned at the row's bottom edge.
         //   · **S2b — THE FILL, THE MARGIN AND THE INSET** (the operator's follow-up: the chip still covered the last
-        //     line). (a) `.stage-doc-page` makes the PAGE fill the stage: `box-sizing: border-box` is the whole answer,
+        //     line). (a) .stage-doc-page makes the PAGE fill the stage: box-sizing: border-box is the whole answer,
         //     because the card is content-box, so a min-height that already subtracted its 2rem padding + 2px border
         //     ADDED them back and bought a scrollbar (measured then: 379 px page in a 456 px scrollport). With
-        //     border-box the border box IS 100 % of the scrollport (measured: 456 in 456, `scrollHeight == clientHeight`).
-        //     (b) `.stage-overlay-mode` / `.stage-overlay-status` are inset PAST the content box (`-1rem`, the card's own
+        //     border-box the border box IS 100 % of the scrollport (measured: 456 in 456, scrollHeight == clientHeight).
+        //     (b) .stage-overlay-mode / .stage-overlay-status are inset PAST the content box (-1rem, the card's own
         //     padding), so each chip aligns with the page's edge instead of the first/last character of a line: measured
         //     mode.left 135 against a text column starting at 151, status.right 860 against text ending at 844, both
-        //     still inside the page's box (134…861). (c) `.stage-body` is the BODY REGION's bottom inset — 2.25rem
+        //     still inside the page's box (134…861). (c) .stage-body is the BODY REGION's bottom inset — 2.25rem
         //     (36 px) = the measured 17 px chip + a 19 px gap — and it belongs to the body rather than to the page
         //     because the overlay row stands at the flow's END: a page's own bottom padding would sit BELOW the row and
         //     leave the last line where it was. Measured at the very end of a 48-paragraph page: last line bottom 575
         //     against chip tops 612 (before S2b: 608 against 611 — a 3 px miss).
         //   · **S2c — THE ROW STANDS ON THE PAGE's CONTENT BOTTOM** (the operator: "the chips still render at the bottom
         //     of the displayed BODY, not the bottom of the entire STAGE"). Three rules, no node:
-        //     (a) `.stage-doc-page{padding-bottom:0}` — the sticky row is CLAMPED to its containing block (the page's
+        //     (a) .stage-doc-page{padding-bottom:0} — the sticky row is CLAMPED to its containing block (the page's
         //     content box), so the card's 1rem bottom padding is a floor 17 px above the stage's edge: measured at the
         //     very end of the long page, the chips stopped 16.8 px short. The bottom padding is invisible anyway (the
         //     body's own 36 px inset stands over it, and the row is the last flow item).
-        //     (b) `.stage-doc-page[style*="display: block"]{display:flex!important;flex-direction:column}` — the COLUMN
-        //     whose free space the row claims (see the `documentPage` note: the host writes the page's display inline on
+        //     (b) .stage-doc-page[style*="display: block"]{display:flex!important;flex-direction:column} — the COLUMN
+        //     whose free space the row claims (see the documentPage note: the host writes the page's display inline on
         //     every activation, so the rule is conditioned on the host's own shown value and the hide path is untouched).
-        //     (c) `.stage-overlays{margin-top:auto}` — the row's flow place becomes the page's content bottom, which is
+        //     (c) .stage-overlays{margin-top:auto} — the row's flow place becomes the page's content bottom, which is
         //     BELOW the fold while the page has free space (the state sticky needs to pin at all) and the flow's end when
-        //     it does not. Measured after: short page at rest −1 px, long page at `scrollTop 0` 0, at the end −1.4, at
+        //     it does not. Measured after: short page at rest −1 px, long page at scrollTop 0 0, at the end −1.4, at
         //     mid-scroll 0 (before: −60 / 0 / −16.8 / 0).
-        //     The toggle keeps its shrink-to-fit width as a flex item (`align-self:flex-start`); one measured cost of the
+        //     The toggle keeps its shrink-to-fit width as a flex item (align-self:flex-start); one measured cost of the
         //     column is that sibling margins no longer COLLAPSE, so the gap divider→body grows by 14.3 px.
         + '.stage-summary{font-style:italic;color:#6b7785;line-height:1.5;max-width:62ch;margin:0.3rem 0 0.7rem}'
         + '.stage-divider{border:0;border-top:1px solid #d5dbe2;margin:0.6rem 0}'

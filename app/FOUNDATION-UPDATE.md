@@ -1,5 +1,81 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-FORTY-SIXTH UPDATE — **P30: `provident-electron@0.3.0` adopted — BOTH TURN-ORDERING WORKAROUNDS DELETED, each with the PROVING ROW that replaced it** (2026-12-18)
+
+**The unit.** **`0.2.1` → `0.3.0`**, and the two workarounds our own T1 measurement asked the foundation for are gone **in the same
+commit that carries their green rows** (PROVE-THEN-DELETE). The order was: write the proving rows → run them RED against the
+0.2.1 behaviour → bump → delete → re-run. **Every row below is a row the repo did not have this morning.**
+
+**1 — THE BUMP, AND WHY IT IS A VENDORED TARBALL.** `0.3.0` is **PREPARED, NOT PUBLISHED** (the foundation's
+`strata/records/foundation-030-prepublish.md`; the registry's `latest` is still `0.2.2` and `npm view provident-electron@0.3.0`
+answers **404**). The artifact is therefore the packed tree at **`CH-325` = `b3dd10a4`**, vendored at
+`app/vendor/provident-electron-0.3.0.tgz` — **sha256 `d9617dc8fb0f0108eb545084a7b0e171a36ac053c260c562519b627ce57f7075`, 24 files,
+1,727,744 B packed** — the SAME packed size the foundation's own release check recorded, and the same 24-file census (the 20
+runtime/type artifacts + `docs/guides/{modules,auth,forking}.md` + `README.md` + `LICENSE`). `package.json` declares
+`"provident-electron": "file:vendor/provident-electron-0.3.0.tgz"` **until the registry carries the release**, at which point the
+declaration flips to `^0.3.0` and the tarball is deleted; `verify:paths`' range row reads it (`file:… → 0.3.0`). **Deploy evidence:**
+`npm run deploy` → `[deploy] artifact source: the published package (…/app/node_modules/provident-electron/dist)`, **9 app modules +
+the foundation's `menus`/`workspace` + `tiles`**, 5 runtime dependency trees; the installed artifact carries `pageActivesOf` (2
+references in `dist/renderer/renderer.js`), `allowGuest` (in `dist/main/main.mjs`) and `docs/guides` (3 files, 167,463 B).
+
+**2 — WORKAROUND 1: THE 150 ms RE-SETTLE — AND ITS ROW.** *Deleted:* `paintDocument`'s synchronous `settleSurfaces(0)` **and** the
+bounded 150 ms `setTimeout` re-settle, and the `stage-rendered` arm's `data.template !== template` filter. *Replaced by the order the
+T1 report asked for:* the paint records its own number and its authored `revision`, and the SET is delivered **from the descriptor the
+apply itself emits** (`nodeId === pageId`, `revision === pendingRevision`), with a composition descriptor (no revision) **HELD** while
+an apply of ours is outstanding, and the 40 ms surface retry **scoped to the paint that armed it** (a stale chain is abandoned by
+name). **The proving row (`npm run verify:release` 41 → 44):** *"P30-B1: EVERY paint's first DELIVERED set follows a `stage-rendered`
+for its own page carrying that paint's revision"*, *"P30-B2: the descriptor carries the APPLIED revision and is ADDRESSED TO THE PAGE"*,
+*"P30-B3: a composition descriptor that arrives while a paint's apply is OUTSTANDING is HELD (`settle false`)"*. **RED, measured on the
+0.2.1 build before the deletion:** B1 `{"paints":7,"settled":7,"order":[{"paint":1,"acceptedBefore":0,"settleAt":305,"acceptedAt":-1}, …]}`
+— **0 of 7** paints had a descriptor before its first settle; B2 `revision: null` on **every** accepted descriptor (`hasRevision` false
+on 301/301 in T1's own run); and the delivery probe T1 ran recorded **18 of 29** deliveries whose four page-scoped ids were dead one turn
+later. **GREEN, with the timer deleted:** the three rows above + the FOUR `verify:rich` rows the timer was kept for —
+`W1 toggling back` (`{"display":"block","h2":true,"strong":2,"tail":"…## typed in the source arm"}`), `W2 toggling back`
+(`{"display":"block","html":"<h2>from the html source arm</h2><p>one</p><b>kept</b>"}`), `W2 <script>`
+(`{"model":"<p>safe text</p><b>survivor</b>","dom":"<p>safe text</p><b>survivor</b>"}`), `W2 arms AGREE` (same object) — all **PASS**;
+under 0.2.1 with the timer deleted they were the four FAILs of T1's 197/4 run. `provident-stage` **1.2.0 → 1.3.0**.
+
+**3 — WORKAROUND 2: `settlePageFocus` — AND ITS ROW.** *Deleted:* the whole 7-check (~4.9 s) watch and its call in `showDeclared`; the
+comment that carried its measurement is rewritten to say why the page now stays up on its own. *Replaced by the foundation's per-PAGE
+display drive.* **The proving row (`npm run verify:display` 7 → 10):** *"P30-C2: every idle layout paint leaves the page ON SCREEN
+although the LAST row targeting it is inactive — `block` iff ANY row targeting the page is active"*, with *"P30-C1"* (the shared-target
+shape: `doc-current`, `document`, `stage-doc*`, `stage-runtime` — the last INACTIVE), *"P30-C3"* (the negative control: the page NO row
+shows as active is still hidden), *"P30-C4"* (the paint moved no row). **RED on 0.2.1:** `[{"width":1000,"painted":true,"page":"display:
+none;","rects":0},{"display":"block","rects":1},{"display":"block","rects":1}]` — the first driven paint hid the page whose own row was
+active; the watch was the only repair (2 `settle-page-focus` lines in a 12 s idle boot). **GREEN after the bump:** three for three
+`display: block`, `rects 1`, and **zero** `settle-page-focus` lines exist to be logged. The boot rows that leaned on the watch
+(`verify:rich`, `verify:boot-open`, `verify:panes`, `verify:template`'s three boots) are green without it.
+
+**4 — D-65 (the guides), MEASURED IN THE ARTIFACT.** `docs/guides/{modules,auth,forking}.md` are IN the installed package (167,463 B)
+and `files` declares the scope; **`docs/L1`–`L3` and `docs/specs` stay source-only** (the artifact carries no such directory — asserted).
+**`verify:paths` 19 → 25** (+6: the three guides exist and are non-empty; the declared scope; the absent design scopes; every guide an
+ACTIVE tracker cites resolves in the INSTALLED package; the D-65 row names the installed path). **RED on 0.2.1:** 3 of 6 (no `docs/` at
+all, `files` without `docs/guides`, `forking.md` unresolvable).
+
+**5 — D-86 (the guest tier), MEASURED — NOT ADOPTED AS A POLICY.** One profile, shared token PLUS `allowGuest:true`: a credential-less
+POST **200 as guest** with **exactly the three read tools**; the bearer on the SAME profile keeps **22** `provident.*` names; a WRONG
+bearer is still **401 naming `unknown bearer`**; and the tier is **OPT-IN** (the same seed without the member is 401 `missing bearer`).
+**`verify:auth` 14 → 20** (+6, boot C). **RED on 0.2.1:** the tier profile answered **401 `missing bearer`**. **Our gating policy is
+PARKED, not changed** (`docs/pending.md` FR-24 C1: 108 module tools are still published to a guest) — the tier is that decision's
+enabler.
+
+**6 — WHAT THE RELEASE NOTE OMITS (reported, not patched).** (a) `0.3.0` is built on **`0.2.2`** (`CH-323`: printable refusals, a
+**RETRYABLE realm-timeout**, the log destination), which this app never adopted — measured: a refused write now says *"abandoned as a
+retryable value"*, and `verify:template`'s settings row now retries while `retryable === true` (D-93, and D-85's ask answered).
+(b) the descriptor's `revision` is emitted for **PANE** spaces too, not only stages. (c) the artifact's `docs/` is `guides` ONLY (no
+README prose about the source-only scopes) — the guide text says where the design scopes live, the tarball does not.
+
+**7 — THE GATES, WITH THE LAYER (`RCA-12`).** typecheck clean · **paths 25/25** · **corpus-unit 100/100** · **auth 20/20** ·
+**release 44/44** · **cascade-persist 10/10** · **event 15/15** · **panes 4/4** · **display 10/10** · **rich 201/201** ·
+**gnosis 133/133** · **template 14/14** (envelope/harness layer, one boot each) · **and the assembled app**: `verify:display`'s three
+driven layout paints on the real renderer, `verify:rich`'s real clicks/typing on the real contenteditable, `verify:release`'s
+renderer-console trace. **`rm -rf profile && npm run check`: 893 PASS / 2 FAIL, exit 1** — and the two reds are named and NOT smoothed:
+`rag_replace_in_corpus rewrites the corpus` (its needle did not exist in the seed, and the `architecture` body equals its summary by
+the time the row runs — `DEFECTS.md` **D-92**, one of its two arms fixed here, the body/summary arm left OPEN with its owner) and
+`no reply inside ~3000 ms marks the engine UNAVAILABLE` (`answeredAfterMs 1901`, `elapsedMs 6957`, box load average **14.9** — the
+D-83/84/85/90 load class, not this unit).
+
+
 ## HUNDRED-AND-FORTY-FIFTH UPDATE — **D88: `astrographer-template`'s CLIENT half is a client at last** (the Template pane's eight authored controls are WIRED, 2026-12-17)
 
 **The unit.** **No foundation change** — this is the host-side defect D-88 (found by P21 while looking for an FR-23 §3 mount

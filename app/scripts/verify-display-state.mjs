@@ -175,6 +175,70 @@ try {
   const display = member(session.value, 'display') ?? {}
   const homeEntry = display.home ?? {}
   check('the session record carries the display state', Number(member(homeEntry, 'caret')) === 5 && Number(member(homeEntry, 'scroll')) >= 0, JSON.stringify(display).slice(0, 220))
+
+  // ---- P30-C: ONE PAGE, MANY ROWS, ONE DISPLAY (D-81, `provident-electron@0.3.0`) --------------------------------
+  // THE DEFECT: several tabs rows may target the SAME page (`stage-doc` is the target of four rows: the shell's
+  // `doc-current`, the foundation's `document`, the stage's declared `stage-doc` and its runtime `stage-runtime`), and 0.2.x's
+  // layout paint drove `display` ONCE PER ROW in the record's ARRAY order, so the last row that happens to name the page won.
+  // When that row is INACTIVE the page is hidden while its own row is the active tab — on every layout paint, with no event
+  // and no refusal. 0.3.0 drives once per PAGE: `block` iff ANY row targeting it is active (`pageActivesOf`).
+  // THE ROW READS THE DRIVE'S OWN ARRAY (`window.provident.tabs.read()`, the preload member the renderer's client reads) so
+  // the precondition is the one the drive actually iterates — never the STRIP's order, which is a different array.
+  const tabsRecord = await evaluate(`(async () => {
+    const member = window.provident && window.provident.tabs ? window.provident.tabs : null
+    if (member === null || typeof member.read !== 'function') return null
+    const reading = await member.read()
+    return reading && reading.status === 'committed'
+      ? { order: reading.order, rows: reading.rows.map((row) => ({ id: row.id, target: row.target, active: row.active === true })) }
+      : { order: [], rows: [] }
+  })()`)
+  const recordRows = tabsRecord?.rows ?? []
+  const docDrives = recordRows.map((row, index) => ({ ...row, index })).filter((row) => row.target === 'stage-doc')
+  const lastDrive = docDrives.length > 0 ? docDrives[docDrives.length - 1] : null
+  check('P30-C1: the tabs record drives `stage-doc` from several rows and the LAST one in the array the drive iterates is INACTIVE — the order a per-row drive let hide the page',
+    docDrives.length >= 2 && docDrives.some((row) => row.active === true) && lastDrive !== null && lastDrive.active === false,
+    JSON.stringify({ order: tabsRecord?.order, drives: docDrives.map((row) => `${row.id}:${row.target}${row.active ? '*' : ''}`) }).slice(0, 420))
+  // THE PAINT IS DRIVEN, NOT WAITED FOR: a device-metrics override RESIZES the window, which is the foundation's own layout
+  // trigger (`reDriveTileLayout` → `driveLayoutRegions`), and the tile plan then writes the stage's exact flex basis — so the
+  // paint's own output is the witness that the turn ran (a row that cannot see the paint must not claim a reading, D-43).
+  const stageStyle = () => evaluate(`(() => { const el = document.getElementById('stage'); return el === null ? null : String(el.getAttribute('style') || '') })()`)
+  const pageBox = (id) => evaluate(`(() => {
+    const el = document.getElementById(${JSON.stringify(id)})
+    if (el === null) return null
+    return { written: String(el.getAttribute('style') || ''), display: getComputedStyle(el).display, rects: el.getClientRects().length, height: Math.round(el.getBoundingClientRect().height) }
+  })()`)
+  // THREE SUCCESSIVE PAINTS, NOT ONE: the per-row drive's outcome depends on the row array's order at that instant, so a single
+  // paint can land on the page's own row by luck. The claim is the RULE, so the row demands it on every paint.
+  const samples = []
+  for (const width of [1000, 960, 920]) {
+    const styleBefore = await stageStyle()
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false })
+    let styleAfter = styleBefore
+    let paintRan = false
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      styleAfter = await stageStyle()
+      if (styleAfter !== styleBefore) { paintRan = true; break }
+      await sleep(150)
+    }
+    samples.push({ width, paintRan, stage: styleAfter, page: await pageBox('stage-doc'), workspace: await pageBox('stage-workspace') })
+    await send('Emulation.clearDeviceMetricsOverride')
+    await sleep(500)
+  }
+  check('P30-C2: every idle layout paint leaves the page ON SCREEN although the LAST row targeting it is inactive — `block` iff ANY row targeting the page is active',
+    samples.every((sample) => sample.paintRan === true && sample.page !== null && sample.page.display !== 'none' && sample.page.rects > 0 && sample.page.height > 0),
+    JSON.stringify(samples.map((sample) => ({ width: sample.width, painted: sample.paintRan, page: sample.page?.written, rects: sample.page?.rects }))).slice(0, 400))
+  check('P30-C3: the SAME paints still HIDE the page no row shows as active (`stage-workspace` display:none, no rects) — the rule is not "always block"',
+    samples.every((sample) => sample.workspace !== null && sample.workspace.display === 'none' && sample.workspace.rects === 0),
+    JSON.stringify(samples.map((sample) => sample.workspace?.written)).slice(0, 200))
+  const recordAfterPaint = await evaluate(`(async () => {
+    const reading = await window.provident.tabs.read()
+    return reading && reading.status === 'committed' ? reading.rows.map((row) => row.target + (row.active === true ? '*' : '')) : []
+  })()`)
+  check('P30-C4: the layout paint wrote DISPLAY and moved NO row (the tabs record is the operator\'s, not the drive\'s)',
+    JSON.stringify(recordAfterPaint) === JSON.stringify(recordRows.map((row) => row.target + (row.active ? '*' : ''))),
+    JSON.stringify({ before: recordRows.map((row) => row.target + (row.active ? '*' : '')), after: recordAfterPaint }).slice(0, 400))
+  await send('Emulation.clearDeviceMetricsOverride')
+  await sleep(400)
 } catch (error) {
   failures.push('display-state')
   console.error(`[verify-display-state] ${error instanceof Error ? error.stack : String(error)}`)

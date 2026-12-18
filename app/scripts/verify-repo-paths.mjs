@@ -80,6 +80,39 @@ check('lib.FOUNDATION_PACKAGE is inside the repo\'s install', insideRepo(lib.FOU
 check('the installed provident-electron satisfies the declared range', satisfiesRange, `${declared} → ${publishedVersion}`)
 check('lib.FOUNDATION_PACKAGE_DIST carries the artifact set', ['main', 'modules', 'renderer'].every((part) => existsSync(join(lib.FOUNDATION_PACKAGE_DIST, part))), lib.FOUNDATION_PACKAGE_DIST)
 
+// ---- 3b. THE INSTALLED PACKAGE SHIPS THE OPERATOR GUIDES (D-65, `provident-electron@0.3.0`) --------------------------
+// A consumer that installs the package has no source tree: the guides it is told to read must be IN THE ARTIFACT. Before
+// 0.3.0 `package.json.files` was `["dist","README.md","LICENSE"]` and the tarball carried no `docs/` at all, so every
+// "the guide says" citation in this repo was a SOURCE-TREE citation (`../Provident-Electron/docs/…`) that a checkout without
+// the sibling could not follow. 0.3.0 ships `docs/guides` (and only the guides: the design scopes `docs/L1`–`L3` and
+// `docs/specs` stay source-only, which is asserted below as the scope boundary).
+const GUIDES = ['modules.md', 'auth.md', 'forking.md']
+const guideDir = join(lib.FOUNDATION_PACKAGE, 'docs', 'guides')
+const shipped = GUIDES.filter((name) => existsSync(join(guideDir, name)) && readFileSync(join(guideDir, name), 'utf8').trim().length > 400)
+check('the INSTALLED package ships the operator guides (docs/guides/modules.md, auth.md, forking.md — non-empty)',
+  shipped.length === GUIDES.length, `${guideDir} → ${shipped.join(', ')}`)
+const packageFiles = JSON.parse(readFileSync(join(lib.FOUNDATION_PACKAGE, 'package.json'), 'utf8')).files ?? []
+check('the guide scope is DECLARED in the installed package\'s `files` (docs/guides ships; the design scopes do not)',
+  packageFiles.includes('docs/guides') && !packageFiles.some((entry) => /docs\/(L1|L2|L3|specs)/.test(entry)), packageFiles.join(', '))
+check('the design scopes stay SOURCE-ONLY: the installed package carries docs/guides and NO docs/L1, docs/L2, docs/L3 or docs/specs',
+  !['L1', 'L2', 'L3', 'specs'].some((scope) => existsSync(join(lib.FOUNDATION_PACKAGE, 'docs', scope))),
+  existsSync(join(lib.FOUNDATION_PACKAGE, 'docs')) ? readdirSync(join(lib.FOUNDATION_PACKAGE, 'docs')).join(', ') : 'no docs/ in the package')
+// THE CITATION REPOINT: every guide this repo's ACTIVE trackers cite must resolve in the INSTALLED package, and the D-65 row
+// must name the installed path — so a reader inside a checkout that has no sibling can follow the citation.
+const TRACKERS = ['DEFECTS.md', 'FEATURE-MATRIX.md', 'FOUNDATION-UPDATE.md'].map((name) => join(ROOT, name))
+  .concat(['defects.md', 'decisions.md', 'pending.md', 'next-steps.md', 'HANDOFF.md'].map((name) => join(ROOT, '..', 'docs', name)))
+const cited = new Set()
+for (const file of TRACKERS) {
+  if (!existsSync(file)) continue
+  for (const match of readFileSync(file, 'utf8').matchAll(/docs\/guides\/([a-z-]+\.md)/g)) cited.add(match[1])
+}
+const unresolved = [...cited].filter((name) => !existsSync(join(guideDir, name)))
+check('every guide the ACTIVE trackers cite resolves in the INSTALLED package (no citation needs the source tree)',
+  cited.size > 0 && unresolved.length === 0, `${[...cited].join(', ')}${unresolved.length > 0 ? ` — MISSING ${unresolved.join(', ')}` : ''}`)
+const defectsText = readFileSync(join(ROOT, 'DEFECTS.md'), 'utf8')
+check('the D-65 row names the INSTALLED guide path, not the sibling tree',
+  defectsText.includes(join('node_modules', 'provident-electron', 'docs', 'guides', 'modules.md')), 'DEFECTS.md')
+
 // ---- 4. THE FOUNDATION SOURCE TREE IS OPTIONAL, NOT A DEFAULT -------------------------------------------------------
 // `PROVIDENT_FOUNDATION` is the development override (`deploy --source-tree`). Unset, it must not resolve to a sibling
 // that may not exist: the app composes from the published package.

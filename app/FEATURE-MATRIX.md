@@ -1,5 +1,29 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-FORTY-SIXTH UPDATE `2026-12-18` (P30 — `provident-electron@0.3.0`: the two turn-ordering workarounds are DELETED, each
+> with the proving row that replaced it; D-63 CLOSED, D-81/D-65/D-86 FIXED).** `0.2.1` → **`0.3.0`** — **PREPARED, NOT PUBLISHED** at the
+> registry (404 for `0.3.0`), so the artifact is the packed tree at **`CH-325` = `b3dd10a4`**, vendored at
+> `app/vendor/provident-electron-0.3.0.tgz` (**sha256 `d9617dc8…`, 24 files, 1,727,744 B packed**), and `package.json` declares
+> `file:vendor/…` until the registry carries it. **Deleted, with the row that proves the deletion:** `provident-stage`'s **150 ms
+> re-settle** and its synchronous `settleSurfaces(0)` (`paintDocument` now settles on the apply's OWN descriptor: `nodeId === pageId`,
+> `revision === the paint's revision`, a composition HELD while an apply is outstanding) — **`verify:release` 41 → 44**
+> (`P30-B1/B2/B3`); and the **`settlePageFocus`** watch (D-81's per-row display drive is now per PAGE, `pageActivesOf`) — **`verify:display`
+> 7 → 10** (`P30-C1..C4`). **Red before, green after:** B1 `0 of 7` paints had a descriptor before their first settle → `7 of 7` *after*;
+> B2 `revision: null` on every descriptor → the applied revision on every paint; C2 the first driven paint hid the page (`display:none`,
+> `rects 0`) → three driven paints, `display:block` / `rects 1` each; and the FOUR `verify:rich` rows the timer was kept for are
+> **PASS with the timer deleted** (they were 4 FAIL under 0.2.1 with it deleted — T1's 197/4). **D-65: `verify:paths` 19 → 25** — the
+> guides ride the artifact (`docs/guides`, 167,463 B) and **`docs/L1`–`L3`/`docs/specs` stay source-only** (asserted absent).
+> **D-86: `verify:auth` 14 → 20** — a token+bearer profile with `allowGuest` serves a credential-less request as guest (200, EXACTLY the
+> three read tools), the bearer keeps 22 names, a wrong bearer is 401 `unknown bearer`, and the tier is opt-in. **Our module-tool gating
+> policy stays PARKED** (`docs/pending.md` FR-24 C1) — the tier is its enabler, not its decision. **New findings:** D-92 (two fresh-profile
+> `verify` rows were red for their instrument/needle — one arm fixed here, the body/summary arm OPEN with its owner) and D-93 (`0.3.0`
+> also carries `0.2.2`: printable refusals, a RETRYABLE realm-timeout — D-85's ask answered; `verify:template` now retries it).
+> **`provident-stage` 1.2.0 → 1.3.0.** Gates: typecheck clean; paths 25; corpus-unit 100; auth 20; release 44; cascade-persist 10;
+> event 15; panes 4; display 10; rich 201; gnosis 133; template 14; **`rm -rf profile && npm run check` = 893 PASS / 2 FAIL, exit 1**
+> (both named above, neither this unit's behaviour).
+
+
+
 > **HUNDRED-AND-FORTY-FIFTH UPDATE `2026-12-17` (D88 — `astrographer-template` 1.1.0 → 1.2.0: the Template pane's CLIENT half is a
 > client, so its eight authored controls are WIRED).** D-88 (found by P21) is **FIXED** as its own unit: the half was
 > `function (ctx) { … app.call(…) … }`, so `app` was undefined and the evaluation threw after the contribution loop — the pane

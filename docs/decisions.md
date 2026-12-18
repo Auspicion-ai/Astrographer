@@ -1,5 +1,13 @@
 # Astrographer — Active Decisions Summary
 
+**DECIDED `2026-12-18` (P30) — `DECIDED: GUIDE-CITATIONS-NAME-THE-INSTALLED-PACKAGE` (ACTIVE).** `provident-electron@0.3.0` ships
+`docs/guides` in the tarball, so a "the guide says" citation in an ACTIVE tracker is spelled as the INSTALLED path
+(`node_modules/provident-electron/docs/guides/<name>.md`) and is asserted to resolve there (`verify:paths`, one row over the tracker
+set). **The design scopes (`docs/L1`, `docs/L2`, `docs/L3`, `docs/specs`) remain SOURCE-TREE citations** — they are not in the
+artifact by design (the release check forbids them; one row asserts their absence) — and a historical reading keeps its as-filed
+spelling. Rationale: a consumer installs the package, not the tree; a citation a checkout cannot follow is an agent trap (D-65).
+
+
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 

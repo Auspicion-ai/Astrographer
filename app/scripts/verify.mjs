@@ -1044,9 +1044,13 @@ async function main() {
     check('rag_bulk_tag tags every document', bulkTag.status === 'applied' && (bulkTag.documents ?? []).length === 2 && (homeAfterTag.document?.tags ?? []).includes('bulk'), JSON.stringify(bulkTag).slice(0, 200))
     const folders = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_folders', arguments: {} }))
     check('rag_folders counts the folders', (folders.folders ?? []).some((row) => row.folder === 'Guides') && (folders.folders ?? []).some((row) => row.folder === 'Archive'), JSON.stringify(folders).slice(0, 200))
-    const replaced = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_replace_in_corpus', arguments: { find: 'module editor', replace: 'module editor (replaced)' } }))
+    // **THE LITERAL IS ONE THE SEED ITSELF CARRIES** (D-16's stale-seed class, found by P30's fresh-profile gate): this row
+    // searched for `module editor`, a phrase that exists NOWHERE in `modules/shared/corpus.ts` — it could only be found in a
+    // profile seeded by an OLDER corpus text, so a `rm -rf profile` run was red by construction while a standing profile
+    // passed. The subject is unchanged (a corpus-wide find/replace rewrites a body); the needle is now the seed's own words.
+    const replaced = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_replace_in_corpus', arguments: { find: 'markdown import', replace: 'markdown import (replaced)' } }))
     const replacedRead = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_get_document', arguments: { documentId: 'architecture' } }))
-    check('rag_replace_in_corpus rewrites the corpus', replaced.status === 'applied' && String(replacedRead.document?.body).includes('module editor (replaced)'),
+    check('rag_replace_in_corpus rewrites the corpus', replaced.status === 'applied' && String(replacedRead.document?.body).includes('markdown import (replaced)'),
       JSON.stringify({ replaced, body: String(replacedRead.document?.body ?? '').slice(0, 120) }).slice(0, 320))
     const bulkDelete = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_bulk_delete', arguments: { documentIds: ['architecture-copy'] } }))
     check('rag_bulk_delete removes the set', bulkDelete.status === 'deleted' && (bulkDelete.documents ?? []).includes('architecture-copy'), JSON.stringify(bulkDelete).slice(0, 200))
@@ -3554,11 +3558,17 @@ async function main() {
     // nor announces another editor's document (the W2 unit's host-side fix — without it the markdown model is fed the html
     // document's plain text and can re-enter the page as an up-converted body).
     const w2MdEchoes = await journalWith('module:provident-editor-markdown.editor-changed', (row) => row.data?.documentId === 'w2-html', 2_500)
-    const w2MdAny = (await brokerJournal()).filter((row) => row.name === 'module:provident-editor-markdown.editor-changed')
-    const w2MdHtmlRows = w2MdAny.filter((row) => row.data?.documentId === 'w2-html')
+    // **THE SUBJECT IS THE MARKDOWN MODEL, AND IT IS READ DIRECTLY** (P30's fresh-profile gate): this row used to require
+    // `markdownRowsInWindow > 0` from the broker JOURNAL, i.e. it leaned on the journal's RETENTION to prove the markdown
+    // editor was alive — and a long run rotates the ring, so the arm read 0 and the row failed on its INSTRUMENT, not on the
+    // behaviour. The markdown editor's own answer for the html document is the stronger read: it holds NOTHING for a document
+    // it never adopted (empty text, no documentId), and the journal arm stays as the corroborating window.
+    const w2MdModelOfHtml = await tryCall('module:provident-editor-markdown.editor_read', { documentId: 'w2-html' })
+    const w2MdHtmlRows = w2MdEchoes.filter((row) => row.data?.documentId === 'w2-html')
     check('W2: an html document\'s editor-set is consumed only by the html module (the markdown model never adopts it)',
-      w2MdHtmlRows.length === 0 && w2MdAny.length > 0 && w2MdEchoes.length === w2MdAny.length,
-      JSON.stringify({ htmlDocEchoes: w2MdHtmlRows.length, markdownRowsInWindow: w2MdAny.length, htmlDocs: w2MdHtmlRows.map((row) => row.data?.documentId).slice(0, 4) }).slice(0, 240))
+      w2MdHtmlRows.length === 0 && String(w2MdModelOfHtml?.documentId ?? '') === 'w2-html' && String(w2MdModelOfHtml?.text ?? '') === ''
+        && String(w2MdModelOfHtml?.html ?? '') === '',
+      JSON.stringify({ htmlDocEchoes: w2MdHtmlRows.length, markdownModel: { documentId: w2MdModelOfHtml?.documentId ?? null, text: String(w2MdModelOfHtml?.text ?? '').slice(0, 40) }, echoes: w2MdEchoes.length }).slice(0, 240))
     // ... AND THE MIRROR: the markdown mode's sets (W1 drove them) never became an html model — the html editor was not the
     // route, so it holds nothing for a markdown document.
     const w2HtmlForeign = await tryCall('module:provident-editor-html.editor_read', { documentId: 'w1-markdown' })

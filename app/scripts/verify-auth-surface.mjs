@@ -1,6 +1,6 @@
-// scripts/verify-auth-surface.mjs — **THE RELEASE'S GUEST RULE, MEASURED ON OUR APP** (P20; FR-24 C2/C6).
+// scripts/verify-auth-surface.mjs — **THE RELEASE'S GUEST RULE, MEASURED ON OUR APP** (P20; FR-24 C2/C6; D-86 in 0.3.0).
 //
-// `provident-electron@0.2.0` gates an HTTP connection by its credential, and the two states are not the same shape:
+// `provident-electron@0.2.0` gated an HTTP connection by its credential, and the two states were not the same shape:
 //
 //   · a profile that carries NO security token admits every request (`authorized` answers true when the token is null)
 //     and the connection is **guest**: its `provident.*` surface is EXACTLY `{get_rendered_html, list_targets,
@@ -9,16 +9,16 @@
 //   · a profile that carries the shared token REFUSES a request that does not present it (401 `Unauthorized`) and gives
 //     the one that does `ADMIN_ROLES` — the 0.1.11 surface.
 //
-// So the pair below needs TWO boots, not two connections: guest is a property of the PROFILE, not of the request. The
-// bearer is minted per run (`perRunToken`), written only where the profile is created, and kept in this process's env —
-// never in the repo.
+// `provident-electron@0.3.0` adds the third state (D-86): a token-configured profile whose security record carries
+// `allowGuest: true` serves a CREDENTIAL-LESS request as `guest` while a presented-but-unknown credential stays 401. Boot C
+// measures that tier three ways beside the two states above; the tier is opt-in (boot B keeps the 0.2.x pair).
 //
 // The pair exists because 0.1.11 had no such gate: every published tool was callable by any local HTTP client. These rows
 // are the regression net for "the battery's credential still buys what it bought", which is what the three HTTP batteries
 // (display/rich/boot-open) depend on and never asserted on their own.
 import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation, perRunToken, authHeaders } from './lib.mjs'
 import { spawn } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 
 const CAPS = declareCapabilities('verify-auth', { transport: 'http', dom: 'none', guard: 'child' })
 void CAPS
@@ -31,6 +31,8 @@ const GUEST_PROFILE = '/tmp/opencode/verify-auth-guest'
 const GUEST_PORT = 3826
 const BEARER_PROFILE = '/tmp/opencode/verify-auth-bearer'
 const BEARER_PORT = 3827
+const TIER_PROFILE = '/tmp/opencode/verify-auth-tier'
+const TIER_PORT = 3828
 
 const GUEST_TOOLS = Object.freeze(['provident.get_node_state', 'provident.get_rendered_html', 'provident.list_targets'])
 const BEARER_MUST = Object.freeze(['provident.broker.journal', 'provident.data.write', 'provident.dispatch'])
@@ -45,10 +47,10 @@ const same = (left, right) => left.length === right.length && left.every((name, 
 
 /** Boot one instance on its own profile. The token is written at PROFILE CREATION and nowhere else: the foundation imports
  *  `provident-security.json` exactly once, when the operator record is minted, so a standing profile is never re-granted. */
-function boot({ profile, mcpPort, token }) {
+function boot({ profile, mcpPort, token, allowGuest = false }) {
   rmSync(profile, { recursive: true, force: true })
   mkdirSync(profile, { recursive: true })
-  ensureProfileGrant(`${profile}/provident-security.json`, GRANT, token)
+  ensureProfileGrant(`${profile}/provident-security.json`, GRANT, token, allowGuest)
   return guardChild(spawn(electronBinary(), [
     ROOT,
     `--provident-user-data=${profile}`,
@@ -104,6 +106,8 @@ console.log(`[verify-auth] the per-run bearer: ${String(token).length} character
 
 let guestList = []
 let bearerList = []
+// Boot B's tokenless answer, kept for the tier block (a `const` inside that `try` is out of scope here).
+let bareStatus = 0
 
 // ---- 1. THE GUEST HALF: a profile with NO token -----------------------------------------------
 let child = null
@@ -139,6 +143,7 @@ try {
   await waitForListener(BEARER_PORT)
 
   const bare = await post(BEARER_PORT)
+  bareStatus = bare.status
   check('a tokenless request to a token-configured instance is REFUSED 401 (not silently guest)', bare.status === 401, `status ${bare.status} ${bare.text.slice(0, 120)}`)
   const wrong = await post(BEARER_PORT, { authorization: `Bearer ${token}-not-the-token` })
   check('a wrong bearer is refused 401 as well', wrong.status === 401, `status ${wrong.status}`)
@@ -152,6 +157,48 @@ try {
   check('the guest set is a SUBSET of the bearer set (the gate narrows, it never reshapes)', provident(guestList).every((name) => bearerProvident.includes(name)), provident(guestList).join(', '))
 } catch (error) {
   fail('the bearer half ran to completion', String(error?.message ?? error))
+} finally {
+  try { child?.kill('SIGTERM') } catch { /* already gone */ }
+  await sleep(600)
+}
+
+// ---- 2b. THE GUEST TIER (D-86, `provident-electron@0.3.0`): measure, do not adopt a policy ---------------------------
+// The release's 0.3.0 adds the record member `allowGuest`: a token-configured profile can serve a CREDENTIAL-LESS request as
+// `guest` (the three read tools) while a presented unknown credential is still 401 and the shared token is still the
+// operator. This block measures the shipped behaviour three ways — guest / bearer / wrong bearer — on ONE profile, and
+// compares it with the tokenless profile's guest surface so "one guest, two profiles" is a reading rather than a claim.
+// **OUR OWN GATING POLICY IS NOT PART OF THIS BUMP** (FR-24 C1, PARKED): the module tools a guest can call stay ungated
+// because our modules declare no `capabilities.auth`; the tier is the ENABLER for that decision, not the decision.
+let tierList = []
+child = null
+try {
+  console.log(`[verify-auth] boot C — a bearer profile that ALSO admits a guest (allowGuest:true, profile: ${TIER_PROFILE})`)
+  child = boot({ profile: TIER_PROFILE, mcpPort: TIER_PORT, token, allowGuest: true })
+  await waitForListener(TIER_PORT)
+  const tierBare = await post(TIER_PORT)
+  check('a token-configured profile with `allowGuest` ADMITS a credential-less request as GUEST (200 — 0.2.1 answers 401 here)',
+    tierBare.status === 200, `status ${tierBare.status} ${tierBare.text.slice(0, 140)}`)
+  tierList = await tools(TIER_PORT)
+  const tierProvident = provident(tierList)
+  check('…and that guest surface is EXACTLY the three read tools (the tier NARROWS, it never widens)',
+    same(tierProvident, [...GUEST_TOOLS].sort()), tierProvident.join(', '))
+  check('the guest the tier admits is the SAME guest a tokenless profile serves (one rule, two profiles)',
+    same(tierProvident, provident(guestList)), `${provident(guestList).length} tokenless vs ${tierProvident.length} allowGuest`)
+  const tierBearer = await tools(TIER_PORT, headers)
+  check('the BEARER on the same profile keeps its full set (every guest name, plus dispatch/data/broker/code)',
+    [...BEARER_MUST, ...GUEST_TOOLS].every((name) => tierBearer.includes(name)) && provident(tierBearer).length > tierProvident.length
+      && provident(tierBearer).length === provident(bearerList).length,
+    `${provident(tierBearer).length} bearer vs ${provident(bearerList).length} on the opt-out profile`)
+  const tierWrong = await post(TIER_PORT, { authorization: `Bearer ${token}-not-the-token` })
+  check('a WRONG bearer is still 401 and NAMES `unknown bearer` (an absence is guest; a bad credential is never a guest)',
+    tierWrong.status === 401 && /unknown bearer/.test(tierWrong.text), `status ${tierWrong.status} ${tierWrong.text.slice(0, 140)}`)
+  const tierSeed = JSON.parse(readFileSync(`${TIER_PROFILE}/provident-security.json`, 'utf8'))
+  console.log(`[verify-auth] note (FR-24 C1, parked): the allowGuest guest sees ${tierList.filter((name) => name.startsWith('module:')).length} module tool(s) — module tools stay ungated by our own policy, unchanged by this bump`)
+  check('the tier is OPT-IN: the profile that carries the token WITHOUT the member refuses the same tokenless request (the two seeds differ by exactly `allowGuest`)',
+    bareStatus === 401 && tierSeed.allowGuest === true && Object.keys(tierSeed).sort().join(',') === 'allowGuest,enabled,token',
+    JSON.stringify({ tierSeed: Object.keys(tierSeed).sort() }))
+} catch (error) {
+  fail('the guest-tier half ran to completion', String(error?.message ?? error))
 } finally {
   try { child?.kill('SIGTERM') } catch { /* already gone */ }
   await sleep(600)

@@ -1,5 +1,17 @@
 # Astrographer — Pending / Parked / Speculative
 
+### PARKED `2026-12-18` (P30) — FR-24 C1: OUR module tools are UNGATED for a guest, and `provident-electron@0.3.0`'s guest tier is now the ENABLER
+
+**The decision is ours, not the release's, so the bump did not change it.** `0.3.0`'s `allowGuest` tier lets a token-configured
+profile serve a credential-less request as `guest` (the three `provident.*` read tools) beside a bearer agent — measured three ways in
+`app/DEFECTS.md` D-86. What it does NOT decide is what OUR modules expose to that guest: our manifests declare no
+`capabilities.auth`, so the release registers their tools for a guest unchanged, and `npm run verify:auth`'s boot C prints the figure
+every run — **108 module tools** reachable by a credential-less reader today. **Parked, with the enabler named:** the tier supplies the
+request-class distinction the policy needs (guest vs bearer on ONE profile), so a future unit can gate module tools per class
+(`capabilities.auth: {guest: 'read'}`-shaped) without a second auth mechanism. **Revisit when:** a deployment serves a guest reader
+beside an agent AND a module tool mutates state a guest must not touch. Consumer-side, in this repo — never a package patch.
+
+
 Maintained by the document-archival loop (AGENTS.md item 6). Three kinds of
 rows: (a) UPSTREAM — constraints owned by the `provident-ssr` project that this
 project must respect (imported from `../Provident-Electron/docs/` and

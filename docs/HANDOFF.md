@@ -1,5 +1,20 @@
 # Astrographer → Provident Development Agent — Feature-Request Handoff
 
+## `2026-12-18` — P30 handoff: `provident-electron@0.3.0` (prepared, not published) and the four rows it closed
+
+**To the foundation:** (1) **D-93** — the `0.3.0` release note should state that it SUPERSEDES `0.2.2` and name that release's three
+changes (printable refusals, the **retryable** realm-timeout, the log destination), because a downstream going `0.2.1 -> 0.3.0` in one
+step receives all of them and its own note lists four changes only. (2) **D-65 follow-up (docs only):** the tarball's `docs/` is
+`guides` ONLY; the README does not say where the design scopes (`L1`–`L3`, `specs`) live, so a consumer learns it from `forking.md` or
+not at all. (3) **FR-23 §1 is ANSWERED IN FULL** — the page-addressed, revision-carrying descriptor deleted our 150 ms re-settle; the
+remaining ask is documentation: say in `docs/guides/modules.md` that a `stage-rendered` with a `revision` is an APPLY (settle on it)
+while one without is a COMPOSITION (re-mint), which is the distinction our module now keys on. **Nothing was patched in the package.**
+
+**To this repo:** D-92 item 3 is OPEN and named (the `architecture` body equals its summary by the time `rag_replace_in_corpus` runs on
+a FRESH profile — a `verify` data-shape question, orthogonal to the bump); the `file:vendor/…` declaration flips to `^0.3.0` and the
+tarball is deleted the day the registry carries the release.
+
+
 This is the issue-handoff document (AGENTS.md item 7, adapted): the catalogue
 of genuine engine/foundation gaps discovered while building Astrographer (a
 hybrid human-readable local wiki + graph RAG on a fork of Provident-Electron).

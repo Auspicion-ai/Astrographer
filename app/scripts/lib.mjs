@@ -134,7 +134,7 @@ const GRANT_GROUPS = new Set(['read', 'dispatch', 'graph', 'data', 'module', 'co
  *  `provident-security.json` exactly once, at the operator record's creation; a token written after that is not read.
  *  So the file is created WITH its token here, and an existing file is read back (never rewritten) — its token, possibly
  *  `null` on a profile that predates 0.2.0, is what the caller gets. */
-export function ensureProfileGrant(file = join(PROFILE, 'provident-security.json'), grant, token = process.env.PROVIDENT_MCP_TOKEN ?? null) {
+export function ensureProfileGrant(file = join(PROFILE, 'provident-security.json'), grant, token = process.env.PROVIDENT_MCP_TOKEN ?? null, allowGuest = false) {
   if (!Array.isArray(grant) || grant.length === 0) {
     throw new Error(`[grant] Q5=C: the app must DECLARE its operator grant (e.g. ensureProfileGrant(path, ['read','dispatch','data','module'])) — refusing to write a default into ${file}`)
   }
@@ -161,8 +161,12 @@ export function ensureProfileGrant(file = join(PROFILE, 'provident-security.json
     return { file, wrote: false, enabled: grant, token: standing }
   }
   const grants = { token, enabled: [...grant] }
+  // **THE GUEST TIER IS OPT-IN AND WRITTEN ONLY WHEN ASKED FOR** (`D-86`, `provident-electron@0.3.0`): the seed's third member
+  // admits a credential-LESS request as `guest` while a presented unknown credential stays 401. Absent keeps 0.2.x's pair
+  // byte for byte, so a seed written before this parameter existed reads exactly as it did.
+  if (allowGuest === true) grants.allowGuest = true
   writeFileSync(file, `${JSON.stringify(grants, null, 2)}\n`, 'utf8')
-  return { file, wrote: true, enabled: grant, token }
+  return { file, wrote: true, enabled: grant, token, allowGuest: allowGuest === true }
 }
 
 /**

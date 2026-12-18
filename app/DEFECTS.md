@@ -5,7 +5,58 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
-## D-86 — LOW/MED (FOUNDATION, the `0.2.0` auth channel): `guest` is a PROFILE state, not a request tier — an app that configures the shared token can no longer serve a guest reader AT ALL
+## D-92 — LOW (HOST-SIDE, `verify`'s corpus rows): TWO fresh-profile rows were red for their INSTRUMENT / their NEEDLE, not for the behaviour — found by P30's `rm -rf profile` gate
+
+**STATUS `2026-12-18` (P30) — ONE FIXED, ONE CLOSED AS A ROW, ONE STILL OPEN.** The gate's final leg is
+`rm -rf profile && npm run check`, so a row that only passed on a STANDING profile is a row that lied. P30's fresh-profile run read
+**893 PASS / 2 FAIL**, and both reds were host-side:
+
+1. **`rag_replace_in_corpus rewrites the corpus` — the NEEDLE was a phrase the seed does not carry** (D-16's stale-seed class).
+   The row searched for `module editor`, which exists NOWHERE in `modules/shared/corpus.ts` (nor anywhere in the tree but that row
+   and this file) — it could only be found in a profile seeded by an OLDER corpus text, which is exactly what `app/profile` held.
+   **Fixed here:** the needle is now the seed's own `markdown import` (the `architecture` body's words) and the row asserts the
+   replacement landed in that body. *(The row was still red in the last measured run for a SECOND reason — the `architecture`
+   doc's body had been replaced by its SUMMARY by the time the row ran — see item 3.)*
+2. **`W2: an html document's editor-set is consumed only by the html module` — the INSTRUMENT leaned on the broker journal's
+   RETENTION** (`markdownRowsInWindow > 0`), and a long run rotates the ring, so the arm read 0 while the behaviour was correct.
+   **Fixed here:** the arm reads the MARKDOWN MODEL directly for the html document
+   (`module:provident-editor-markdown.editor_read {documentId:'w2-html'}` → no documentId, empty `text`/`html`), with the journal
+   window kept as corroboration. Green on the next fresh-profile run.
+3. **STILL OPEN — `rag_replace_in_corpus` on a fresh profile: the `architecture` document's `body` EQUALS its `summary`**
+   (`"The renderer graph, the main-process services and the persistence seams.\nAppended by the tool."`) by the time the row runs,
+   so a corpus-wide find/replace finds nothing. Recorded, not patched: it is a host-side data-shape question (which row/route
+   writes a summary into a body), it is ORTHOGONAL to P30's bump, and no row of this unit depends on it. **Owner: the next
+   `verify`-hygiene pass.**
+4. **And the FIFTH row of that run was environmental:** `no reply inside ~3000 ms marks the engine UNAVAILABLE with reason no-reply`
+   read `engineState:'unavailable'`, `engineReason:'no-reply'`, `answeredAfterMs:1901`, `elapsedMs:6957` on a box at **load average
+   14.9** — D-83/D-84/D-85/D-90's load class (the same run's `D-83` NOTE measured the cluster timeout at 5989 ms).
+
+## D-93 — LOW (FOUNDATION, `0.3.0`'s release note vs its ARTIFACT): the note names four changes; the release also carries `0.2.2` (printable refusals, a RETRYABLE realm-timeout, the log destination), which this app had never adopted
+
+**STATUS `2026-12-18` (P30) — OBSERVED, ADOPTED IN ONE PLACE, NOT PATCHED (foundation-owned note gap).** `0.3.0` is built on
+`0.2.2` (`CH-323`: *printable refusals, retryable realm-timeout, log destination*), and this app went `0.2.1` -> `0.3.0` in one
+step, so `0.2.2`'s three changes ride this bump although `foundation-030-prepublish.md` lists only D-86/D-65/D-81/FR-23 §1.
+**Measured:** a refused `provident.data.write` now answers `{"status":"refused","reason":"realm-timeout","message":"the renderer
+did not answer the realm request inside the bounded wait, so the ask was abandoned as a **retryable value** …"}` — the `retryable`
+member is 0.2.2's, and D-85's ask (make the transient class distinguishable from a policy refusal) is ANSWERED by it. **Consumer
+change, the same pass:** `verify:template`'s settings-write row now REPEATS the ask while — and only while — the door names it
+`retryable`, so a loaded box's transient is retried instead of graded (`verify:template` 14/14). **Ask (docs):** the 0.3.0 note
+should say it supersedes 0.2.2 and name its three changes.
+
+## D-86 — **FIXED `2026-12-18` (P30; `provident-electron@0.3.0`)** — LOW/MED (FOUNDATION, the `0.2.0` auth channel): `guest` is a PROFILE state, not a request tier — an app that configures the shared token could not serve a guest reader AT ALL
+
+**STATUS `2026-12-18` (P30) — FIXED AND MEASURED THREE WAYS, NOT ADOPTED AS A POLICY.** `0.3.0` adds the record member `allowGuest`
+(`authorized(headers, token, allowGuest)`, `SecurityGate`'s constructor, `applyPatch`, `getGateConfig`, the seed import and the
+operator-settings record). On ONE profile that carries the shared token AND `allowGuest: true`, `npm run verify:auth`'s boot C
+reads the shipped behaviour: a **credential-less POST is 200 as GUEST** with **exactly the three read tools**
+(`provident.get_node_state`, `provident.get_rendered_html`, `provident.list_targets`) — the SAME guest surface a tokenless profile
+serves (3 vs 3, asserted by name); the **bearer keeps its full set** (22 `provident.*` names on the tier profile vs 22 on the
+opt-out profile); a **WRONG bearer is still 401 and NAMES `unknown bearer`**. The tier is **OPT-IN**: the same seed without the
+member (boot B) still refuses the tokenless request 401 `missing bearer`, and the two seeds differ by exactly `allowGuest`.
+**RED on `0.2.1`** (measured before the bump, same battery): the tier profile answered **401 `missing bearer`** and the remaining
+five rows could not run. **Our own gating policy is PARKED, not changed** — see `docs/pending.md` **FR-24 C1** (module tools for a
+guest): 108 module tools are still published to the guest, and the tier is that decision's ENABLER, not the decision.
+
 
 **STATUS `2026-12-17` (P21) — RE-MEASURED on `provident-electron@0.2.1`: UNCHANGED, still a PROFILE state.** `verify:auth`'s
 two-arm pair reads the same in 0.2.1 (tokenless profile → 200 as guest, exactly the three `provident.*` names; token-carrying
@@ -504,7 +555,20 @@ display: none; }` hides the pane's body: measured on 980×720, the left zone's `
 pins. **Ask:** say "a pane the operator shrinks keeps its internal scroll; a collapsed zone's panes keep only their rotated heads", so
 the two behaviours are not read as one.
 
-## D-65 — MED (packaging / docs): the published package ships NO `docs/` — the guides a consumer is told to read exist only in the source tree
+## D-65 — **FIXED `2026-12-18` (P30; `provident-electron@0.3.0`)** — MED (packaging / docs): the published package shipped NO `docs/` — the guides a consumer is told to read existed only in the source tree
+
+**STATUS `2026-12-18` (P30) — FIXED: THE GUIDES ARE IN THE TARBALL, AND THE CITATION IS NOW AN IN-ARTIFACT ONE.** The installed
+`node_modules/provident-electron/docs/guides/` carries `modules.md` (55,637 B), `auth.md` (6,300 B) and `forking.md`
+(105,526 B) — 167,463 B of operator guide — and `package.json.files` is `["dist","docs/guides","README.md","LICENSE"]`, so the
+scope is DECLARED. **What stays source-only by design:** `docs/L1`, `docs/L2`, `docs/L3` and `docs/specs` — the release check
+forbids them and the installed package carries no such directory (asserted). Every guide citation in the ACTIVE trackers now
+resolves inside the artifact; the design-scope citations (`docs/specs/*.md`, `docs/FORKER.md`, `docs/decisions.md`) remain
+SOURCE-TREE pointers by necessity and are read as such. **Rows: `verify:paths` 19 → 25** (+6: the three guides exist and are
+non-empty; `files` declares the guide scope and no design scope; the design scopes are ABSENT from the artifact; every guide an
+active tracker cites resolves in the installed package; the D-65 row below names the installed path). **RED on `0.2.1`:** 3 of the
+6 red (no `docs/` in the package, no `docs/guides` in `files`, `forking.md` unresolvable); the scope row passed vacuously
+there (a package with no `docs/` carries no design scope either) and the citation-form row was green on arrival.
+
 
 **STATUS `2026-12-17` (P21) — RE-MEASURED on `provident-electron@0.2.1`: STILL OPEN, NOT FIXED.** The release's
 `package.json.files` is still **`["dist","README.md","LICENSE"]`**, and the published tarball is **21 files** (the source, test and
@@ -546,7 +610,26 @@ asserts `sourceValue === editor_html_read.html`. Ask unchanged.
 **14,135 B** of payload on the unit's screen (`766,360 → 780,495`, `ssrHtml` `632,770 → 644,865`). The never-purged buffer grows with
 AUTHORED NODES, not with paint turns — the read arm repaints on drift only.
 
-## D-63 — **PARTIALLY FIXED `2026-12-17` (P21; `provident-electron@0.2.1`)** — MED (render surface / composition): a composition that follows a stage apply RE-MINTS the page's nodes and tells the owning module nothing, so the owner's paint is silently discarded
+## D-63 — **CLOSED `2026-12-18` (P30; `provident-electron@0.3.0`)** — MED (render surface / composition): a composition that follows a stage apply RE-MINTS the page's nodes and tells the owning module nothing, so the owner's paint is silently discarded
+
+**STATUS `2026-12-18` (P30) — CLOSED: THE CONSUMER'S TIMER IS DELETED AND THE FOUR ROWS THAT REQUIRED IT ARE GREEN WITHOUT IT.**
+`0.3.0` hands the descriptor to the **AUTHORING module** (`emitRenderEvent`'s `ownerOverride`), keys it on the applied space's
+**TARGET** (`descriptorFor` -> `nodeId === pageId`, with the page's candidates narrowed to the author's own declared key first —
+the `doc-current`/`document`/`stage-runtime` holders no longer answer it), and carries the applied **`revision`**.
+`provident-stage` therefore settles on the descriptor instead of on a timer: the synchronous `settleSurfaces(0)` and the
+**150 ms re-settle are DELETED** from `paintDocument`, and the `stage-rendered` arm accepts `nodeId === pageId` with
+`revision === the paint's authored revision` (a composition event carries none, and is HELD while an apply of ours is
+outstanding — settling then would read the outgoing layer, which was the defect). **Rows, `npm run verify:release` 41 -> 44:**
+*P30-B1* every paint's first DELIVERED set follows a `stage-rendered` for its own page carrying that paint's revision;
+*P30-B2* the descriptor carries the applied revision and is addressed to the page; *P30-B3* a composition descriptor that arrives
+while a paint's apply is OUTSTANDING is HELD (`settle false`). **RED on `0.2.1`** (measured with the same three rows): 7 paints,
+**0** with an accepted descriptor before the first settle; `hasRevision` false on **every** descriptor (`revision: null` in the
+row), and 18 of 29 deliveries carried ids that were dead a turn later. **And the four rows the timer was kept for — `verify:rich`
+`W1 toggling back`, `W2 toggling back`, `W2 <script>`, `W2 the rendered arm and the model AGREE` — read PASS with the timer
+deleted** (`{"display":"block","h2":true,"strong":2,…}`, `{"display":"block","html":"<h2>from the html source arm</h2>…"}`, …);
+they read FAIL under `0.2.1` with the timer deleted (T1's measurement: 197 PASS / 4 FAIL, the four listed verbatim in
+`/tmp/opencode/T1-measurement-report.md` §1).
+
 
 **STATUS `2026-12-17` (P21) — THE MISSING SIGNAL IS SUPPLIED; THE CONSUMER'S TIMER STAYS. MEASURED, both halves.** 0.2.1's
 `CH-319` adds `src/renderer/render-descriptor.ts`: the sink now resolves a DECLARED stage page from `heldStages` in BOTH spellings
@@ -732,7 +815,22 @@ its two rows — or a documented "a fresh profile may need one settling boot" ru
 `README.md` said (it did not; R1's measured rule is that the fresh-profile `check` PASSES at ordinary load, so no tolerance was added to the
 gate).
 
-## D-81 — MED (FOUNDATION, stage landing settle): the host settles its landing row ~2.3 s AFTER the modules load, hiding a page a module opened before it
+## D-81 — **FIXED `2026-12-18` (P30; `provident-electron@0.3.0`)** — MED (FOUNDATION, stage landing settle): the layout drive wrote `display` once per ROW, so an INACTIVE sibling row hid a page whose own row was the active tab
+
+**STATUS `2026-12-18` (P30) — FIXED: THE DRIVE IS PER PAGE, AND THE CONSUMER'S `settlePageFocus` WATCH IS DELETED.** `0.3.0`'s
+`pageActivesOf(rows)` groups the record by `target` (`block` iff ANY row targeting the page is active) and `driveLayoutRegions`
+writes ONE display per page instead of one per row — so the last-row-wins collision (`doc-current`, `document`, `stage-doc`,
+`stage-runtime` all target `stage-doc`) cannot hide a page any more. `provident-stage`'s bounded **`settlePageFocus` watch
+(7 checks, ~4.9 s) is DELETED**, with the comment that carried its measurement. **Rows, `npm run verify:display` 7 -> 10:**
+*P30-C1* the tabs record drives `stage-doc` from several rows and the LAST of them is INACTIVE; *P30-C2* every idle layout paint
+(three driven resizes) leaves the page ON SCREEN; *P30-C3* the same paints still HIDE the page no row shows as active (the
+negative control — the rule is not 'always block'); *P30-C4* the paint wrote display and moved no row. **RED on `0.2.1`:**
+`P30-C2` — the FIRST driven paint left the page `display:none` with `rects 0` while `stage-doc*` was the active row
+(`[{"width":1000,"painted":true,"page":"display: none;","rects":0},{"display":"block"},{"display":"block"}]`), and the
+module's watch was the only thing that ever put it back (measured: 2 `settle-page-focus` lines in a 12 s idle boot). The boot
+rows that used the re-focus (`verify:rich` W1's round trip, `verify:boot-open`, `verify:panes`, `verify:template`'s three boots)
+are green with the watch gone.
+
 
 **STATUS `2026-12-17` (P21) — UNCHANGED by `0.2.1` (measured).** Nothing in `CH-318`/`CH-319` touches the landing settle, and the
 watch is still required: `provident-stage`'s `settlePageFocus` (7 checks ≈ 4.9 s) remains, and the FR-23 §1 descriptor does not

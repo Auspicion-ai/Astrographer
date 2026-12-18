@@ -154,3 +154,7 @@ vite.config.ts.timestamp-*
 # live-driver disposable seed corpus (scripts/live-drive.mjs)
 .live-corpus/
 .live-fixture/
+
+# The foundation release artifact, VENDORED because 0.3.0 is prepared-not-published (P30).
+# Delete this exception with the tarball the day the registry carries the release.
+!app/vendor/*.tgz

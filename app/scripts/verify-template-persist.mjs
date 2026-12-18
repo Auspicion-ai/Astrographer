@@ -72,7 +72,21 @@ try {
   // THE SETTINGS RECORD is durable too: the first boot wrote `workspace` (default document + top-K +
   // editing mode) through the agent's data route; the second boot must APPLY the default document — the
   // stage shows it — and paint the settings pane from the record.
-  const settingsWrote = await second.call('provident.data.write', { path: ['workspace'], value: { topK: 7, defaultDocumentId: 'workflow', stageMode: 'markdown' }, tier: 'file' })
+  // **A RETRYABLE REFUSAL IS RETRIED, NOT GRADED** (D-85, answered by `provident-electron@0.3.0` — the retryable realm-timeout
+  // landed in 0.2.2 and rides this release): the realm port's bounded wait answers `status:'refused', reason:'realm-timeout',
+  // retryable:true` when the renderer is busy, which a loaded box measures. The row's subject is the RECORD, so the ask is
+  // repeated inside a bound while — and only while — the door names it retryable; a non-retryable refusal still fails at once.
+  const writeWithRetry = async (label, args) => {
+    let answer = null
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      answer = await second.call('provident.data.write', args)
+      if (answer?.status === 'committed' || answer?.retryable !== true) return answer
+      console.log(`  ..    ${label}: ${String(answer.reason)} (retryable) — attempt ${attempt + 1}`)
+      await sleep(600)
+    }
+    return answer
+  }
+  const settingsWrote = await writeWithRetry('the settings record', { path: ['workspace'], value: { topK: 7, defaultDocumentId: 'workflow', stageMode: 'markdown' }, tier: 'file' })
   check('the settings record accepts the three members', settingsWrote.status === 'committed', JSON.stringify(settingsWrote).slice(0, 200))
   const settingsRead = await second.call('provident.data.read', { path: ['workspace'] })
   const member = (name) => { const held = settingsRead.value?.[name]; return held !== null && typeof held === 'object' && 'value' in held ? held.value : held }
