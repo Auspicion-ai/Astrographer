@@ -7,6 +7,12 @@ file and symbol/line) and a proposed fix shape. **Nothing in the foundation was 
 
 ## D-86 — LOW/MED (FOUNDATION, the `0.2.0` auth channel): `guest` is a PROFILE state, not a request tier — an app that configures the shared token can no longer serve a guest reader AT ALL
 
+**STATUS `2026-12-17` (P21) — RE-MEASURED on `provident-electron@0.2.1`: UNCHANGED, still a PROFILE state.** `verify:auth`'s
+two-arm pair reads the same in 0.2.1 (tokenless profile → 200 as guest, exactly the three `provident.*` names; token-carrying
+profile → 401 for a tokenless request, 401 for a wrong one, 200 + 22 names for the shared token), and the FR-24 `P10` work only
+sharpens the 401's WORDING (`missing bearer` / `unknown bearer`). There is still no credential that means "guest": an app that
+configures the shared token cannot serve an unauthenticated local reader.
+
 **STATUS `2026-12-17` — OBSERVED on the published `provident-electron@0.2.0`, NOT patched (foundation-owned).** Found by P20's
 `npm run verify:auth`, which measures both halves on OUR app. The release's own rule reads as one sentence — *"a tokenless HTTP
 connection is `guest`"* — and it is true only while the profile carries no token. With a token configured, the same tokenless
@@ -44,6 +50,46 @@ prints the poll count — **1 attempt** on a fresh boot, so the read is prompt a
 This is D-61's rule (readiness is POLLED, and the poll must watch what the row reads) applied to a row that had kept a proxy.
 Recorded because the next agent will otherwise re-diagnose it as a `0.2.0` app regression: it is not — the page measures 2890 px
 immediately after.
+
+## D-88 — MED (HOST-SIDE, `astrographer-template`): the TEMPLATE pane's CLIENT half is INERT — its function parameter is `ctx` but it calls `app.call(...)`, so the evaluation throws at boot and every authored Template-pane button is dead
+
+**STATUS `2026-12-17` (P21) — OBSERVED, NOT FIXED (its own unit).** Found while looking for a mount site for FR-23 §3. The client
+is `const client = \`function (ctx) { … }\``, and after its contribution loop it calls `app.call('template_get')` (and
+`app.events.on`, and `app.call` in every `ctx.action` body). `app` is undefined in that scope, so the evaluation throws at that
+line: the pane's contributions ARE applied (the module's `ctx.graph` loop runs first) and nothing after it runs. **Measured:** no
+client log line (`astrographer-template template pane drives the store tools` never appears on the renderer console), no
+`#template-status` row in the DOM, and the Template pane's authored buttons (`template-validate`/`-save`/`-reset`/`-reload`/…)
+dispatch to their authored NOOP bodies because `ctx.action(...)` was never reached — a click on Validate changes nothing. The main
+half is fine (its six tools, the durable `template.json` record and `verify:template` 14/14 all pass over MCP). **Fix shape:** the
+parameter is `ctx`, so the calls are `ctx.call`/`ctx.events.on`; and a client-half call to its own tool needs the tool declared in
+`capabilities.requests` (as `astrographer-corpus` declares `edit_set_content`/`cascade_commit`/`cascade_rollback`), which this
+manifest omits — without that the fixed calls would answer a named refusal. Both halves are one unit, and it is NOT part of P21
+(which measured the release, not this module), so it is catalogued rather than patched mid-verification. Consequence for
+downstream readers: the Template pane is a UI element with no graph behaviour at all — the exact class of dead authored row this
+repo's UI rule exists to prevent.
+
+## D-89 — LOW (FOUNDATION docs / diagnostics): a module CLIENT's `ctx.log` lands in the RENDERER console and in NO process stream, so a battery that greps the child's stderr measures nothing
+
+**STATUS `2026-12-17` (P21) — OBSERVED on `provident-electron@0.2.1`, documentation gap (not patched).** `modules/*` clients call
+`ctx.log(...)` freely (`provident-stage` logs `stage-rendered-settle`, `settle-page-focus`, `surfaces-missing`; the shell logs
+`settings-paint`-class lines). The MAIN half's `ctx.log` reaches `[provident-main] module: <name>: <line>` on **stderr**; the
+CLIENT half's reaches the renderer's console **only** (`logFor` → `console.log`). `verify:release`'s descriptor row was red for
+exactly this reason (0 events found in stderr while the renderer console showed 2) until the battery enabled CDP's `Runtime`
+domain and read `Runtime.consoleAPICalled`. **Ask:** say so in `docs/guides/modules.md` (a client log is a renderer-console fact;
+a battery reads it over CDP, a main-half log is a process-stream fact), so the next consumer does not conclude "no events" from an
+empty stderr.
+
+## D-90 — LOW (HOST-SIDE, battery readiness): three `verify` rows read one turn early under memory pressure — `rag_replace_in_corpus rewrites the corpus`, the D-83 cluster timeout arm, and `the journal is a main-store record`
+
+**STATUS `2026-12-17` (P21) — OBSERVED, NOT FIXED (test hygiene, D-61's class).** On a machine with **0 B free of 7 GB** and
+back-to-back suites, four consecutive `rm -rf profile && npm run check` attempts each lost a DIFFERENT row and every one was green
+on the next run of the same tree: (a) `rag_replace_in_corpus rewrites the corpus` — the tool answered `{status:'empty'}` (the find
+string was not in the corpus at that instant; D-82's contention class, and it also failed the FIRST baseline run before any module
+edit of this pass); (b) the D-83 cluster arm — `answeredAfterMs 2040` against the row's 2900 ms floor while the engine state WAS
+`unavailable`/`no-reply` (the row's elapsed clock and the request row's own `at` disagree when the arm inherits an earlier
+timeout); (c) `the journal is a main-store record` — `provident-profile.json` read before the main half's journal write landed.
+**Ask (host-side, cheap):** poll each row's OWN read (D-61) rather than a proxy — the corpus find, the journal record's text, and
+`engineReason`'s arrival instant.
 
 ## D-71 — **CLOSED `2026-12-15` (U7a); the entry kept below is the historical record — the closure row is in the CLOSED block after D-73.** HIGH (HOST-SIDE, `astrographer-shell`: the carried document page): the operator's document page still authors a mode CYCLE button that writes only a shell-local mode, and it never reaches the stage module's rendered surfaces
 
@@ -363,7 +409,16 @@ record wins — in the tree only (see D-66's status line). The DEPLOYED package 
 zone cannot say so. **Ask (one of):** add a declaration-level `order` (validated per zone); or sort a zone by declaration order across
 modules; or document that zone order IS the activation order and a pane's place is the operator's.
 
-## D-68 — LOW/MED (dispatch / id resolution): `provident.dispatch` answers `unresolved target` for an id `list_targets` reports `inTree`
+## D-68 — **ANSWERED BY SHAPE 3 `2026-12-17` (P21; `provident-electron@0.2.1` documents the retry)** — LOW/MED (dispatch / id resolution): `provident.dispatch` answers `unresolved target` for an id `list_targets` reports `inTree`
+
+**STATUS `2026-12-17` (P21) — DOCUMENTED, NOT RESOLVED; our retry is now the release's stated obligation.** `CH-319` takes the
+ask's third shape: `docs/guides/modules.md` now says *"A dispatch can race a page re-mint; RETRY it … Poll the dispatch by `cssId`
+with a small bounded retry, exactly as you await a write's receipt — it is the consumer's obligation, stated here rather than
+discovered"*. Nothing in the resolution changed. Measured on our app (`npm run verify:release`): *`provident.dispatch` resolves an
+id `list_targets` reports IN-TREE, six times running* (6/6), and *an unresolvable id still answers the SAME named failure
+(`unresolved target`)* — the failure is an MCP **tool error result** (`isError:true`, text `unresolved target: {…}`), which is
+what our `dispatchRow` retry keys on. The workaround (`scripts/verify.mjs`'s bounded retry) **stays**: it is the documented
+obligation, not a bandage anymore.
 
 **STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.10` (S1), NOT patched.** During a suite run a dispatch of an authored
 stage-page button threw `tool error: unresolved target: {"kind":"cssId","cssId":"stage-mode-control"}` while the immediately preceding
@@ -372,7 +427,19 @@ mirror: `resolveTarget → nodeByCssId` misses the id for a beat after a page re
 disagree). **Ask (one of):** resolve against the RENDERER at dispatch time (as the paint paths do); or answer `render-target-stale` with
 the reason instead of throwing; or document the retry obligation ("poll a dispatch by cssId, as you poll a write").
 
-## D-69 — LOW/MED (render surface / mount parent): `render.mount(parentId, …)` accepts ONLY the pane's declared body id
+## D-69 — **FIXED `2026-12-17` (P21; `provident-electron@0.2.1`, `CH-319`)** — LOW/MED (render surface / mount parent): `render.mount(parentId, …)` accepts ONLY the pane's declared body id
+
+**STATUS `2026-12-17` (P21) — FIXED AND ADOPTED; the single-mountable-parent workaround is GONE.** `Runtime.containsNode(ancestor,
+target)` (direction: is `target` a live node at or beneath `ancestor`?) joins `renderer.ts`'s `ownership.ownsNode`, so a module's
+`render.mount` may address an **authored descendant of its own pane body**. Our adoption: `PaneSpec` gained an optional `list`
+(authored children of the DECLARED body), the settings pane authors `settings-pane-status-group` inside `settings-list`, and every
+settings status paint mounts into the group instead of the body. **Rows (`npm run verify:release`):** *`render.mount` accepted an
+AUTHORED DESCENDANT of the pane body (the status row lands inside `#settings-pane-status-group`)* and *and the authored group stands
+inside the pane's DECLARED body* — both read the DOM ancestry (`#settings-pane-status` → `#settings-pane-status-group` →
+`#settings-list`), not the mount's own answer, which says `accepted` in both worlds. A refusal is a value, so a refused mount is
+logged by name (`app.log('render', 'mount refused: …')`) instead of leaving an empty box. **A retry lesson, measured:** re-running
+a refused mount with the CAPTURED forest landed **stale** text (the boot seed's retry overwrote the record's paint, reding
+`verify:template`'s third-boot row); the retry now re-runs the PAINT, which re-reads the model at its own turn.
 
 **STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.10` (S1), NOT patched.** `ownership.ownsNode(module, nodeId)` answers true
 only for `declaration.pane.body`, a runtime stage row id, or a stage page; an authored CHILD of the pane body (a module's own group
@@ -395,6 +462,12 @@ pins. **Ask:** say "a pane the operator shrinks keeps its internal scroll; a col
 the two behaviours are not read as one.
 
 ## D-65 — MED (packaging / docs): the published package ships NO `docs/` — the guides a consumer is told to read exist only in the source tree
+
+**STATUS `2026-12-17` (P21) — RE-MEASURED on `provident-electron@0.2.1`: STILL OPEN, NOT FIXED.** The release's
+`package.json.files` is still **`["dist","README.md","LICENSE"]`**, and the published tarball is **21 files** (the source, test and
+doc trees absent) — so `docs/guides/auth.md` and the `docs/guides/modules.md` paragraphs 0.2.1 relies on (the resolved-refusal rule,
+the mount parent, the dispatch retry) exist only in the source tree. Every "the guide says" citation in this pass is therefore a
+SOURCE-TREE citation (`../Provident-Electron/docs/`), never an in-artifact one. Left OPEN deliberately.
 
 **STATUS `2026-12-15` — OBSERVED on the published `provident-electron@0.1.10` tarball.** `node_modules/provident-electron/` contains
 `dist/`, `LICENSE`, `package.json`, `README.md` and nothing else: **no `docs/`** — no `guides/modules.md`, no `guides/*`, no `L1`/`L2`/`L3`
@@ -430,7 +503,19 @@ asserts `sourceValue === editor_html_read.html`. Ask unchanged.
 **14,135 B** of payload on the unit's screen (`766,360 → 780,495`, `ssrHtml` `632,770 → 644,865`). The never-purged buffer grows with
 AUTHORED NODES, not with paint turns — the read arm repaints on drift only.
 
-## D-63 — MED (render surface / composition): a composition that follows a stage apply RE-MINTS the page's nodes and tells the owning module nothing, so the owner's paint is silently discarded
+## D-63 — **PARTIALLY FIXED `2026-12-17` (P21; `provident-electron@0.2.1`)** — MED (render surface / composition): a composition that follows a stage apply RE-MINTS the page's nodes and tells the owning module nothing, so the owner's paint is silently discarded
+
+**STATUS `2026-12-17` (P21) — THE MISSING SIGNAL IS SUPPLIED; THE CONSUMER'S TIMER STAYS. MEASURED, both halves.** 0.2.1's
+`CH-319` adds `src/renderer/render-descriptor.ts`: the sink now resolves a DECLARED stage page from `heldStages` in BOTH spellings
+(`stage` and `stage:<page>`) and emits the descriptor to the template's own owner only (`ownsNode`/`templateOwnerOf` unchanged as
+the gate). Measured on our app (`npm run verify:release`, row *FR-23 §1: a DECLARED stage page's apply emits `stage-rendered`
+(`template stage-doc` — 0 events under 0.1.x)*): **2 events on one document open, 0 before it** — read from the RENDERER console,
+which is where a module client's `ctx.log` lands (a stderr grep measures nothing: see `D-89`). `provident-stage`'s `stage-rendered`
+subscription therefore fires for the declared page and re-settles on the event. **BUT the descriptor does not let the 150 ms
+re-settle be removed**: with that timer deleted the same tree red `verify`'s **W1/W2** rows (`editor-md-surface` display:block,
+**no text**) — the SURFACE TOGGLE's own apply resolves its handles before the after-turn they stand in, and no descriptor signals
+the editor's paint. So the timer is kept, with that measurement in its comment, and this entry is PARTIAL: *the composition re-mint
+is signalled; the toggle's after-turn is not.*
 
 **STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.9` (W1; the sibling of D-60 and the sharp end of D-56).** After
 `stage_set` the stage authors its page and resolves page-scoped wire ids, then the host's tab composition lands and REPLACES the page's
@@ -474,6 +559,10 @@ still refuses `cascade-stale`. Measured: two-boot relaunch reads the committed b
 threw`.
 
 ## D-80 — MED (PACKAGE, diagnostics): the store crossing's refusal is UNPRINTABLE, and a JSON record with a `null` member cannot be written as a value
+
+**STATUS `2026-12-17` (P21) — UNCHANGED by `0.2.1` (measured).** The store crossing still refuses with a plain object: the
+renderer console on our app carries `astrographer-corpus: corpus-view constraint refused: [object Object]` on every boot, so D-79's
+class of invisible cause is still printable only as `[object Object]`. No 0.2.1 commit touches the crossing.
 
 **STATUS `2026-12-16` — OBSERVED (`provident-electron@0.1.10` / `provident-storeroom`, while fixing D-79).** The JavaScript crossing throws a
 plain object (`{status, message, log, address}`), so a host that logs `'… threw: ' + error` prints **`[object Object]`** — D-79 survived a whole
@@ -602,6 +691,11 @@ gate).
 
 ## D-81 — MED (FOUNDATION, stage landing settle): the host settles its landing row ~2.3 s AFTER the modules load, hiding a page a module opened before it
 
+**STATUS `2026-12-17` (P21) — UNCHANGED by `0.2.1` (measured).** Nothing in `CH-318`/`CH-319` touches the landing settle, and the
+watch is still required: `provident-stage`'s `settlePageFocus` (7 checks ≈ 4.9 s) remains, and the FR-23 §1 descriptor does not
+replace it (the descriptor fires on a page APPLY; the landing settle is a TAB re-show). The two are separate races and both
+watches stay.
+
 **STATUS `2026-12-16` — OBSERVED while fixing D-77, workaround in our stage, NOT patched (foundation-owned).** Measured in **every** boot of a
 nine-module deployment: the foundation settles its own landing row at **10.5–11.1 s wall clock**, i.e. **~2.3 s after the modules load**, and
 that settle re-shows the landing tab — so a document a module opened into the window before it has its page set `display:none` with **no event,
@@ -620,7 +714,20 @@ and the linker's `Link` re-points to the new head chunk). **Archive is not:** an
 `Link` derives broken with no heal path. **Ask:** mirror the delete-heal for archive (re-create on the next pass, or treat an archived target as
 a skip with `reason:'target-archived'`), and surface it in the cascade's impact text so an operator sees it before committing.
 
-## D-74 — HOST HALF OPEN / REPLICA FIXED `2026-12-16` (Slice 0 F1+F4) — (HOST-SIDE, corpus durability): a refused durable write is unobservable — `persist` swallows it and the host answers a RESOLVED refusal
+## D-74 — HOST HALF **FIXED `2026-12-17` (P21; `provident-electron@0.2.1`, `CH-319`)** / REPLICA FIXED `2026-12-16` (Slice 0 F1+F4) — (HOST-SIDE, corpus durability): a refused durable write is unobservable — `persist` swallows it and the host answers a RESOLVED refusal
+
+**STATUS `2026-12-17` (P21) — BOTH HALVES STAND, AND THE CONSUMER'S CHECK NEEDED NO CHANGE.** The door is now **temp + fsync +
+rename** inside the jail (`src/main/modules/storage.ts`): a random sibling temp is written, fsynced, renamed over the target, the
+directory fsynced best-effort, and the temp removed on any failure. The refusal is **documented as a resolved value** with the
+1 MiB `storage-body-refused` bound named (`docs/guides/modules.md`, `ST-8`). Measured on our app (`npm run verify:release`, 1.1 MB
+body through `edit_set_content`): *a refusal past the 1 MiB bound is a RESOLVED VALUE the consumer sees (`storage-body-refused`,
+not a throw)* — `{status:'refused', reason:'corpus-write-failed', hostReason:'storage-body-refused: the body is 1102300 bytes; the
+door's bound is 1048576'}`; *the refused write left the live file BYTE-IDENTICAL*; the module restored its in-memory document; and
+*the consumer's EXISTING check still matches the door (`lastWrite.ok === false` + the host reason)* — so `commitDurable`'s
+`status === 'answered'` check is unchanged. Atomicity: *a durable write is a RENAME — the record stands on a NEW inode*, *a reader
+holding the OLD fd still reads the OLD WHOLE record*, *no `.tmp` sibling survives*, *a concurrent reader NEVER sees a torn record
+(15,903 reads across 10 large writes, 0 partials)*. **A `.tmp`-beside-the-record sighting was NOT required**: the inode change plus
+the held-fd read is deterministic where a polling window is not.
 
 **STATUS `2026-12-16` — OBSERVED (post-review of `SPEC-impact-cascade.md`), NOT yet fixed.** `modules/astrographer-corpus/index.ts:132-135`
 writes the corpus as `store.write('corpus.json', …).catch(function () {})`, but the storage door is `async` and answers a **resolved**

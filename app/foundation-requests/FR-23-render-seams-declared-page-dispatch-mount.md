@@ -1,6 +1,20 @@
 # FR-23 — three render seams a page-owning module cannot see: no descriptor for a declared page, a dispatch that races the id mirror, and a single mountable parent per pane
 
-**Status:** OPEN (2026-12-16) — filed from `provident-electron@0.1.10`
+**Status:** **ANSWERED IN `provident-electron@0.2.1` (P21, `2026-12-17`) — §2 by the ask's third shape and §1 with a measured
+caveat.** Registry `gitHead` **`a6243415` = `CH-319`** (`src/renderer/render-descriptor.ts`, `Runtime.containsNode`, the two
+`docs/guides/modules.md` paragraphs). Measured on THIS app by `npm run verify:release`:
+**§1** — *a DECLARED stage page's apply emits `stage-rendered` (`template stage-doc` — 0 events under 0.1.x)*: **2 events on one
+document open**, read from the RENDERER console (`D-89`: a client log never reaches stderr). **CAVEAT, MEASURED:** the descriptor
+does NOT replace the bounded re-settle — with the 150 ms timer deleted, `verify`'s **W1/W2** rows read a blank `editor-md-surface`
+after the surface toggle, so `provident-stage` KEEPS the timer (the descriptor signals the composition re-mint; the toggle's own
+after-turn is unsignalled). `DEFECTS.md` **D-63** is therefore **PARTIALLY FIXED**.
+**§2** — *`provident.dispatch` resolves an id `list_targets` reports IN-TREE, six times running* (6/6) and *an unresolvable id still
+answers the SAME named failure (`unresolved target`)*: the release took **shape 3** (the retry obligation is stated in the guide),
+so our `dispatchRow` retry **stays** and is now the documented contract. **D-68 = ANSWERED BY SHAPE 3.**
+**§3** — *`render.mount` accepted an AUTHORED DESCENDANT of the pane body (the status row lands inside `#settings-pane-status-group`)*
+and *the authored group stands inside the pane's DECLARED body*: the single-mountable-parent workaround is **REMOVED** (our settings
+status paint mounts into an authored group inside the declared body; `PaneSpec.list` authors it). **D-69 = FIXED.**
+**Status (SUPERSEDED `2026-12-17`):** OPEN (2026-12-16) — filed from `provident-electron@0.1.10`
 **Priority:** P2 — each has a consumer-side workaround, and each workaround is a retry or a re-settle that a consumer should not have to invent
 **Consumer defects:** `DEFECTS.md` **D-63** (no `stage-rendered` for a declared page), **D-68** (`dispatch` races the mirror), **D-69** (`render.mount` accepts only the declared pane body)
 

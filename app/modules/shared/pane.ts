@@ -14,6 +14,15 @@ export interface PaneSpec {
   readonly name: string
   readonly title: string
   readonly body: readonly Record<string, unknown>[]
+  /**
+   * **AUTHORED CHILDREN OF THE DECLARED BODY** (`<name>-list`) — FR-23 §3, `provident-electron@0.2.1`.
+   *
+   * The declared body is the space a `render.mount` REPLACES the roots of, so a group container authored HERE is the
+   * lawful mount parent a mount can address without pruning the pane's static controls: the mount replaces the GROUP's
+   * children, the group itself and its siblings stand. Under 0.1.x `ownership.ownsNode` admitted only the declared body
+   * (D-69), so this parent answered `accepted` on the remembered intent and nothing landed.
+   */
+  readonly list?: readonly Record<string, unknown>[]
 }
 
 /**
@@ -39,8 +48,15 @@ export function pane(spec: PaneSpec): readonly PaneContribution[] {
       nodes: [
         { type: 'div', css: { id: `${spec.name}-body` }, props: { id: `${spec.name}-body` }, children: spec.body },
         // The DECLARED body is the list container: the incremental pipeline replaces that space's
-        // roots, so the controls must live beside it, never inside it (CH-221/CH-222).
-        { type: 'div', css: { id: `${spec.name}-list` }, props: { id: `${spec.name}-list` } },
+        // roots, so the controls must live beside it, never inside it (CH-221/CH-222). A pane that
+        // wants a mount beneath the body authors a group here (FR-23 §3) — the mount replaces that
+        // group's roots, never the group, so the body's siblings keep standing.
+        {
+          type: 'div',
+          css: { id: `${spec.name}-list` },
+          props: { id: `${spec.name}-list` },
+          ...(spec.list === undefined ? {} : { children: spec.list }),
+        },
       ],
     },
   ]

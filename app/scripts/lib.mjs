@@ -231,6 +231,7 @@ export const BATTERY_CAPABILITIES = Object.freeze({
   'verify-cascade-persist': { transport: 'stdio', dom: 'none', guard: 'none' },
   'verify-gnosis': { transport: 'stdio', dom: 'none', guard: 'none' },
   'verify-panes': { transport: 'http', dom: 'cdp', guard: 'child' },
+  'verify-release-021': { transport: 'http', dom: 'cdp', guard: 'child' },
   'verify-auth': { transport: 'http', dom: 'none', guard: 'child' },
   'verify-display': { transport: 'http', dom: 'cdp', guard: 'child' },
   'verify-rich': { transport: 'http', dom: 'cdp', guard: 'child' },

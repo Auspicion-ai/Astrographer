@@ -1,5 +1,9 @@
 # Bug report — Astrographer replicated on Provident-Electron
 
+> **THIS FILE IS A HISTORICAL REPORT, NOT THE LIVE LIST** (`2026-12-17`, P21): the active defect/gap catalogue is
+> [`DEFECTS.md`](DEFECTS.md) (open entries on top), and the deployment's current foundation is **`provident-electron@0.2.1`**.
+> The header and figures below are the `0.1.10`/`2026-12-15` measurement and are kept as the dated record.
+
 **Date:** 2026-12-10 (this header re-measured **2026-12-15**; the body's findings are the dated record)
 **Foundation:** the deployed artifact source is the published **`provident-electron@0.1.10`** (dist byte-identical to the
 source tree at `7863a53`); the earlier `0d8c7b0`/CH-246 tree is historical

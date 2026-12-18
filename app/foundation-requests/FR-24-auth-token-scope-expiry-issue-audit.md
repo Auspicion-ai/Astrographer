@@ -1,6 +1,26 @@
 # FR-24 — the 0.2.0 auth channel: tokens cannot be scoped, cannot be minted unattended, are not audited, and one is painted into the page
 
-**Status:** OPEN (2026-12-17) — filed from `provident-electron@0.2.0` (registry `gitHead` = tree `6af5c5a`, tree **0.2.0**)
+**Status:** **ANSWERED IN `provident-electron@0.2.1` (P21, `2026-12-17`) — all five asks, measured.** Registry `gitHead`
+**`a6243415` = `CH-319`**, whose predecessor **`CH-318` (`b8810af9`)** is the auth patch (`src/main/auth/agents.ts`, the persistent
+table, `allowedToolNames(scope)`, `auth/audit.jsonl`, the clipboard-once panel, the named 401). Measured on THIS app by
+`npm run verify:release` (two boots over ONE profile):
+**P2 (P1) seedable + persisted** — *`PROVIDENT_AGENT_TOKEN` mints a usable credential with NO renderer and NO session (unattended)*;
+*the ISSUED token still authenticates after the restart*; *the issuance record is PERSISTED as a sha256 digest at 0600, and the
+plaintext is nowhere in the file*; *the REVOKED token is still refused after the restart*; *a second scoped issue carries an EXPIRY*.
+**P1 (P2) scope** — *a `data`-scoped token's `tools/list` carries the data tools (`provident.data.write`)*; *… and it DENIES `code` —
+no `provident.code.*` name is published at all*; *… the scope also drops `dispatch`, the broker journal and every `module:` tool*;
+*the scoped token can actually CALL what its list names*. **P3 (P2) audit** — *an issue appends an `agent.issue` row to
+`auth/audit.jsonl` (actor, id, label, groups, timestamp)*; *a revoke appends an `agent.revoke` row naming the id it removed*; *the
+audit trail survived the restart*. **P4 (P1) no painted bearer** — *the panel's issue paints the OUTCOME (the clipboard sentence),
+never the bearer*; *after an issue the issued bearer is in NO node (`document.outerHTML`, the panel subtree and
+`#auth-admin-token-out`)*. **P5 (P2) stdio boundary** — stated plainly in the plan and the guide (the operator's own page
+`docs/guides/auth.md` §4; source-tree citation only, **D-65**). **P10 (minor) named 401** — *a presented-but-unknown bearer answers
+401 naming `unknown bearer`* and *a credential-less request on a token-carrying profile answers 401 naming `missing bearer`*.
+**Honest limits:** the scope's granularity is the six TOOL GROUPS (a per-tool allow-list is not expressible); the panel's clipboard
+WRITE depends on the environment (over CDP it rejects and the panel says *"Token issued but NOT copied…"* — the claim that matters,
+that no bearer is painted, holds either way); and `D-86` (guest-as-profile-state) is unchanged, so the shared token is still the
+only way to serve an unauthenticated local reader.
+**Status (SUPERSEDED `2026-12-17`):** OPEN (2026-12-17) — filed from `provident-electron@0.2.0` (registry `gitHead` = tree `6af5c5a`, tree **0.2.0**)
 **Consumer status (P20, 2026-12-17):** 0.2.0's **documented** channel is ADOPTED — the shared security token is seeded where each
 profile is created (`scripts/lib.mjs` `ensureProfileGrant(…, perRunToken())`) and carried by `authHeaders()`; `npm run verify:auth`
 measures the guest/bearer tool sets on this app. The four consumer-side items this review's adoption note left open are **parked**

@@ -154,6 +154,11 @@ const stageSearch: Record<string, unknown> = {
 const settingsPane = pane({
   name: 'settings',
   title: 'Settings',
+  // **THE PAINTED STATUS ROW MOUNTS UNDER AN AUTHORED GROUP INSIDE THE DECLARED BODY** (FR-23 §3, `provident-electron@0.2.1`,
+  // `D-69`): the mount parent used to be the declared body itself, which is also the space the host prunes — so the row could
+  // not sit beside anything. The group is authored in the declared body, and a repaint replaces the GROUP's rows: the group
+  // and the pane's authored controls stand.
+  list: [{ type: 'div', css: { id: 'settings-pane-status-group' }, props: { id: 'settings-pane-status-group' } }],
   body: [
     // **THE STAGE'S EDITING MODE LIVES HERE (S1)** — the operator's words: "move the markdown/html toggle to the settings
     // pane". `workspace.stageMode` is a PER-APP PREFERENCE that DECIDES which surface stands, so its control is a settings
@@ -223,6 +228,14 @@ const client = `function (app) {
   // The persisted operator settings (the workspace family): the search top-K, the default document the
   // stage shows with nothing open, and the editing mode a fresh stage starts in.
   var workspaceSettings = { topK: DEFAULT_TOP_K, defaultDocumentId: '', stageMode: 'read' };
+  // **THE SETTINGS STATUS PAINT'S SPACE IS AN AUTHORED DESCENDANT OF THE DECLARED BODY** (FR-23 §3, provident-electron 0.2.1,
+  // D-69): every status paint below (the record row, the two write refusals, the probe report) mounts into this group, which
+  // the pane authors INSIDE its declared body. A repaint replaces the group's rows; the group, the pane's authored controls and
+  // the body's siblings stand. Before 0.2.1 the group could not be a mount parent at all (render-target-unknown).
+  var SETTINGS_STATUS_SPACE = 'settings-pane-status-group';
+  // THE BOUNDED REPAINT COUNT (see paintSettings): a refused mount is retried by re-running the paint, never by re-mounting
+  // a captured forest, so a late retry can never land text the model has moved past.
+  var settingsRepaints = 0;
   // **THE BOOT OPEN (D-70, D-77)**: 'bootOpened' was a ONE-SHOT cleared on the first stage handle, which fired before the
   // corpus list was readable — so a persisted default document was never opened. It is now an assessment driven by the
   // COMPLETION OF THE READS IT DEPENDS ON (the corpus event, the workspace record, the session record), with a bounded
@@ -301,7 +314,13 @@ const client = `function (app) {
   function renderForest(listId, forest) {
     // CH-221/CH-222: the incremental pipeline REPLACES the space's roots, so each pane's controls
     // live in its authored body and the rows are MOUNTED under the module's own list container.
-    try { return app.render.mount(listId, forest); } catch (error) { return { status: 'contained' }; }
+    // **A REFUSED MOUNT IS NAMED, NEVER SWALLOWED** (FR-23 §3): the answer is a value, and a parent the host will not admit
+    // (or an authored group that does not stand yet) must leave a line instead of an empty box. The RETRY is the caller's
+    // (the settings paint re-runs ITSELF, never a captured forest — a stale re-mount was measured overwriting a fresh one).
+    var answer = null;
+    try { answer = app.render.mount(listId, forest); } catch (error) { return { status: 'contained' }; }
+    if (answer && answer.status === 'refused') app.log('render', 'mount refused: ' + String(listId) + ': ' + String(answer.reason));
+    return answer;
   }
   function textNode(id, content, classes) {
     return { type: 'div', css: { id: id, classes: classes }, props: { id: id }, content: content };
@@ -679,9 +698,18 @@ const client = `function (app) {
     return { status: painted ? 'painted' : 'deferred' };
   }
   function paintSettings(tree, api) {
-    renderForest('settings-list', [
+    var answer = renderForest(SETTINGS_STATUS_SPACE, [
       { type: 'div', css: { id: 'settings-pane-status', classes: ['hint'], style: { whiteSpace: 'pre-wrap' } }, props: { id: 'settings-pane-status' }, content: 'topK ' + String(workspaceSettings.topK) + ' · default ' + (workspaceSettings.defaultDocumentId === '' ? 'none' : workspaceSettings.defaultDocumentId) + ' · mode ' + workspaceSettings.stageMode },
     ]);
+    // **A PAINT THAT RACES THE AUTHORED GROUP RE-RUNS THE PAINT, BOUNDED** (FR-23 §3): the status space is an authored
+    // DESCENDANT of the declared body, so a paint issued before this module's own pane contribution stands answers
+    // render-target-unknown. The retry calls THIS FUNCTION again — it re-reads workspaceSettings at its own turn — because a
+    // retry that re-mounted a captured forest was measured landing STALE text (the boot seed's retry overwrote the record's
+    // paint with 'mode read'). Bounded at four, and any accepted paint clears the count.
+    if (answer && answer.status === 'refused' && answer.reason === 'render-target-unknown' && settingsRepaints < 4) {
+      settingsRepaints = settingsRepaints + 1;
+      try { setTimeout(function () { paintSettings(); }, 150 * settingsRepaints); } catch (error) { /* no timer: the next paint settles */ }
+    } else if (answer && answer.status !== 'refused') settingsRepaints = 0;
     // THE MODE GROUP PAINTS WITH EVERY SETTINGS PAINT (S1): the value row and the selected option are the RECORD's answer, so
     // a mode change (from this pane, from the stage's request, or from the agent's write) can never leave the pane naming a
     // value the family does not hold.
@@ -1284,7 +1312,7 @@ const client = `function (app) {
     var held = settingsTopKInput;
     var limited = Number(held);
     if (held === '' || !isFinite(limited) || limited < 1 || limited > 50 || Math.floor(limited) !== limited) {
-      renderForest('settings-list', [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: 'topK: a whole number from 1 to 50' }]);
+      renderForest(SETTINGS_STATUS_SPACE, [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: 'topK: a whole number from 1 to 50' }]);
       return { status: 'refused' };
     }
     workspaceSettings.topK = limited;
@@ -1292,7 +1320,7 @@ const client = `function (app) {
     writeWorkspaceSettings(function (ok, message) {
       paintSettings(ctx.tree, ctx.clientAPI);
       if (ok) runSearch();
-      else renderForest('settings-list', [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: 'topK write refused: ' + message }]);
+      else renderForest(SETTINGS_STATUS_SPACE, [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: 'topK write refused: ' + message }]);
     });
     return { status: 'applied' };
   });
@@ -1300,13 +1328,13 @@ const client = `function (app) {
     begin(ctx);
     var held = settingsDefaultInput;
     if (held !== '' && !docById(held)) {
-      renderForest('settings-list', [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: 'default: no document "' + held + '"' }]);
+      renderForest(SETTINGS_STATUS_SPACE, [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: 'default: no document "' + held + '"' }]);
       return { status: 'refused' };
     }
     workspaceSettings.defaultDocumentId = held;
     writeWorkspaceSettings(function (ok, message) {
       if (ok) paintSettings(ctx.tree, ctx.clientAPI);
-      else renderForest('settings-list', [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: 'default write refused: ' + message }]);
+      else renderForest(SETTINGS_STATUS_SPACE, [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: 'default write refused: ' + message }]);
     });
     return { status: 'applied' };
   });
@@ -1320,7 +1348,7 @@ const client = `function (app) {
     begin(ctx);
     var report = { open: null, focus: null, list: null, error: null };
     var paint = function () {
-      renderForest('settings-list', [{ type: 'div', css: { id: 'tab-probe-report' }, props: { id: 'tab-probe-report' }, content: 'tab-probe ' + JSON.stringify(report) }]);
+      renderForest(SETTINGS_STATUS_SPACE, [{ type: 'div', css: { id: 'tab-probe-report' }, props: { id: 'tab-probe-report' }, content: 'tab-probe ' + JSON.stringify(report) }]);
     };
     app.tabs.open('document', { target: 'probe-page', label: 'Probe Row', id: 'probe' }).then(function (opened) {
       report.open = opened;
@@ -1405,7 +1433,7 @@ const client = `function (app) {
     if (ctx) begin(ctx);
     var next = Number(value);
     function paintStatus(text) {
-      try { renderForest('settings-list', [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: text }]); } catch (error) { /* the pane is the best effort */ }
+      try { renderForest(SETTINGS_STATUS_SPACE, [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: text }]); } catch (error) { /* the pane is the best effort */ }
     }
     return new Promise(function (resolve) {
       writeWorkspace(next, function (ok, message) {
@@ -1618,10 +1646,12 @@ const client = `function (app) {
 
 const manifest: AppModuleManifest = {
   name: 'astrographer-shell',
-  // 1.2.0 — U7b: the three duplicate corpus-content panes retired to `astrographer-corpus` (the shell declares TWO panes);
-  // the tree's rows reach this module's one open path through that module's `document-pick` event, and the session record is
-  // `current` + `display` only (the tree's view state is the corpus module's own family).
-  version: '1.2.0',
+  // 1.3.0 — P21 / FR-23 §3: the settings status paint mounts into an AUTHORED GROUP inside the pane's declared body
+  // (`settings-pane-status-group`, authored through `PaneSpec.list`), the D-69 single-mountable-parent workaround retired, and a
+  // refused mount is named instead of leaving an empty box. (1.2.0 — U7b: the three duplicate corpus-content panes retired to
+  // `astrographer-corpus`; the tree's rows reach this module's one open path through that module's `document-pick` event, and the
+  // session record is `current` + `display` only.)
+  version: '1.3.0',
   capabilities: {
     // THE THREE FAMILIES THE APP DECLARED, moved whole: the settings record (the agent may write it — 'module+agent'),
     // the module-only family on the same omitted-host route (the agent's write must answer 'read-only'), and the session

@@ -1,5 +1,103 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-FORTY-FOURTH UPDATE — P21: `provident-electron@0.2.1` — FR-22/23/24 CLAIMS DECIDED BY MEASUREMENT, and only the asks that hold are closed (2026-12-17)
+
+**The unit.** **`0.2.0` → `0.2.1`** adopted and the release's three claims verified **before** anything was concluded: FR-24
+(agent-token scope, persistence, audit, no painted bearer, named 401s), FR-22 (atomic storage write, observable refusal) and
+FR-23 (the three render seams). The order was the unit: bump and gate FIRST (no consumer change), then a new battery that writes
+each claim's row so it would FAIL if the claim were false, then only the consumer changes the measurements demanded.
+
+**1 — THE BUMP, AND THE ARTIFACT'S OWN EVIDENCE.** `package.json` `"provident-electron": "^0.2.0"` → **`"^0.2.1"`**, `npm i`
+(0.2.1), `npm run deploy` → **`[deploy] artifact source: the published package (…/app/node_modules/provident-electron/dist)`**, 9
+app modules + the foundation's `menus`/`workspace`/`tiles`, 5 runtime dependency trees. The registry's reading of the release:
+`npm view provident-electron@0.2.1` → **`gitHead a6243415` = `CH-319`** (`a6243415d1f650b1b24591443c6b881cb4c0e70b`), tarball
+`9d31333785ee5b977b0245b6585d1f9d60029301`, **21 files / 7,581,330 B unpacked** — the figures the release's own
+`foundation-021-prepublish.md` recorded. The composed runtime IS that dist, byte for byte: `runtime/main/main.mjs` sha256
+**`d5c896111dbd…`** = `dist/main/main.mjs`, `runtime/renderer/renderer.js` sha256 **`020a7bc76a5e…`** =
+`dist/renderer/renderer.js`, `runtime/node_modules/provident-electron/package.json` = **`0.2.1`**. The two commits read in the
+foundation tree (read-only): **`CH-318`** (`b8810af9`, FR-24:
+`src/main/auth/agents.ts`, the persistent table, `allowedToolNames(scope)`, `auth/audit.jsonl`, the clipboard-once panel, the
+named 401) and **`CH-319`** (`a6243415`, FR-22): `src/main/modules/storage.ts`'s temp+fsync+rename, `src/renderer/render-descriptor.ts`,
+`Runtime.containsNode`, and the two guide paragraphs. **`package.json.files` is still `["dist","README.md","LICENSE"]`**, so
+**D-65 (the guides are not in the tarball) is NOT fixed** and stays OPEN.
+
+**2 — THE FR-BY-FR VERDICT (each row named, each measured on OUR app).** The new battery is **`npm run verify:release`**
+(`scripts/verify-release-021.mjs`, **41 rows**, capabilities `transport=http dom=cdp guard=child`, two boots over ONE profile):
+
+| FR | Ask | Measured row (label, abbreviated) | Verdict |
+|---|---|---|---|
+| **FR-24 P1** scope | `data` allowed, `code` denied | *a data-scoped token's `tools/list` carries the data tools*; *… and it DENIES code — no `provident.code.*` name is published*; *… the scope also drops dispatch, the broker journal and every `module:` tool* | **HELD** |
+| **FR-24 P2** seedable + persisted | unattended mint; survives a restart | *`PROVIDENT_AGENT_TOKEN` mints a usable credential with NO renderer and NO session*; *the ISSUED token still authenticates after the restart*; *the REVOKED token is still refused after the restart*; *the issuance record is PERSISTED as a sha256 digest at 0600* | **HELD** |
+| **FR-24 P2** expiry | optional lifetime | *a second scoped issue carries an EXPIRY* | **HELD** |
+| **FR-24 P3** audit | issue + revoke leave a row | *an issue appends an `agent.issue` row to `auth/audit.jsonl`*; *a revoke appends an `agent.revoke` row naming the id it removed* (both re-read after the restart) | **HELD** |
+| **FR-24 P4** no painted bearer | the DOM never holds it | *the panel's issue paints the OUTCOME … never the bearer*; *the issued bearer is in NO node (`document.outerHTML`, the panel subtree and `#auth-admin-token-out`)* | **HELD** |
+| **FR-24 P10** loud bad bearer | 401 with a name | *a presented-but-unknown bearer answers 401 naming `unknown bearer`*; *a credential-less request … answers 401 naming `missing bearer`* | **HELD** |
+| **FR-22** atomic write | temp+rename, no torn live record | *a durable write is a RENAME — the record stands on a NEW inode*; *a reader holding the OLD fd still reads the OLD WHOLE record*; *no `.tmp` sibling survives*; *a concurrent reader NEVER sees a torn record (15,903 reads, 0 partials)* | **HELD** |
+| **FR-22** refusal observable | reject or document | *a refusal past the 1 MiB bound is a RESOLVED VALUE … `storage-body-refused`*; *the refused write left the live file BYTE-IDENTICAL*; *the consumer's EXISTING check still matches the door* | **HELD** (documented; no consumer change) |
+| **FR-23 §1** declared-page descriptor | emit it (or re-resolve, or name it) | *a DECLARED stage page's apply emits `stage-rendered` (`template stage-doc`, 2 events on one open — 0 under 0.1.x)* | **HELD — with a caveat** (§3) |
+| **FR-23 §2** dispatch race | resolve, name it, or document the retry | *dispatch resolves an id `list_targets` reports IN-TREE, six times running*; *an unresolvable id still answers the SAME named failure (`unresolved target`)* | **HELD by shape 3** (documented retry; our retry RETAINED) |
+| **FR-23 §3** mount parent | accept a descendant or refuse synchronously | *`render.mount` accepted an AUTHORED DESCENDANT of the pane body (the status row lands inside `#settings-pane-status-group`)*; *and the authored group stands inside the pane's DECLARED body* | **HELD** |
+
+**3 — THE ONE CAVEAT, MEASURED, AND IT KEEPS A WORKAROUND.** FR-23 §1's descriptor is real, but it is **not a replacement for
+our 150 ms re-settle**: with that timer removed the descriptor-driven settle was not enough for the **surface toggle's own
+apply**, and `verify`'s **W1/W2** rows read a BLANK `editor-md-surface` (`display:block`, no text) while every FR-23 row in the
+new battery stayed green. The timer is restored with that measurement in its comment; the descriptor's job (the composition
+re-mint, D-63) is now signalled and the subscription handles it, the toggle's after-turn still needs the bounded re-settle. So
+D-63 is **PARTIALLY** closed: the missing signal is supplied, the consumer's timer stays.
+
+**4 — THE CONSUMER CHANGES THE MEASUREMENTS DEMANDED (and only those).**
+- **`modules/shared/pane.ts`** — `PaneSpec` gains an optional **`list`**: authored children of the DECLARED body
+  (`<name>-list`), the lawful mount parent FR-23 §3 introduces. Default omitted for every other pane (byte-identical output).
+- **`modules/astrographer-shell/index.ts`** — the settings pane authors **`settings-pane-status-group`** inside its declared
+  body and every status paint mounts into it (`SETTINGS_STATUS_SPACE`). **A refused mount is NAMED** (`app.log('render', …)`),
+  and `paintSettings` **re-runs the PAINT** on `render-target-unknown` (bounded, 4 × 150 ms) — because the boot paint can precede
+  the authored group. The first version of that retry re-mounted the CAPTURED forest and was measured landing **stale** text
+  (`mode read` overwriting the record's `mode markdown`, reding `verify:template`'s third-boot row); a retry that re-reads the
+  model cannot do that. Shell **1.2.0 → 1.3.0**.
+- **`modules/provident-stage/index.ts`** — the descriptor handler's comment now states the closed half and the kept timer;
+  **1.1.0 → 1.2.0**. No functional change to the timer (see §3).
+- **Nothing else**: `commitDurable`'s `status === 'answered'` check still matches the door's answer (the FR-22 row proves it), so
+  FR-22 required **no** consumer change; the FR-23 §2 retry (`verify.mjs`'s `dispatchRow`) stays as the documented obligation.
+
+**5 — WORKAROUNDS REMOVED, AND THE ROWS THAT PROVE IT.** One: the **single-mountable-parent workaround** (D-69). Every settings
+status paint used to target the declared pane body itself because nothing else was lawful; it now targets an AUTHORED DESCENDANT,
+and the two rows above read the DOM ancestry (`#settings-pane-status` → `#settings-pane-status-group` → `#settings-list`) rather
+than the mount's own answer — the answer says `accepted` in both worlds. **The workaround that is NOT removed is FR-23 §1's timer**
+(§3) and **FR-23 §2's dispatch retry** (now the documented obligation, shape 3).
+
+**6 — MEASUREMENTS THAT CORRECT THE RELEASE'S OWN RECORD.** (a) The panel's clipboard delivery is environment-dependent: over CDP
+the copy REJECTS and the panel paints *"Token issued but NOT copied…"* — the P4 claim (never painted) still holds both ways, and
+the row accepts either sentence. (b) A module CLIENT's `ctx.log` writes to the **renderer console**, not the process's stderr
+(**D-89**) — the descriptor row had to read the renderer console over CDP; a battery that greps stderr for a client log measures
+nothing.
+(c) A `provident.dispatch` failure is an MCP **tool error result** (`isError:true`, text `unresolved target: …`), not an SDK
+throw — the consumer's `textOf` is what turns it into an exception, which is why our retry keys on the text.
+(d) `emitRenderEvent`'s stage payload carries no `revision` (the module logs `revision undefined`) — cosmetic, recorded not filed.
+(e) **NEW HOST-SIDE DEFECT, D-88:** `astrographer-template`'s CLIENT half is inert — its function takes `ctx` and then calls
+`app.call(...)`, so the evaluation throws at boot, no `ctx.action` is registered and every Template-pane button is a dead authored
+row (measured: no `template pane drives the store tools` client line, no `#template-status`, the console shows the pane's shape
+without its actions). Found while looking for a descendant-mount site; that is why the FR-23 §3 adoption landed in the SETTINGS
+pane. Not fixed here (it is its own unit: `ctx.call` + a declared `requests` list), catalogued in `DEFECTS.md`.
+(f) D-80, D-81 and D-86 are **unchanged** by 0.2.1 (measured: the store's constraint refusal still prints `[object Object]`; the
+landing settle still lands ~2.3 s after the modules load, which is why `settlePageFocus` stays; a tokenless request to a
+token-configured profile is still 401, never guest).
+
+**7 — ROWS + GATE.** New: **`npm run verify:release` 41/41** — `scripts/verify-release-021.mjs`, its
+`'verify-release-021': { transport:'http', dom:'cdp', guard:'child' }` row in `lib.mjs`'s committed `BATTERY_CAPABILITIES` table
+and the npm script. No row of an existing battery changed. **THE GATE (sequential, one instance at a time, every instance shut
+down)**: `typecheck` clean · `verify:paths` **19/19** · `verify:corpus-unit` **100/100** · `verify` **862/862** · `verify:auth`
+**14/14** · `verify:cascade-persist` **10/10** · `verify:event` **15/15** · `verify:panes` **4/4** · `verify:display` **7/7** ·
+`verify:rich` **195/195** · `verify:gnosis` **133/133** · `verify:template` **14/14** · `verify:release` **41/41** ·
+`rm -rf profile && npm run check` **exit 0 (996 PASS rows)**. **FLAKES REPORTED, not hidden** (all pre-existing, each green on the
+next run of the SAME tree, two of them on the FIRST baseline run before any module edit): `rag_replace_in_corpus rewrites the
+corpus` (D-82's class; `status:'empty'` — the find string was not in the corpus at that instant), the D-83 cluster timeout arm
+(`answeredAfterMs 2040` vs the 2900 floor), and `the journal is a main-store record` (a main-store write read one turn early).
+The machine ran with **0 B free of 7 GB**; four `check` attempts were needed for the green one. Catalogued as **D-90**. **Layers (RCA-12):** the FR
+verdicts are assembled-app facts (MCP + CDP + the profile files + two boots); the node trio and the envelope batteries are
+unchanged and green beside them; `npm run check` is the fresh-profile gate.
+
+---
+
 ## HUNDRED-AND-FORTY-THIRD UPDATE — P20: the `0.2.0` AUTH CHANNEL consumed — the bearer is seeded where the profile is BORN, and the release's guest rule is measured on OUR app (2026-12-17)
 
 **The unit.** `provident-electron` **`0.1.11` → `0.2.0`** adopted and its auth channel used **exactly as the release documents

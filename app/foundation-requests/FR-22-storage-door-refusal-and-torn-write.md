@@ -1,6 +1,18 @@
 # FR-22 — the storage door answers a refusal instead of rejecting it, and writes in place (a torn write reverts a corpus to its seed)
 
-**Status:** OPEN (2026-12-16) — filed from `provident-electron@0.1.10`
+**Status:** **ANSWERED IN `provident-electron@0.2.1` (P21, `2026-12-17`).** Registry `gitHead` **`a6243415` = `CH-319`** (tarball
+`provident-electron-0.2.1.tgz`, shasum `9d31333785ee5b977b0245b6585d1f9d60029301`, 21 files / 7,581,330 B unpacked); the patch is
+`CH-319`'s `src/main/modules/storage.ts` (temp + fsync + rename, `D-585`) and the `docs/guides/modules.md` paragraph that states a
+refusal as a resolved value with the 1 MiB `storage-body-refused` bound named. **Every ask holds, measured on THIS app** by
+`npm run verify:release` (41 rows, `scripts/verify-release-021.mjs`): *a durable write is a RENAME — the record stands on a NEW
+inode*; *a reader holding the OLD fd still reads the OLD WHOLE record*; *no `.tmp` sibling survives the write*; *a concurrent reader
+NEVER sees a torn record across 10 large writes (15,903 reads, 0 partials)*; *a refusal past the 1 MiB bound is a RESOLVED VALUE the
+consumer sees (`storage-body-refused`, not a throw)*; *the refused write left the live file BYTE-IDENTICAL*; *the module restored
+its in-memory document*; *the consumer's EXISTING check still matches the door (`lastWrite.ok === false` + the host reason) —
+`status === 'answered'` needs no change*. **No consumer change was required** (ask 1's documented-value arm is what
+`commitDurable` already implemented), and ask 3 is answered by a sentence (the main-half family write is stated as absent with its
+`ctx.storage`/client-half alternative). `DEFECTS.md` **D-74** is FIXED on both halves.
+**Status (SUPERSEDED `2026-12-17`):** OPEN (2026-12-16) — filed from `provident-electron@0.1.10`
 **Priority:** P1 — the only durability path a module has, and a consumer cannot observe its failure
 **Consumer defects:** `DEFECTS.md` **D-74** (host half; the replica half is fixed), **D-79** (the cascade record write that had to be re-routed)
 **Consumer work landed against it:** `FOUNDATION-UPDATE.md` HUNDRED-AND-TWENTY-FIFTH (F1/F4) and HUNDRED-AND-THIRTIETH (D-79)

@@ -734,11 +734,12 @@ const client = `function (ctx) {
       if (answer && answer.status === 'refused') log('document-author-refused', String(answer.reason));
       if (answer && answer.status === 'rendered') paints = paints + 1;
       settleSurfaces(0);
-      // **THE COMPOSITION LANDS A TURN LATER** (\`D-60\`, measured): the tab composition that follows a show can replace the page
-      // AFTER this apply, so the wire ids the receipt carries can name destroyed nodes and an editor that resolves them paints
-      // nothing (a blank surface with no refusal). ONE bounded re-settle re-resolves the handles and re-delivers, which puts the
-      // editor's paint on the nodes the operator is looking at. It is idempotent by construction: a re-settle authors nothing,
-      // the receipt is de-duplicated, and an editor paints on DRIFT only.
+      // **THE DEFERRED RE-SETTLE STAYS, AND THE MEASUREMENT IS WHY** (FR-23 §1, D-63): 0.2.1 DOES emit the stage-rendered
+      // descriptor for a DECLARED page (measured: template stage-doc, 2 events on an open — 0 under 0.1.x), and the
+      // subscription below re-settles on it. But the descriptor alone is NOT enough for the SURFACE TOGGLE's own apply: with
+      // this timer removed, verify's W1/W2 rows read a BLANK surface (editor-md-surface display:block, no text) —
+      // the after-turn apply's handles are resolved before they stand, and the editor's set goes to dead ids. So the
+      // bounded re-settle is kept for THAT arm (its original job, the composition race, is now signalled by the descriptor).
       if (typeof setTimeout === 'function') {
         try { setTimeout(function () { if (current && pageId !== '') settleSurfaces(0); }, 150); } catch (error) { /* no timer: the next paint settles */ }
       }
@@ -816,7 +817,7 @@ const client = `function (ctx) {
       };
       if (routed.mode === 'markdown') payload.text = routed.value;
       else payload.html = routed.value;
-      // THE FLAG IS CONSUMED BY THE ONE SET IT WAS RAISED FOR: the re-settle 150 ms later is a repaint, not an open.
+      // THE FLAG IS CONSUMED BY THE ONE SET IT WAS RAISED FOR: a descriptor settle (or a repaint) re-delivers, it never re-opens.
       restorePending = false;
       try { app.events.emit('editor-set', payload, { quiet: true }); } catch (error) { log('editor-set-threw', String(error)); }
     }
@@ -1126,10 +1127,12 @@ const client = `function (ctx) {
     var next = surfaceModeNow() === 'wysiwyg' ? 'source' : 'wysiwyg';
     return setSurfaceMode(next);
   });
-  // **A COMPOSITION RE-MINTS THE PAGE AFTER THE APPLY** (\`D-60\`): the host's tab composition can replace the stage page once
+  // **A COMPOSITION RE-MINTS THE PAGE AFTER THE APPLY** (D-60): the host's tab composition can replace the stage page once
   // the stage has already painted it, so the wire ids a receipt carries may name DESTROYED nodes — and an editor that resolves
-  // them finds nothing to paint (a blank surface with no refusal). The host's own composition event is the signal to
-  // RE-RESOLVE and re-deliver: the paint then lands on the nodes the operator is looking at. Quiet emits mean this cannot
+  // them finds nothing to paint (a blank surface with no refusal). **THIS EVENT IS NOW EMITTED FOR A DECLARED PAGE TOO** (D-63,
+  // partially fixed by provident-electron 0.2.1; see paintDocument for the half that still needs its timer): the host resolves
+  // a declared page in both stage spellings, so the composition's re-mint reaches this handler instead of having to be guessed
+  // at. Re-resolving and re-delivering puts the paint on the nodes the operator is looking at; quiet emits mean this cannot
   // loop (the handler authors nothing).
   app.events.on('stage-rendered', function (event) {
     var data = event && event.data ? event.data : null;
@@ -1151,7 +1154,7 @@ const client = `function (ctx) {
 
 const manifest: AppModuleManifest = {
   name: 'provident-stage',
-  version: '1.1.0',
+  version: '1.2.0',
   // THE DEPENDENCY EDGE, AND WHY: an 'editor-set' emitted before the editors' subscription stands is a lost wire, and the
   // resolver orders a dependency BEFORE its dependent — so the two editors activate first. Admission also refuses the
   // stage when the mode routing has no target. '>=1' (not caret) keeps a major bump from refusing the WHOLE module.
