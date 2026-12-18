@@ -462,6 +462,164 @@ try {
   check('every pane carries laid-out chrome', chromePanes.length === 0, chromePanes.map((name) => name + '=' + JSON.stringify(panes?.[name])).join(' '))
   const untitledPanes = Object.entries(panes ?? {}).filter(([, pane]) => !pane || String(pane.titleText ?? '') === '').map(([name]) => name)
   check('every pane names itself', untitledPanes.length === 0, untitledPanes.join(', '))
+
+  // ---- **D-88 LIVE: THE TEMPLATE PANE'S CONTROLS ARE WIRED TO THE MODULE'S OWN TOOLS** --------------------------------
+  // RCA-11/12: `verify`'s D-88 rows prove the ENVELOPE (the deployed client half registers an action per authored
+  // control); only the ASSEMBLED app can say a REAL press reaches the module's own tool and repaints the pane. Every row
+  // presses with REAL pointer input — the element under the point must BE the control — and reads the outcome from the
+  // pane's OWN status row plus the module's OWN `template_get` answer. A press that only re-states the same text fails
+  // every one of them (that was the measured defect: the authored rows dispatched a NOOP).
+  const TPL_CONTROLS = ['template-validate', 'template-save', 'template-reset', 'template-reload', 'template-zone-add', 'template-zone-drop']
+  const templatePaneBox = () => evaluate(`(() => {
+    const el = document.getElementById('body-slot-pane-template-editor')
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), scrollTop: Math.round(el.scrollTop) }
+  })()`)
+  const templateStatus = () => evaluate(`(() => { const el = document.getElementById('template-status'); return el ? String(el.textContent || '') : null })()`)
+  const templatePoint = (id) => evaluate(`(() => {
+    const wanted = ${JSON.stringify(id)}
+    const el = document.getElementById(wanted)
+    if (!el) return { id: wanted, point: null, hit: null }
+    el.scrollIntoView({ block: 'center' })
+    const r = el.getBoundingClientRect()
+    if (r.width <= 0 || r.height <= 0) return { id: wanted, point: null, hit: null }
+    const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2)
+    const hit = document.elementFromPoint(x, y)
+    return { id: wanted, point: { x, y }, hit: hit ? (hit.id || hit.tagName) : null }
+  })()`)
+  const pressTemplateControl = async (id) => {
+    const at = await templatePoint(id)
+    if (!at || at.point === null) return { id, hit: null, pressed: false }
+    await pressPointNow(at.point)
+    return { id, hit: at.hit, pressed: true }
+  }
+  const typeIntoPaneControl = async (id, value) => {
+    const focused = await evaluate(`(() => {
+      const el = document.getElementById(${JSON.stringify(id)})
+      if (!el) return false
+      el.focus()
+      if (typeof el.select === 'function') el.select()
+      return document.activeElement === el
+    })()`)
+    if (focused !== true) return false
+    await send('Input.insertText', { text: value })
+    await sleep(300)
+    return true
+  }
+  const waitTemplateStatus = async (predicate, timeoutMs = 6_000) => {
+    const deadline = Date.now() + timeoutMs
+    let last = null
+    while (Date.now() < deadline) {
+      last = await templateStatus()
+      if (typeof last === 'string' && predicate(last)) return last
+      await sleep(150)
+    }
+    return last
+  }
+  const tplZonesOf = (record) => (record?.template?.root?.children ?? []).map((child) => child?.placement?.placementName)
+  const tplBootLine = await waitTemplateStatus((text) => /source: default/.test(text), 10_000)
+  const tplBoxBefore = await templatePaneBox()
+  // THE FIGURES ARE READ BEFORE THE FIRST PRESS: the pane frame, the body slot, and each control's own box. The harness's
+  // presses scroll the right zone to reach a control, so only the BOXES (never a viewport x/y) are the geometry claim.
+  const templateControlBoxes = () => evaluate(`(() => {
+    const out = {}
+    for (const id of ${JSON.stringify(['template-validate', 'template-save', 'template-reset', 'template-reload', 'template-zone-add', 'template-zone-drop', 'template-input', 'template-zone'])}) {
+      const el = document.getElementById(id)
+      if (!el) { out[id] = null; continue }
+      const r = el.getBoundingClientRect()
+      out[id] = { w: Math.round(r.width), h: Math.round(r.height) }
+    }
+    const pane = document.getElementById('pane-template-editor')
+    const frame = pane ? pane.getBoundingClientRect() : null
+    const zone = document.getElementById('right')
+    return { controls: out, pane: frame ? { w: Math.round(frame.width), h: Math.round(frame.height) } : null, zoneScrollTop: zone ? Math.round(zone.scrollTop) : null }
+  })()`)
+  const tplBoxesBefore = await templateControlBoxes()
+  const tplHits = {}
+  for (const id of TPL_CONTROLS) tplHits[id] = (await templatePoint(id))?.hit ?? null
+  check('D-88 live: the template pane paints its own status row at boot, and all six controls are hit-testable on screen',
+    typeof tplBootLine === 'string' && /source: default/.test(tplBootLine) && /container\(s\)/.test(tplBootLine)
+      && tplBoxBefore !== null && tplBoxBefore.w > 0 && tplBoxBefore.h > 0
+      && TPL_CONTROLS.every((id) => tplHits[id] === id),
+    JSON.stringify({ status: tplBootLine, box: tplBoxBefore, hits: tplHits }).slice(0, 420))
+  // VALIDATE: the authored default validates; a template TYPED into the pane (no `main` container) is refused BY NAME — the
+  // second press proves the control reads the operator's text, not a stale model.
+  const tplValidatePress = await pressTemplateControl('template-validate')
+  const tplValidLine = await waitTemplateStatus((text) => /^validate: /.test(text))
+  const tplTypedInvalid = await typeIntoPaneControl('template-input', JSON.stringify({ root: { type: 'div', props: { id: 'wiki-root' }, children: [] } }, null, 2))
+  const tplInvalidPress = await pressTemplateControl('template-validate')
+  const tplInvalidLine = await waitTemplateStatus((text) => /^validate: invalid/.test(text))
+  check('D-88 live: a REAL press on Validate names a verdict in the pane\'s own status row — valid on the authored text, missing-zone on the typed one',
+    tplValidatePress.hit === 'template-validate' && /^validate: valid/.test(String(tplValidLine)) && /zones: main/.test(String(tplValidLine))
+      && tplTypedInvalid === true && tplInvalidPress.hit === 'template-validate'
+      && /^validate: invalid/.test(String(tplInvalidLine)) && /missing-zone/.test(String(tplInvalidLine)),
+    JSON.stringify({ hit: tplValidatePress.hit, valid: tplValidLine, typed: tplTypedInvalid, invalid: tplInvalidLine }).slice(0, 460))
+  // SAVE: the typed record is the STORED one — the round-trip is read back through the module's own tool, not from the row.
+  const tplCustom = { root: { type: 'div', props: { id: 'wiki-root' }, children: [
+    { type: 'div', props: { id: 'zone:main' }, placement: { placementName: 'main' } },
+    { type: 'div', props: { id: 'zone:rail' }, placement: { placementName: 'rail' } },
+  ] } }
+  const tplTypedCustom = await typeIntoPaneControl('template-input', JSON.stringify(tplCustom, null, 2))
+  const tplSavePress = await pressTemplateControl('template-save')
+  const tplSavedLine = await waitTemplateStatus((text) => /^saved/.test(text))
+  const tplSavedRecord = await call('module:astrographer-template.template_get', {})
+  const tplSavedZones = tplZonesOf(tplSavedRecord)
+  check('D-88 live: a REAL press on Save round-trips through template_get (the typed record is the stored one)',
+    tplTypedCustom === true && tplSavePress.hit === 'template-save'
+      && /^saved/.test(String(tplSavedLine)) && /source: custom/.test(String(tplSavedLine))
+      && tplSavedRecord?.source === 'custom' && tplSavedZones.includes('main') && tplSavedZones.includes('rail'),
+    JSON.stringify({ hit: tplSavePress.hit, typed: tplTypedCustom, line: tplSavedLine, source: tplSavedRecord?.source, zones: tplSavedZones }).slice(0, 460))
+  // ADD / DROP ZONE: both act on the STORE (the module's own `template_create`/`template_delete`), and the record's zone
+  // list is the measurement — `aside` appears, then is gone.
+  const tplTypedZoneAdd = await typeIntoPaneControl('template-zone', 'aside')
+  const tplAddPress = await pressTemplateControl('template-zone-add')
+  const tplAddedLine = await waitTemplateStatus((text) => /^zone added/.test(text))
+  const tplAddedZones = tplZonesOf(await call('module:astrographer-template.template_get', {}))
+  const tplTypedZoneDrop = await typeIntoPaneControl('template-zone', 'aside')
+  const tplDropPress = await pressTemplateControl('template-zone-drop')
+  const tplDroppedLine = await waitTemplateStatus((text) => /^zone dropped/.test(text))
+  const tplDroppedZones = tplZonesOf(await call('module:astrographer-template.template_get', {}))
+  check('D-88 live: REAL presses on Add zone / Drop zone change the record\'s zones (the store, not a label)',
+    tplTypedZoneAdd === true && tplAddPress.hit === 'template-zone-add' && /^zone added: aside/.test(String(tplAddedLine)) && tplAddedZones.includes('aside')
+      && tplTypedZoneDrop === true && tplDropPress.hit === 'template-zone-drop' && /^zone dropped: aside/.test(String(tplDroppedLine)) && !tplDroppedZones.includes('aside'),
+    JSON.stringify({ add: tplAddedLine, zones: tplAddedZones, drop: tplDroppedLine, after: tplDroppedZones, hits: [tplAddPress.hit, tplDropPress.hit] }).slice(0, 460))
+  // RELOAD / RESET: an AGENT writes a third record (the pane's editor is the operator's, so it must NOT adopt it by
+  // itself); Reload paints that record INTO the pane, and Reset returns the store to the reference default.
+  const tplAgentRecord = { root: { type: 'div', props: { id: 'wiki-root' }, children: [
+    { type: 'div', props: { id: 'zone:main' }, placement: { placementName: 'main' } },
+    { type: 'div', props: { id: 'zone:aside' }, placement: { placementName: 'aside' } },
+    { type: 'div', props: { id: 'zone:rail' }, placement: { placementName: 'rail' } },
+  ] } }
+  await call('module:astrographer-template.template_set', { template: tplAgentRecord })
+  const tplReloadPress = await pressTemplateControl('template-reload')
+  const tplReloadedLine = await waitTemplateStatus((text) => /^reloaded/.test(text))
+  const tplEditorValue = await evaluate(`(() => { const el = document.getElementById('template-input'); return el ? String(el.value || '') : null })()`)
+  const tplResetPress = await pressTemplateControl('template-reset')
+  const tplResetLine = await waitTemplateStatus((text) => /^reset/.test(text))
+  const tplResetRecord = await call('module:astrographer-template.template_get', {})
+  const tplResetZones = tplZonesOf(tplResetRecord)
+  check('D-88 live: a REAL press on Reload paints the agent\'s record into the pane, and a REAL press on Reset returns the store to the default',
+    tplReloadPress.hit === 'template-reload' && /^reloaded/.test(String(tplReloadedLine)) && /"aside"/.test(String(tplEditorValue))
+      && tplResetPress.hit === 'template-reset' && /^reset/.test(String(tplResetLine))
+      && tplResetRecord?.source === 'default' && tplResetZones.length === 1 && tplResetZones[0] === 'main',
+    JSON.stringify({ reload: tplReloadedLine, editor: String(tplEditorValue).slice(0, 120), reset: tplResetLine, source: tplResetRecord?.source, zones: tplResetZones }).slice(0, 460))
+  // THE PANE'S BOX SURVIVES THE WHOLE INTERACTION (no re-mint that shrinks it, no control lost): the harness's own presses
+  // scroll the ZONE to reach a control (so a viewport x/y may move by design), and the claim is the FIGURES — the pane
+  // frame, its body slot and every control's own box are identical, and each control is still the element under its own
+  // point. The zone's scroll is reported beside them so the two are never confused.
+  const tplBoxesAfter = await templateControlBoxes()
+  const tplBoxAfter = await templatePaneBox()
+  const sameFigures = (a, b) => a !== null && b !== null && a.w === b.w && a.h === b.h
+  const tplSameControls = TPL_CONTROLS.concat(['template-input', 'template-zone']).every((id) => sameFigures(tplBoxesBefore?.controls?.[id] ?? null, tplBoxesAfter?.controls?.[id] ?? null))
+  const tplHitsAfter = {}
+  for (const id of TPL_CONTROLS) tplHitsAfter[id] = (await templatePoint(id))?.hit ?? null
+  check('D-88 live: the template pane\'s geometry is unchanged by the presses and every control is still the element under its own point',
+    sameFigures(tplBoxesBefore?.pane ?? null, tplBoxesAfter?.pane ?? null)
+      && sameFigures(tplBoxBefore, tplBoxAfter) && tplSameControls
+      && TPL_CONTROLS.every((id) => tplHitsAfter[id] === id),
+    JSON.stringify({ pane: [tplBoxesBefore?.pane, tplBoxesAfter?.pane], body: [tplBoxBefore, tplBoxAfter], controls: tplSameControls, hits: tplHitsAfter, zoneScrollTop: [tplBoxesBefore?.zoneScrollTop, tplBoxesAfter?.zoneScrollTop] }).slice(0, 480))
+
   // THE OPERATOR SURFACE, POPULATED FOR THE MODULE (the requirement, measured): the host composes a VISIBILITY control per
   // declared pane — module panes included — and it WORKS; the settings section the module declares carries the module's OWN
   // authored controls, and a write through one of them lands in the module's record.

@@ -1,5 +1,29 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-FORTY-FIFTH UPDATE `2026-12-17` (D88 — `astrographer-template` 1.1.0 → 1.2.0: the Template pane's CLIENT half is a
+> client, so its eight authored controls are WIRED).** D-88 (found by P21) is **FIXED** as its own unit: the half was
+> `function (ctx) { … app.call(…) … }`, so `app` was undefined and the evaluation threw after the contribution loop — the pane
+> painted, the controls were real `list_targets` targets, and every press dispatched the authored NOOP. **Measured before:**
+> `{"threw":"app is not defined","actions":[]}` and **8/8 controls unwired**; live, **no `#template-status` node** and every press a
+> no-op. **Now:** every reach is `ctx.*`, the live pane handle is the D-457 `ctx.node({kind:'pane', …})` descriptor (so the BOOT
+> read paints the store's record into the editor + the status line), the editor's text is the MODEL (`template-edit` is its one
+> writer — a textarea's typed value is the DOM's, and the host bridge passes it), every call is bounded (`{timeoutMs:5000}`), and
+> each control calls its OWN tool and repaints the pane's own `#template-status` row: `validate: valid · zones: main` /
+> `validate: invalid — missing-zone (…)` / `saved · source: custom · root div · 2 container(s) (main, rail)` / `zone added:
+> aside · …` / `reloaded · …` / `reset · source: default · root div · 1 container(s) (main)`, with a refused call NAMED
+> (`save: call-undeclared`). **No answer field, tool, leaf or pane appeared** — the six tools, the six leaves, the one pane and the
+> JSON validate/reset behaviour are unchanged (the matrix has no row to move). **Rows: `verify` 862 → 870** (8 new: the half
+> evaluates, RUNS with no throw, every control names a registered action, every called tool is declared in `requests`, a press
+> repaints the status row with the outcome AND the shape, a refusal is named, a FOREIGN change is announced while the pane's own
+> echo is not, the census is unchanged) and **`verify:rich` 195 →
+> 201** (6 live: boot status + six hit-testable controls; Validate's verdict on the authored AND a typed-invalid template; Save
+> round-tripping through `template_get`; Add/Drop zone changing the store; Reload adopting an agent record + Reset to the default;
+> the pane's figures unchanged — frame `75×100`, body `75×72`, every control box identical). Everything else unmoved:
+> `rm -rf profile && npm run check` **996 → 1004**, exit 0; typecheck clean; paths 19; corpus-unit 100; auth 14; release 41;
+> cascade-persist 10; event 15; panes 4; display 7; gnosis 133; template 14. **New foundation finding D-91:** a pane action that
+> RETURNS its `ctx.call` promise deadlocks `provident.dispatch` until the 60 s request timeout (measured on the first cut) — the
+> fixed half answers synchronously and repaints a turn later.
+>
 > **HUNDRED-AND-FORTY-FOURTH UPDATE `2026-12-17` (P21 — `provident-electron@0.2.1` adopted: FR-22/23/24's claims DECIDED BY MEASUREMENT).**
 > `0.2.0` → **`0.2.1`** (registry `gitHead` `a6243415` = `CH-319`, tarball shasum `9d31333…`, 21 files / 7,581,330 B unpacked;
 > `[deploy] artifact source: the published package`). **NEW BATTERY: `npm run verify:release` — 41 rows, two boots over one

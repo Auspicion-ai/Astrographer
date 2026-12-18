@@ -51,7 +51,24 @@ This is D-61's rule (readiness is POLLED, and the poll must watch what the row r
 Recorded because the next agent will otherwise re-diagnose it as a `0.2.0` app regression: it is not — the page measures 2890 px
 immediately after.
 
-## D-88 — MED (HOST-SIDE, `astrographer-template`): the TEMPLATE pane's CLIENT half is INERT — its function parameter is `ctx` but it calls `app.call(...)`, so the evaluation throws at boot and every authored Template-pane button is dead
+## D-88 — **FIXED `2026-12-17` (D88 unit)** — MED (HOST-SIDE, `astrographer-template`): the TEMPLATE pane's CLIENT half was INERT — its function parameter was `ctx` but it called `app.call(...)`, so the evaluation threw at boot and every authored Template-pane button was dead
+
+**STATUS `2026-12-17` (D88 unit) — FIXED. Measured red→green on the DEPLOYED artifact and in the ASSEMBLED app.** The client is
+now a real client: every reach is `ctx.*` (`ctx.call` / `ctx.events.on` / `ctx.render.mount` / `ctx.graph` / `ctx.action` /
+`ctx.node`), the live pane handle comes from the D-457 descriptor `ctx.node({kind:'pane', module:'astrographer-template',
+template:'pane-template-editor', nodeId:'template-editor-list'})`, all six tools it reaches are declared in
+`capabilities.requests` (they already were; the list is now asserted), and every control calls its OWN module's tool and
+repaints the pane's **own** `#template-status` row with the outcome, `source: <default|custom>` and the record's shape
+(`root div · N container(s) (zones)`). **Red set (before the fix), run against the deployed artifact / the live app:**
+`the client half RUNS as a client` → `{"threw":"app is not defined","actions":[]}`; `every control … names an action this
+client registers` → **8 of 8 controls unwired**; `… reaches its OWN module through ctx.call` → `appDot:true, calls:[]`;
+both paint rows → no mount at all; and the six live rows → `#template-status` absent from the DOM and every press a no-op.
+**Green:** `verify` 862 → **870** (8 new rows), `verify:rich` 195 → **201** (6 new live rows), everything else unchanged
+(`rm -rf profile && npm run check` **996 → 1004**, exit 0). **Two host lessons recorded here** (both are why the old half was
+inert in a way the census could not see): (a) a pane action's first argument IS the supervisor's handler context
+(`{node, tree, clientAPI, supervisor}` — `makeHandlerContext`), so the ORIGINAL `begin(context)` body would have worked once the
+identifier was `ctx`; (b) **an action must NOT return a `ctx.call` promise** — see D-91 (measured: the dispatch after `the
+render function emits the pipeline render event` sat for 60 s).
 
 **STATUS `2026-12-17` (P21) — OBSERVED, NOT FIXED (its own unit).** Found while looking for a mount site for FR-23 §3. The client
 is `const client = \`function (ctx) { … }\``, and after its contribution loop it calls `app.call('template_get')` (and
@@ -68,6 +85,22 @@ manifest omits — without that the fixed calls would answer a named refusal. Bo
 downstream readers: the Template pane is a UI element with no graph behaviour at all — the exact class of dead authored row this
 repo's UI rule exists to prevent.
 
+## D-91 — LOW/MED (FOUNDATION, docs + `provident.dispatch`): a pane action that RETURNS its `ctx.call` promise DEADLOCKS the dispatch until the request times out
+
+**STATUS `2026-12-17` (D88 unit) — OBSERVED on `provident-electron@0.2.1`, NOT patched (foundation-owned; documentation + behaviour
+ask).** While fixing D-88 the first cut returned the call's promise from each action (`return ctx.call('template_set', …).then(…)`),
+which is what a module author naturally writes and what the guide does not forbid. Measured: `verify` hung on the FIRST dispatch
+after `the render function emits the pipeline render event` — `provident.dispatch` answered `MCP error -32001: Request timed
+out` after 60 s, with no other row red, and the run's `[provident-main] stdin closed` line is the client giving up. The cause is
+the two sides of one handshake: the MCP route awaits the handler's thenable (`settleDispatch`'s `Promise.allSettled(pending)`),
+while `ctx.call` needs the MAIN half — the same process that is awaiting the dispatch — to answer. **The consumer's own
+precedent avoids it by accident:** `astrographer-gnosis`'s controls return a SYNCHRONOUS value and repaint in the call's `.then`
+(`engineStatusText = 'engine: querying…'`), and `astrographer-corpus`'s do the same via `paintAll()`. **Ask:** one paragraph in
+`docs/guides/modules.md` §client halves — *a pane action answers synchronously; a `ctx.call` it starts repaints a turn later* —
+and, if the runtime can see it, a named refusal instead of a 60 s silence (the dispatch already knows the thenable belongs to a
+`ctx.call` this realm issued). **Measured cost to this project:** one verify run lost its tail to the timeout, and the fixed half
+now uses the synchronous arm (see `callTool` in `modules/astrographer-template/index.ts`).
+
 ## D-89 — LOW (FOUNDATION docs / diagnostics): a module CLIENT's `ctx.log` lands in the RENDERER console and in NO process stream, so a battery that greps the child's stderr measures nothing
 
 **STATUS `2026-12-17` (P21) — OBSERVED on `provident-electron@0.2.1`, documentation gap (not patched).** `modules/*` clients call
@@ -80,6 +113,16 @@ a battery reads it over CDP, a main-half log is a process-stream fact), so the n
 empty stderr.
 
 ## D-90 — LOW (HOST-SIDE, battery readiness): three `verify` rows read one turn early under memory pressure — `rag_replace_in_corpus rewrites the corpus`, the D-83 cluster timeout arm, and `the journal is a main-store record`
+
+**STATUS `2026-12-17` (D88 unit) — RE-MEASURED, still OPEN (test hygiene, D-61's class).** The `rag_replace_in_corpus rewrites the
+corpus` row lost **3 of 9** `verify` runs in this unit, every time with the SAME body (`{status:'empty'}`, and the document reading
+the authored seed + `Appended by the tool.`): the shell's coalesced trailing content save had not landed on `architecture` when the
+agent's `rag_append_content` ran (and the later read shows the seed still standing), i.e. D-82's contention class, not a corpus
+regression — each failing run was green on the very next run of the SAME tree, and the failing runs measured **359–574 MB free**
+against **838 MB** on the green `rm -rf profile && npm run check` (exit 0, **1004 PASS**). No app or row change was made; the ask
+stands: **poll the row's OWN precondition** — `rag_get_document('architecture').body` must contain `module editor` (the previous
+row's own claim) before `rag_replace_in_corpus` asks it to rewrite — so the row reports "the editor's save had not landed" instead
+of "the replace did nothing".
 
 **STATUS `2026-12-17` (P21) — OBSERVED, NOT FIXED (test hygiene, D-61's class).** On a machine with **0 B free of 7 GB** and
 back-to-back suites, four consecutive `rm -rf profile && npm run check` attempts each lost a DIFFERENT row and every one was green

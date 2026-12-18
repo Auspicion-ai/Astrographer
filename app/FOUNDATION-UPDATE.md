@@ -1,5 +1,49 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-FORTY-FIFTH UPDATE — **D88: `astrographer-template`'s CLIENT half is a client at last** (the Template pane's eight authored controls are WIRED, 2026-12-17)
+
+**The unit.** **No foundation change** — this is the host-side defect D-88 (found by P21 while looking for an FR-23 §3 mount
+site), fixed as its own red→green→adversarial→live cycle on `provident-electron@0.2.1`. `astrographer-template` **1.1.0 → 1.2.0**
+(the client half only; **no tool, no leaf, no pane, no tool-answer field changed**, the JSON validate/reset behaviour is byte-
+identical).
+
+**1 — THE DEFECT, EXACTLY.** The half was authored `const client = \`function (ctx) { … }\`` and then reached the main half's
+spelling: `app.call('template_get')` at boot, `app.events.on(...)`, and `app.call(...)` in all six `ctx.action` bodies. `app` is
+not an identifier in that scope, so `evaluate(source)` returned the function, `run(ctx)` threw **`app is not defined`** AFTER the
+`ctx.graph` contribution loop — the pane composed, and everything after the first `app.` never ran. Measured before the fix
+(deployed artifact, node harness): `{"threw":"app is not defined","actions":[]}` and **8/8 authored controls unwired**; measured
+live: **no `#template-status` node in the DOM**, and a real press on Validate/Save/Reset/Reload/Add zone/Drop zone dispatched the
+authored NOOP — D-88's "dead authored row", the exact class this repo's UI rule exists to prevent.
+
+**2 — THE FIX (what the client half is now).** Every reach is `ctx.*`; the live pane handle is the foundation's own D-457
+descriptor (`ctx.node({kind:'pane', module:'astrographer-template', template:'pane-template-editor',
+nodeId:'template-editor-list'})`), which resolves OUTSIDE an action — that is what makes the BOOT paint possible (the store's
+record into the editor + the status line) and what the shell's settings paint already does. Three host facts the fix rests on,
+each measured here: (a) a pane action's first argument IS the supervisor's handler context (`{node, tree, clientAPI, supervisor}`,
+`makeHandlerContext`), so the tree/clientAPI pair is available to a press; (b) a **textarea DOES get its value** from the host
+bridge on `input` (a contenteditable does not) — so the editor's text lives in the **model** (`template-edit` is its one writer)
+and the record's text is painted back through the managed `apply` PLUS a DOM `value` write, because a textarea DISPLAYS its value
+(the markdown editor's `source` arm paints exactly this way); (c) every call carries a **request policy** (`{timeoutMs: 5000}`), so
+a tool that never answers is `call-unavailable` rather than a control that spins.
+
+**3 — THE FOUNDATION TRAP THIS UNIT MEASURED (catalogued as D-91, not patched).** The first cut returned the call's promise from
+each action — `return ctx.call('template_set', …).then(…)` — and **`provident.dispatch` then hung**: `MCP error -32001: Request
+timed out` after 60 s on the first press, because the dispatch awaits the handler's thenable while `ctx.call` needs the MAIN half
+(the process awaiting the dispatch) to answer. The consumer precedent avoids it structurally: the gnosis controls return a
+synchronous value and repaint in the `.then`. The fixed half does the same (`callTool` answers `{status:'requested'}` and the
+answer repaints the pane's own status row a turn later). **Ask (guide + behaviour):** say "a pane action answers synchronously; a
+`ctx.call` it starts repaints a turn later" in `docs/guides/modules.md`, and name the refusal instead of a 60 s silence.
+
+**4 — THE TRACKERS THAT MOVED, WITH THE NUMBERS.** `verify` **862 → 870** (8 rows: the artifact's client half evaluates; the half
+RUNS with no throw; every control names a registered action; every tool it calls is declared in `requests` — the six; a press
+repaints the status row with the outcome AND the shape; a refused call is NAMED; a FOREIGN store change is announced while the
+pane's own echo is not; the tool/leaf/pane census is unchanged) and `verify:rich` **195 → 201** (6 LIVE rows: the boot status row
++ all six controls hit-testable; Validate's verdict on the authored text and on a typed invalid one; Save round-tripping through
+`template_get`; Add/Drop zone changing the store's zones; Reload adopting an agent-written record + Reset returning the default;
+and the pane's figures unchanged — frame `75×100`, body `75×72`, every control's box identical, every control still the element
+under its own point). Everything else unmoved: typecheck clean, paths 19, corpus-unit 100, auth 14, release 41, cascade-persist
+10, event 15, panes 4, display 7, gnosis 133, template 14, **`rm -rf profile && npm run check` exit 0 / 996 → 1004 PASS**.
+
 ## HUNDRED-AND-FORTY-FOURTH UPDATE — P21: `provident-electron@0.2.1` — FR-22/23/24 CLAIMS DECIDED BY MEASUREMENT, and only the asks that hold are closed (2026-12-17)
 
 **The unit.** **`0.2.0` → `0.2.1`** adopted and the release's three claims verified **before** anything was concluded: FR-24

@@ -1507,6 +1507,163 @@ async function main() {
     const tplAliases = (await client.listTools()).tools.map((tool) => tool.name)
     check('the template aliases are public', ['rag.template_get', 'rag.template_set', 'rag.template_reset'].every((name) => tplAliases.includes(name)), JSON.stringify(tplAliases.filter((name) => name.startsWith('rag.template'))))
 
+    // ---- **D-88: THE TEMPLATE MODULE'S CLIENT HALF IS A CLIENT (the pane's controls are WIRED)** -------------------
+    // LAYER (RCA-12): PURE/ENVELOPE. The DEPLOYED artifact's `client` string is evaluated against a fake capability `ctx`
+    // — the renderer's own surface (`graph`/`action`/`call`/`events`/`render`/`log`/`node`) — so the claim is not "the
+    // string mentions ctx": it is that the half RUNS as a client (it registers an action for every control the pane
+    // authors), that every tool it calls is declared in `capabilities.requests`, and that a press repaints the pane's OWN
+    // status row. The shape asserted is the FRAMEWORK's, not an internal: a client half is ONE function called with that
+    // ctx, and before D-88 this one was the MAIN half's spelling — `app.call(...)` threw `app is not defined` at
+    // evaluation, so the pane's contributions landed and NOTHING after them ran (every authored control dispatched a
+    // NOOP). The live rows (`verify:rich`) prove the assembled app; this block proves the envelope cannot regress back.
+    const TEMPLATE_DEFAULT = { root: { type: 'div', props: { id: 'wiki-root' }, children: [{ type: 'div', props: { id: 'zone:main' }, placement: { placementName: 'main' } }] } }
+    const TEMPLATE_TYPED = { root: { type: 'div', props: { id: 'wiki-root' }, children: [
+      { type: 'div', props: { id: 'zone:main' }, placement: { placementName: 'main' } },
+      { type: 'div', props: { id: 'zone:rail' }, placement: { placementName: 'rail' } },
+    ] } }
+    const tplArtifact = JSON.parse(readFileSync(join(RUNTIME, 'modules', 'astrographer-template.json'), 'utf8'))
+    const tplRequests = (tplArtifact.capabilities?.requests ?? []).map((entry) => entry.tool).sort()
+    let tplFactory = null
+    let tplFactoryError = null
+    try { tplFactory = new Function(`"use strict"; return (${tplArtifact.client});`)() } catch (error) { tplFactoryError = error }
+    check('D-88: the template module deploys a client half that evaluates to a function (the pane has a client at all)',
+      tplFactoryError === null && typeof tplFactory === 'function' && typeof tplArtifact.client === 'string' && tplArtifact.client !== '',
+      JSON.stringify({ source: typeof tplArtifact.client, error: tplFactoryError === null ? null : String(tplFactoryError?.message ?? tplFactoryError) }))
+    // THE FAKE CAPABILITY CTX: every member the router hands a client half, RECORDED rather than emulated. `call` answers
+    // the module's OWN tool shape (the `{status:'answered', value}` envelope the renderer's `callFor` resolves), so a
+    // control's verdict is the fake's and the half cannot be credited with an answer it did not receive. `refuse` boots a
+    // half whose calls answer a named refusal, which is the bounded failure arm's own scenario.
+    const bootTemplateClient = (refuse = false) => {
+      const state = { actions: new Map(), contributions: [], mounts: [], calls: [], logs: [], listeners: new Map(), applied: [] }
+      const answerOf = (tool) => {
+        if (tool === 'template_validate') return { ok: true, zones: ['main'] }
+        if (tool === 'template_set') return { status: 'applied', source: 'custom', template: TEMPLATE_TYPED }
+        if (tool === 'template_create') return { status: 'applied', source: 'custom', template: TEMPLATE_TYPED }
+        if (tool === 'template_delete') return { status: 'applied', source: 'custom', template: TEMPLATE_DEFAULT }
+        if (tool === 'template_reset') return { status: 'applied', source: 'default', template: TEMPLATE_DEFAULT }
+        return { source: 'default', template: TEMPLATE_DEFAULT }
+      }
+      const tree = { allNodes: () => [
+        { id: 'wire-template-input', props: { id: 'template-input' }, css: { id: 'template-input' }, content: JSON.stringify(TEMPLATE_DEFAULT) },
+        { id: 'wire-template-zone', props: { id: 'template-zone' }, css: { id: 'template-zone' }, content: '' },
+      ] }
+      const api = { apply: (nodeId, mutations) => { state.applied.push({ nodeId, mutations }); return { status: 'applied' } } }
+      const ctx = {
+        graph: (contribution) => { state.contributions.push(contribution); return 'graph-handle' },
+        action: (name, fn) => { state.actions.set(name, fn) },
+        call: (tool, args) => {
+          state.calls.push({ tool, args })
+          if (refuse) return Promise.resolve({ status: 'refused', reason: 'call-undeclared', subject: tool, message: 'the harness refused it' })
+          return Promise.resolve({ status: 'answered', value: answerOf(tool) })
+        },
+        events: { on: (name, fn) => { state.listeners.set(String(name), fn); return () => {} }, emit: () => true },
+        render: { mount: (parentId, forest) => { state.mounts.push({ parentId, forest }); return { status: 'accepted' } } },
+        log: (line, detail) => state.logs.push([line, detail]),
+        node: () => ({ tree, clientAPI: api }),
+        onDelivery: () => 'handle',
+      }
+      let threw = null
+      try { tplFactory(ctx) } catch (error) { threw = error }
+      return { state, tree, api, threw }
+    }
+    const tplBoot = bootTemplateClient(false)
+    check('D-88: the client half RUNS as a client — the framework\'s own evaluation throws nothing and the half registers its actions',
+      tplBoot.threw === null && tplBoot.state.actions.size > 0,
+      JSON.stringify({ threw: tplBoot.threw === null ? null : String(tplBoot.threw?.message ?? tplBoot.threw), actions: [...tplBoot.state.actions.keys()] }).slice(0, 320))
+    // EVERY AUTHORED CONTROL IS WIRED: the pane's contribution (which the half itself called `graph` with) carries the
+    // controls, and each one's handler names an action the SAME half registered — the framework installs the live action
+    // over the authored NOOP body by name, so an unregistered name is a dead row.
+    const tplControls = []
+    const walkTemplateNodes = (nodes) => {
+      for (const node of nodes ?? []) {
+        if (node === null || typeof node !== 'object') continue
+        const id = typeof node.css?.id === 'string' ? node.css.id : (typeof node.props?.id === 'string' ? node.props.id : null)
+        const handlers = Array.isArray(node.handlers) ? node.handlers.map((handler) => String(handler?.name ?? '')) : []
+        if (id !== null && handlers.length > 0) tplControls.push({ id, handlers })
+        if (Array.isArray(node.children)) walkTemplateNodes(node.children)
+      }
+    }
+    for (const contribution of tplBoot.state.contributions) walkTemplateNodes(contribution?.nodes)
+    const unwiredControls = tplControls.filter((control) => !control.handlers.every((name) => tplBoot.state.actions.has(name)))
+    check('D-88: every control the template pane authors names an action this client registers (no authored NOOP row)',
+      tplControls.length >= 8 && unwiredControls.length === 0,
+      JSON.stringify({ controls: tplControls.length, unwired: unwiredControls.map((control) => control.id + ':' + control.handlers.join('+')) }).slice(0, 360))
+    // THE PRESS DOOR IS THE FRAMEWORK'S OWN: a pane handler receives the supervisor's handlerContext `{node, tree,
+    // clientAPI, supervisor}` and the event's args. Every control is pressed here, and every tool the half REACHES is
+    // recorded — so the request declaration is checked against the calls the half actually makes, not against a comment.
+    const pressTemplate = async (boot, name, value) => {
+      const fn = boot.state.actions.get(name)
+      if (typeof fn !== 'function') return { missing: true }
+      const result = await fn({ node: null, tree: boot.tree, clientAPI: boot.api, supervisor: null }, value)
+      // A control answers SYNCHRONOUSLY and the call's answer repaints a turn later (the framework's after-turn rule), so
+      // the harness drains the promise queue ONLY — no clock advance, no timer: what the row then reads was caused by the
+      // call's own settle.
+      await Promise.resolve()
+      await Promise.resolve()
+      return { result }
+    }
+    const tplPressed = []
+    const tplTextInvalid = JSON.stringify({ root: { type: 'div', props: { id: 'wiki-root' }, children: [] } })
+    for (const control of tplControls) {
+      for (const name of control.handlers) {
+        if (!tplBoot.state.actions.has(name)) continue
+        const value = name === 'template-edit' ? tplTextInvalid : (name === 'template-zone-edit' ? 'aside' : undefined)
+        tplPressed.push({ id: control.id, name, ...(await pressTemplate(tplBoot, name, value)) })
+      }
+    }
+    const tplCallTools = [...new Set(tplBoot.state.calls.map((call) => call.tool))].sort()
+    const tplUndeclared = tplCallTools.filter((tool) => !tplRequests.includes(tool))
+    const tplSourceDoor = /(^|[^A-Za-z0-9_$.])app\s*\./.test(String(tplArtifact.client ?? ''))
+    check('D-88: the client half reaches its OWN module through `ctx.call` (never the main half\'s `app`), and every tool it calls is declared in capabilities.requests',
+      tplSourceDoor === false && tplPressed.every((press) => press.missing !== true) && tplCallTools.length === 6 && tplUndeclared.length === 0,
+      JSON.stringify({ appDot: tplSourceDoor, pressed: tplPressed.length, calls: tplCallTools, undeclared: tplUndeclared, declared: tplRequests }).slice(0, 420))
+    // A PRESS REPAINTS THE PANE'S OWN ROWS: the status row is mounted under the pane's DECLARED list container and names
+    // the outcome and the record's shape — a press that only re-states the same text is not a paint.
+    const tplStatusOf = (boot, from = 0) => {
+      const mounts = boot.state.mounts.slice(from).filter((mount) => mount.parentId === 'template-editor-list')
+      const last = mounts[mounts.length - 1]
+      const node = last && Array.isArray(last.forest) ? last.forest[0] : null
+      return { parent: last ? last.parentId : null, id: node && node.props ? node.props.id : null, text: node ? String(node.content ?? '') : '' }
+    }
+    const tplAfterValidate = tplBoot.state.mounts.length
+    await pressTemplate(tplBoot, 'template-validate')
+    const tplValidateRow = tplStatusOf(tplBoot, tplAfterValidate)
+    const tplAfterSave = tplBoot.state.mounts.length
+    await pressTemplate(tplBoot, 'template-save')
+    const tplSaveRow = tplStatusOf(tplBoot, tplAfterSave)
+    check('D-88: a press repaints the pane\'s own status row with the outcome AND the record\'s shape',
+      tplValidateRow.parent === 'template-editor-list' && tplValidateRow.id === 'template-status' && /^validate: valid/.test(tplValidateRow.text) && /zones: main/.test(tplValidateRow.text)
+        && tplSaveRow.id === 'template-status' && /^saved/.test(tplSaveRow.text) && /source: custom/.test(tplSaveRow.text) && /container\(s\)/.test(tplSaveRow.text),
+      JSON.stringify({ validate: tplValidateRow, save: tplSaveRow }).slice(0, 420))
+    // A REFUSAL IS NAMED, AND THE PANE'S OWN ECHO IS NOT ANNOUNCED AS A FOREIGN CHANGE (adversarial: the main half emits
+    // `template-changed` for EVERY write, including the one a press here just made — an unguarded subscription overwrites the
+    // press's own outcome line with "(changed …)" a turn later, which is a lie about who changed it).
+    const tplRefusedBoot = bootTemplateClient(true)
+    await pressTemplate(tplRefusedBoot, 'template-save')
+    const tplRefusedRow = tplStatusOf(tplRefusedBoot)
+    check('D-88: a refused call is NAMED in the status row (the reason by name, never a silent no-op)',
+      /^save: call-undeclared/.test(tplRefusedRow.text),
+      JSON.stringify(tplRefusedRow).slice(0, 260))
+    await pressTemplate(tplBoot, 'template-reset')
+    const tplListener = tplBoot.state.listeners.get('module:astrographer-template.template-changed')
+    const tplBeforeEcho = tplBoot.state.mounts.length
+    if (typeof tplListener === 'function') tplListener({ data: { source: 'default', template: TEMPLATE_DEFAULT } })
+    const tplEchoMounts = tplBoot.state.mounts.length - tplBeforeEcho
+    if (typeof tplListener === 'function') tplListener({ data: { source: 'custom', template: TEMPLATE_TYPED } })
+    const tplForeignRow = tplStatusOf(tplBoot, tplBeforeEcho)
+    check('D-88: a FOREIGN store change is announced in the status row, while the pane\'s own write is not re-announced',
+      typeof tplListener === 'function' && tplEchoMounts === 0
+        && /^store: custom/.test(tplForeignRow.text) && /\(changed; Reload adopts it\)/.test(tplForeignRow.text),
+      JSON.stringify({ echoMounts: tplEchoMounts, foreign: tplForeignRow }).slice(0, 320))
+    // THE CENSUS IS UNCHANGED: this unit wires the half; it adds no tool, no leaf and no pane.
+    const tplToolIds = (tplArtifact.capabilities?.tools ?? []).map(String).sort()
+    const tplLeafNames = (tplArtifact.capabilities?.publicTools ?? []).map((entry) => String(entry.name)).sort()
+    check('D-88: the template module\'s census is unchanged (six tools, six leaves, one pane)',
+      tplToolIds.length === 6 && tplRequests.join(',') === tplToolIds.join(',')
+        && tplLeafNames.join(',') === 'template_create,template_delete,template_get,template_reset,template_set,template_validate'
+        && (tplArtifact.capabilities?.panes ?? []).length === 1 && (tplArtifact.capabilities?.panes ?? [])[0]?.paneId === 'pane-template-editor',
+      JSON.stringify({ tools: tplToolIds, leaves: tplLeafNames, panes: (tplArtifact.capabilities?.panes ?? []).map((pane) => pane.paneId), requests: tplRequests }).slice(0, 420))
+
     // ---- the document graph projection (the reference's rag.list_nodes / rag.get_edges) ---------
     const nodeCensus = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_list_nodes', arguments: {} }))
     const homeHead = (nodeCensus.nodes ?? []).find((node) => node.id === 'home')

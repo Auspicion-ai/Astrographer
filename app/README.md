@@ -127,7 +127,7 @@ carries no demo page, pane or zone.
 
 ## Modules (as deployed)
 
-**`astrographer-shell` (1.2.0)** · **`astrographer-corpus` (1.1.0)** · **`astrographer-retrieval` (1.0.0)** · **`astrographer-gnosis` (1.0.0)** · `astrographer-template` (1.1.0) · `provident-stage` (1.1.0) · `provident-editor-markdown` (1.1.1) · `provident-editor-html` (1.1.0) · **`provident-graph-view` (1.2.0)** — plus the package's `menus`, `tiles`, and `workspace` (disabled). The editors are generic: they own
+**`astrographer-shell` (1.3.0)** · **`astrographer-corpus` (1.8.0)** · **`astrographer-retrieval` (1.0.0)** · **`astrographer-gnosis` (1.7.0)** · `astrographer-template` (1.2.0) · `provident-stage` (1.2.0) · `provident-editor-markdown` (1.1.1) · `provident-editor-html` (1.1.0) · **`provident-graph-view` (1.3.0)** — plus the package's `menus`, `tiles`, and `workspace` (disabled). The editors are generic: they own
 no panes and no data, and are reused by any stage that speaks the `editor-set`/`editor-changed` contract.
 
 ## Architecture
