@@ -1,6 +1,10 @@
 # FR-24 — the 0.2.0 auth channel: tokens cannot be scoped, cannot be minted unattended, are not audited, and one is painted into the page
 
 **Status:** OPEN (2026-12-17) — filed from `provident-electron@0.2.0` (registry `gitHead` = tree `6af5c5a`, tree **0.2.0**)
+**Consumer status (P20, 2026-12-17):** 0.2.0's **documented** channel is ADOPTED — the shared security token is seeded where each
+profile is created (`scripts/lib.mjs` `ensureProfileGrant(…, perRunToken())`) and carried by `authHeaders()`; `npm run verify:auth`
+measures the guest/bearer tool sets on this app. The four consumer-side items this review's adoption note left open are **parked**
+below (§"Parked on 0.2.0"), not worked around.
 **Priority:** **P1 for P2 (unattended minting)** and **P1 for P4 (token in the DOM)**; P2 for scoping/expiry/audit.
 **Consumer evidence:** the review of 0.2.0 against a nine-module MCP-driven app; consumer obligations C1–C6 in `FOUNDATION-UPDATE.md`'s adoption note.
 **Blocks:** our Unit c (per-agent tokens instead of the flat grant) and any scoped/unattended agent credential.
@@ -41,3 +45,18 @@ An unrecognised token returns `null` from `httpAgentRoles` and falls through to 
 
 - **C1:** our nine modules declare no `capabilities.auth`, so **a guest HTTP caller can invoke every module tool** — `delete_document`, `import_markdown`, `cascade_commit`. The release supplies the mechanism, not the default; we will gate the mutating tools.
 - **C2/C3/C6:** never ship `--remote-debugging-port` outside batteries (CDP sees the admin panel); treat `code` as the operator's session; `provident-security.json` is imported **once**, so a token must be seeded at profile creation, never added to a standing profile.
+
+---
+
+## Parked on 0.2.0 (consumer side, P20 — `2026-12-17`)
+
+These are **parked, not TODO**: each is a deliberate "we do not do this yet", recorded here with the reason, so a later pass
+picks it up from a decision instead of rediscovering it. Nothing below is worked around — the deployment uses only what 0.2.0
+documents (`scripts/lib.mjs`'s `perRunToken()`/`authHeaders()`, the shared token seeded at profile creation, `verify:auth`).
+
+| # | Parked item | Why we wait |
+| --- | --- | --- |
+| a | **Our module tools stay ungated for a guest** (C1 above) | The release supplies the mechanism (`capabilities.auth` on a module) and no default. Gating all **108** tools our nine modules declare by group is its own unit (which tools mutate, which are read, which are the operator's), and a half-shaped gate would lock out the live flows the batteries drive. **Measured** meanwhile by `npm run verify:auth`: the guest list carries all 108 `module:*` tools (the foundation's shipped `menus`/`workspace`/`tiles` declare none). |
+| b | **Operator identity** (`app.auth.json`, a signed-in operator) | Nothing in this deployment needs one to reach the MCP surface: stdio is admin unconditionally and HTTP authority is the shared token. Adding an identity buys no capability we lack and would put a credential store in a repo whose whole point is the modules. |
+| c | **Per-agent tokens** (FR-24 P2/P1) | Unusable as shipped: `issueAgentToken` needs an admin **renderer session** and the token lives in an in-memory `Map`, so it cannot be minted unattended and does not survive the restart a battery's spawn performs. The shared token — which the release documents for a host's automation — is what we use instead. Revisit when P2 (unattended minting) and/or P1 (scope) land. |
+| d | **The token painted into the DOM** (FR-24 P4) | `out.textContent = answer.issued.token` in `renderer/auth-admin.ts` is reachable by any handler body in the page, and `code` can author one. We never open the admin panel in a battery, never ship `--remote-debugging-port` outside one, and never grant an agent `code` on a live session; a host-side fix (write-to-clipboard-once, or a shadow root the graph cannot query) is the release's. |

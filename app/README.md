@@ -2,10 +2,11 @@
 
 This project is an **attempt to replicate the Astrographer app as modules** loaded onto
 the adjacent `../Provident-Electron` foundation **unchanged**. The deployed artifact source is the **published
-`provident-electron@0.1.11`** (`node_modules/provident-electron`, whose `dist` is byte-identical to the source tree at
-`7d68d83` — FOUNDATION-UPDATE HUNDRED-AND-THIRTY-NINTH / `CH-299`), a production build that excludes the sample module and
-ships the foundation's `menus` + `workspace` set. (The earlier `d16ae12`/CH-240 tree and the `0.1.10` deployment —
-`7863a53` — are historical.)
+`provident-electron@0.2.0`** (`node_modules/provident-electron`: `[deploy] artifact source: the published package`, and
+`runtime/main/main.mjs` + `runtime/renderer/renderer.js` are that release's `dist` byte for byte — FOUNDATION-UPDATE
+HUNDRED-AND-FORTY-THIRD / P20), a production build that excludes the sample module and
+ships the foundation's `menus` + `workspace` set. (The `0.1.11` (`7d68d83`), `d16ae12`/CH-240 and `0.1.10` (`7863a53`)
+deployments are historical.)
 No file under the foundation's git tree is edited: its own `npm run build:foundation` is
 invoked, its `dist/` is copied into `runtime/`, and this project's module manifests are
 added to the directory the boot seeds.
@@ -51,6 +52,7 @@ npm run deploy      # npm run build:foundation + app modules + runtime assembly
 npm run preflight   # the boot gate: bare-import resolution + a 15s live boot (runs before every battery)
 npm run verify:paths  # the path audit + the retired-name guard (19 checks): every path resolves inside the repo
 npm run check       # the FRESH-PROFILE gate: preflight (live boot) + verify:paths + typecheck + the main suite (862) + corpus-unit (100) + event (15)
+npm run verify:auth # THE 0.2.0 CREDENTIAL, MEASURED ON THIS APP: the guest tool set (3 provident.* names) vs the bearer's (22) over HTTP
 npm run verify:panes # the LIVE pointer check: grip drag + zone-strip drag (needs a display)
 npm run verify:gnosis # the LIVE engine check: bridge + status + query + mirrored corpus + the three engine panes + the CRUD family + the fact write/reads, the reverse filters, the UPDATE/DELETE lifecycle and `fact-home` (needs ../Gnosis built at ER-02's `ed6362b`)
 npm run verify:template # the durable records across THREE boots: the template store + the workspace settings (the default document opens, the saved mode seeds the editor)
@@ -156,13 +158,14 @@ switch a branch out from under a working copy or strand a stash (which is exactl
 ## Live acceptance
 
 `npm run check` boots the assembled app over stdio and drives only the public MCP surface.
-It passes **845 checks**; `npm run verify:event` adds **15 event checks**; `npm run verify:panes` adds the
+It passes **862 checks**; `npm run verify:event` adds **15 event checks**; `npm run verify:panes` adds the
 **4 live pointer checks**, `npm run verify:template` the **14 third-boot durable-record checks** (the two rows D-70
 made red are green since U7a closed it, and U7b added the fold/restore rows), `npm run verify:display` the **7
 display-state checks**, `npm run verify:rich` the **195 live UI checks**
 (the W1/W2 rendered-and-source arms, the rich caret loop, the graph's pointer/keyboard map, the G2 HUD geometry and
 ownership, the 0.1.10 zone-collapse lanes/body-scroll/window-resize rows, the S1 settings-mode presses, and A1's rail-at-rest
-and declared-pane-height rows), and
+and declared-pane-height rows), `npm run verify:auth` the **14 credential checks** (the `0.2.0` guest tool set vs the
+bearer's, and the 401s — both lists printed every run), and
 `npm run verify:gnosis` the **133 live engine checks** (READY, a query, the stream's chunks, the mirrored corpus
 answering with a snippet, the pane's painted answer, the audit rows, the wiki/document CRUD family, the three
 engine panes and a UI create→select→delete round trip — each a **single settled answer**, because the tool door
@@ -206,9 +209,9 @@ PASS  the stage reaches get_markdown
 ```
 
 *(The excerpt above is abridged and keeps an earlier run's wording; the authoritative figures are the ones stated
-above — re-measured `2026-12-17`, sequentially, on `provident-electron@0.1.11`: main 845 · paths 19 · corpus-unit 87 ·
-cascade-persist 10 · event 15 · panes 4 · template 14 · display 7 · rich 195 · gnosis 105 · `npm run check` exit 0 with
-966 PASS rows.)*
+above — re-measured `2026-12-17`, sequentially, on `provident-electron@0.2.0`: main 862 · paths 19 · corpus-unit 100 ·
+cascade-persist 10 · event 15 · panes 4 · template 14 · display 7 · rich 195 · auth 14 · gnosis 133 · `npm run check` exit 0
+with 996 PASS rows.)*
 
 Event battery (`npm run verify:event`):
 

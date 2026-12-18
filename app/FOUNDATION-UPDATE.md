@@ -1,5 +1,132 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-FORTY-THIRD UPDATE — P20: the `0.2.0` AUTH CHANNEL consumed — the bearer is seeded where the profile is BORN, and the release's guest rule is measured on OUR app (2026-12-17)
+
+**The unit.** `provident-electron` **`0.1.11` → `0.2.0`** adopted and its auth channel used **exactly as the release documents
+it** — no workaround anywhere (the owner's decision; the gaps are parked on `foundation-requests/FR-24-auth-token-scope-expiry-issue-audit.md`).
+In 0.2.0 an HTTP connection's authority is its CREDENTIAL, and the two states are not the same shape:
+
+- **a profile that carries no security token** (`token: null`) AUTHORIZES every request (`authorized()` answers true when the
+  token is null) and the connection speaks as **`guest`**: its `provident.*` surface is **exactly**
+  `{provident.get_rendered_html, provident.list_targets, provident.get_node_state}` — no `dispatch`, no `data.*`, no
+  `broker.journal`, no `code.*`, no `focus`/`focus_node`, no `window`, no resources;
+- **a profile that carries the shared token** answers **401** to a request that does not present it, and gives the one that
+  does **`ADMIN_ROLES`** — the whole 0.1.11 surface. stdio is `ADMIN_ROLES` unconditionally, so the stdio batteries never moved.
+
+**1 — THE BUMP, ALONE, FIRST.** `package.json` `"provident-electron": "^0.1.11"` → **`"^0.2.0"`**, `npm i` (0.2.0 installed),
+`npm run deploy` → **`[deploy] artifact source: the published package (…/app/node_modules/provident-electron/dist)`**, 9 app
+modules + the foundation's `menus`/`workspace`/`tiles`, 5 runtime dependency trees materialized. The composed runtime IS that
+dist, byte for byte: `runtime/main/main.mjs` sha256 **`a311c4aa…d53`** = `dist/main/main.mjs`, `runtime/renderer/renderer.js`
+sha256 **`2493955d…259`** = `dist/renderer/renderer.js`, `runtime/node_modules/provident-electron/package.json` = **`0.2.0`**.
+The bump alone was green before anything else was touched: **`verify:paths` 19/19** (its pinned row reads
+`the installed provident-electron satisfies the declared range — ^0.2.0 → 0.2.0`; it reds on a stale range, which is why it is
+run first), **`typecheck` clean**, **`preflight` GREEN** (bare-import resolution + a live boot in 2,479 ms).
+
+**2 — THE THREE HTTP BATTERIES: RED, THEN GREEN (the guest rule measured on OUR app).** After the bump and BEFORE any credential
+work, the three batteries that speak MCP over HTTP red at their **first write** — the tool is not published to a guest at all,
+so `client.callTool` returns the SDK's text refusal and the row's `JSON.parse` dies on it:
+
+- **`verify:display`** — row `the workspace record carries the markdown mode`:
+  `SyntaxError: Unexpected token 'M', "MCP error "... is not valid JSON` (`scripts/verify-display-state.mjs:67`) — `provident.data.write`
+  is absent from the guest surface.
+- **`verify:rich`** — row `the battery ran to completion`: the same throw at the polled `provident.data.write`
+  (`scripts/verify-rich-caret.mjs:82`).
+- **`verify:boot-open`** — the D-77 precondition row **PASSED** (`D-77 live: on a fresh boot with no persisted record nothing is
+  open on the stage … pageHeight 0`) — it reads `provident.get_rendered_html`, which IS guest-readable — and then `writeRecord`
+  threw identically. That split is the guest set in one battery: the read survives, the write does not exist.
+
+Green again with the bearer, same rows: **`verify:display` 7/7**, **`verify:rich` 195/195**, **`verify:boot-open` 9/9**.
+
+**3 — THE CREDENTIAL IS WRITTEN WHERE THE PROFILE IS BORN (no rewrite path).** Three additions in `scripts/lib.mjs`, and one line
+changed in each HTTP battery:
+
+- `ensureProfileGrant(file, grant, token = process.env.PROVIDENT_MCP_TOKEN ?? null)` — the file it writes is now
+  `{token, enabled:[…]}`. Its **refusal semantics are untouched** (`Q5=C`: a missing/unknown group still throws before anything is
+  written, so there is still no implicit grant). A **standing** file is still NEVER rewritten: it is read back and its own token is
+  what the caller gets — and a caller that asked for a token it did not get now THROWS, naming the fresh profile it must create,
+  because a silently ignored token is the D-61 shape (a plausible green on the wrong authority).
+- `perRunToken()` — `randomBytes(32).toString('base64url')`, minted once per process into `process.env.PROVIDENT_MCP_TOKEN` and
+  nowhere else (an operator's own `PROVIDENT_MCP_TOKEN` wins). No committed file, no constant, no printed value.
+- `authHeaders()` — `{authorization: 'Bearer <token>'}` from that env var, `{}` when this process declared none.
+- the **exact line changed** in `scripts/verify-display-state.mjs`, `scripts/verify-rich-caret.mjs` and
+  `scripts/verify-boot-open.mjs`: `ensureProfileGrant(…'provident-security.json', GRANT)` →
+  **`ensureProfileGrant(…, GRANT, perRunToken())`**, and their `new StreamableHTTPClientTransport(url)` →
+  **`new StreamableHTTPClientTransport(url, { requestInit: { headers: authHeaders() } })`** (the installed SDK 1.32.2 merges
+  `requestInit.headers` into every POST — `streamableHttp.js:83-86`). `verify-panes-live.mjs` makes no MCP call and is untouched.
+
+**WHY A STANDING PROFILE NEEDS A FRESH ONE.** 0.2.0 reads `provident-security.json` exactly ONCE, as the RETIRED carrier it now
+is (`src/main/operator-settings/index.ts`: `RETIRED_NAME = "provident-security.json"`, `importOnce(userDataDir)` called only from
+`mintRecord`, which runs when the operator record does not stand), and writes the LIVE record as the storeroom-backed
+`provident-operator-settings.json` (`{token?, enabled:[…], maxJournalLength?, entries?}`, with `enabled` filtered against
+`TOOL_GROUP_IDS` on the way in). So a token added to an existing profile after its first boot is **never read** — the app keeps
+the record it minted, and on a pre-0.2.0 profile that record holds `token: null`, i.e. a guest. Every battery therefore creates
+its profile fresh (`rmSync` + `ensureProfileGrant(…, perRunToken())`) and the bearer is written in that same call. This is FR-24's
+C6 taken as a hard rule, and it is why there is no "seed the token into the standing profile" helper.
+
+**4 — THE PAIR OF ROWS THE REVIEW ASKED FOR, MEASURED ON OUR APP.** A new battery, **`npm run verify:auth`**
+(`scripts/verify-auth-surface.mjs`, 14 rows, capabilities `transport=http dom=none guard=child` in `BATTERY_CAPABILITIES`), boots
+the app **twice** — because guest is a property of the PROFILE, not of a request — and prints both lists verbatim every run:
+
+```
+[verify-auth] guest  provident.*: ["provident.get_node_state","provident.get_rendered_html","provident.list_targets"]
+[verify-auth] bearer provident.*: ["provident.broker.journal","provident.code.create","provident.code.delete","provident.code.get",
+  "provident.code.load","provident.code.loadBatch","provident.code.set","provident.code.validate","provident.data.delete",
+  "provident.data.journal","provident.data.list","provident.data.read","provident.data.rollback","provident.data.write",
+  "provident.dispatch","provident.focus","provident.focus_node","provident.get_markdown","provident.get_node_state",
+  "provident.get_rendered_html","provident.list_targets","provident.window"]
+[verify-auth] guest  module tools: 108; bearer module tools: 108
+```
+
+The rows: the guest set is **exactly** the three documented names; no `dispatch`, no `data.write`, no `broker.journal`, no
+`code.*`; a tokenless request to a **tokenless** profile is **200** (0.2.0's `token:null` authorizes); the bearer list carries
+`provident.dispatch`, `provident.data.write` and `provident.broker.journal`; it is **strictly wider** (3 → 22) and the guest set is a
+**subset** of it (the gate narrows the surface, it never reshapes it); a tokenless request to the **token-configured** instance is
+**401** `{"code":-32001,"message":"Unauthorized"}`, and so is a **wrong** bearer, while the shared token passes the same POST (200).
+
+**5 — WHAT 0.2.0 CHANGED THAT THE FR-24 REVIEW DID NOT CATCH.** (a) **The guest tier is a PROFILE state, not a request tier**:
+its one-line rule ("a tokenless HTTP connection is `guest`") holds only while the profile carries no token — with a token
+configured the same tokenless request is **401**, never guest (measured both ways above). FR-24's P10 is precise about the
+consequence and imprecise about the condition. (b) **The guest keeps our 108 module tools** — C1 is not a corner
+case: every
+tool our nine modules publish is callable by an unauthenticated local HTTP client, measured (printed as a note, never as a row,
+so the row set does not freeze the gap). (c) The shared token has a SECOND documented carrier — an `mcp-token` header — beside
+`Authorization: Bearer` (the scheme match is case-insensitive in code; FR-24's P10 said case-sensitive). (d) **A render-timing
+shift**: under 0.2.0 the stage's long page gains its scroll extent a beat AFTER its header paints, which red
+`verify:rich`'s S2 readiness row (`scroll {height:456, client:456}`) reproducibly 2/2 while every geometry row after it passed on
+the same page — fixed as test hygiene (the poll now waits for the row's OWN read; 1 attempt) and recorded as **D-87**.
+(e) The security record MOVED (see §3): `provident-security.json` is now a retired import target, and the live record is
+`provident-operator-settings.json`. Adopting 0.2.0 on a profile that predates it therefore keeps `token: null` until a fresh
+profile — which is exactly why `ensureProfileGrant` refuses to pretend otherwise.
+
+**6 — PARKED, explicitly (NOT TODO: nothing here is worked around, and nothing is attempted half-way).** Each is on
+**FR-24** (`foundation-requests/FR-24-auth-token-scope-expiry-issue-audit.md`, §"Parked on 0.2.0"):
+(a) **our module tools remain ungated for a guest** (FR-24 **C1**) — the release supplies `capabilities.auth`, and we do not
+declare it: gating all 108 tools our modules declare by group is a scope of its own, and declaring a half-shaped gate would lock out live flows the
+batteries exercise. (b) **Operator identity** (`app.auth.json` / a signed-in operator) — nothing in the deployment needs an
+operator identity to reach the MCP surface, and stdio is admin regardless. (c) **Per-agent tokens** — `issueAgentToken` needs an
+admin RENDERER session and dies at restart (FR-24 P2), so no unattended consumer can mint or hold one; we use the shared token,
+which is what the release documents for a host's own automation. (d) **The token painted into the DOM** (`#auth-admin-token-out`,
+FR-24 P4) — we never open the admin panel in a battery, never ship `--remote-debugging-port` outside one, and treating `code` as
+anything but the operator's session would make the DOM read of that token an agent capability.
+
+**7 — ROWS + GATE.** New rows: **`verify:auth` 14/14** (the pair above; one row per asserted fact, both lists printed every run),
+plus the **capability row** `'verify-auth': { transport:'http', dom:'none', guard:'child' }` in `lib.mjs`'s committed
+`BATTERY_CAPABILITIES` table, plus the `verify:auth` npm script. No row was added to the three HTTP batteries — their EXISTING
+first-write rows are the regression net (they were the red), and their change is the credential only. `verify:rich`'s S2 readiness
+poll was widened (test hygiene, D-87; still 195 rows). Tracker text: this entry, `FEATURE-MATRIX.md`'s banner + its new
+**SECURITY — the HTTP credential (0.2.0)** row, `README.md` (artifact source `0.2.0`, `verify:auth` in Quick start, counts re-measured),
+`DEFECTS.md` **D-86** (the guest tier is a profile state — the finding this review missed) and **D-87** (the S2 readiness race,
+fixed), and `FR-24`'s new **§"Parked on 0.2.0"**.
+
+**THE GATE (sequential, one instance at a time, every instance shut down).** `typecheck` clean · `verify:paths` **19/19** ·
+`verify:corpus-unit` **100/100** · `verify` **862/862** · `verify:cascade-persist` **10/10** · `verify:event` **15/15** ·
+`verify:panes` **4/4** · `verify:display` **7/7** · `verify:rich` **195/195** · `verify:gnosis` **133/133** · `verify:template`
+**14/14** · `rm -rf profile && npm run check` **exit 0 (996 PASS rows)** · `preflight` GREEN; plus the new `verify:auth` **14/14**.
+**Layers:** every number above is node/envelope-green or live-UI-green as its battery declares (`verify-auth` is transport-only:
+`dom=none`), and the assembled app's boot is covered by `preflight`'s live boot and the CDP batteries (display/rich/panes/boot-open).
+
+---
+
 ## HUNDRED-AND-FORTY-SECOND UPDATE — ER2: the FACT LIFECYCLE, consumed — the cascade can now ACT, and `fact-home` is LIVE (2026-12-17)
 
 **The unit.** `engine-requests/ER-02-fact-home-and-update.md`, **CONSUMED**. ER-02 landed on the engine's `origin/main` **`ed6362b`**

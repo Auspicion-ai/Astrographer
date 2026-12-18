@@ -4,7 +4,7 @@
 // family: the open captures the outgoing editor's caret/scroll and the next open of that document restores it.
 // The restore is a DOM property (`selectionStart`/`scrollTop`), invisible to MCP, so this battery drives the app
 // over MCP (dispatch/open) AND reads the DOM over CDP — the honest assertion for this surface.
-import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation, perRunToken, authHeaders } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 
@@ -27,7 +27,10 @@ const check = (label, ok, extra = '') => (ok ? pass(label, extra) : fail(label, 
 
 rmSync(PROFILE, { recursive: true, force: true })
 mkdirSync(PROFILE, { recursive: true })
-ensureProfileGrant(`${PROFILE}/provident-security.json`, GRANT)
+// **THE PROFILE IS CREATED WITH THE 0.2.0 BEARER** (FR-24 C6): a tokenless HTTP connection is `guest` — no
+// `provident.dispatch`, no `provident.data.write` — so every row below would red. The token is minted per run, written
+// HERE (where the profile is created; the foundation imports this file once) and kept in this process's env only.
+ensureProfileGrant(`${PROFILE}/provident-security.json`, GRANT, perRunToken())
 const child = guardChild(spawn(electronBinary(), [ROOT, `--provident-user-data=${PROFILE}`, '--app-namespace=rag', '--mcp-transport=http', `--mcp-port=${MCP_PORT}`, `--remote-debugging-port=${CDP_PORT}`], { cwd: ROOT, env: { ...process.env }, stdio: 'ignore' }))
 
 let ws = null
@@ -63,7 +66,7 @@ try {
   const { Client } = await sdkImport('client/index.js')
   const { StreamableHTTPClientTransport } = await sdkImport('client/streamableHttp.js')
   client = new Client({ name: 'display-state', version: '0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${MCP_PORT}/mcp`)))
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${MCP_PORT}/mcp`), { requestInit: { headers: authHeaders() } }))
   const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text)
   await sleep(11_000)
 

@@ -5,6 +5,46 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-86 — LOW/MED (FOUNDATION, the `0.2.0` auth channel): `guest` is a PROFILE state, not a request tier — an app that configures the shared token can no longer serve a guest reader AT ALL
+
+**STATUS `2026-12-17` — OBSERVED on the published `provident-electron@0.2.0`, NOT patched (foundation-owned).** Found by P20's
+`npm run verify:auth`, which measures both halves on OUR app. The release's own rule reads as one sentence — *"a tokenless HTTP
+connection is `guest`"* — and it is true only while the profile carries no token. With a token configured, the same tokenless
+request is **401**, not guest:
+
+```
+profile with `token: null`      → POST /mcp (no credential) → 200, provident.* = 3 names  (guest)
+profile with the shared token   → POST /mcp (no credential) → 401 {"code":-32001,"message":"Unauthorized"}
+                                → POST /mcp (Bearer …)      → 200, provident.* = 22 names (ADMIN_ROLES)
+                                → POST /mcp (Bearer …wrong) → 401
+```
+
+**Reproduction.** `npm run verify:auth` (two boots; rows `a tokenless profile ADMITS a tokenless request` and `a tokenless request
+to a token-configured instance is REFUSED 401`). **Cause (cited):** `authorized(headers, token)` answers `token === null` when no
+token is configured — i.e. everything is authorized — while `ProvidentMcpServer.handleHttp` answers 401 for any request the gate
+refuses and only then chooses `httpRoles()` = `config.token === null ? GUEST_ROLES : ADMIN_ROLES` (`main.ts`'s `httpRoles`
+option). There is no credential that means "guest", so the two documented states are mutually exclusive per profile.
+**Why it matters here.** The deployment wants exactly the pair the release cannot express: an unauthenticated local reader
+(`get_rendered_html`/`list_targets` — the surfaces a debugger or an MCP browser needs) beside an agent that holds the bearer.
+Today the choice is per profile: either everyone is a guest or every request must carry the token.
+**Proposed fix shape (upstream).** A third gate state in the security record — `allowGuest: true` (or a `guestGroups` list) —
+so a configured token plus a documented guest admission coexist, with the 401 reserved for a request that PRESENTS a credential
+the record cannot verify (which also closes FR-24 P10's "a typo looks like a broken app" for the tokenless case). See
+`foundation-requests/FR-24-auth-token-scope-expiry-issue-audit.md` §P10.
+
+## D-87 — FIXED `2026-12-17` (P20) — LOW (HOST-SIDE, live battery): `verify:rich`'s S2 readiness row reads one turn BEFORE the long page gains its scroll extent
+
+**STATUS `2026-12-17` — FIXED in `scripts/verify-rich-caret.mjs` (the row's readiness poll), no app change.** Under
+`provident-electron@0.2.0` the row `S2 live: the long document stands on the stage page in markdown mode` failed **2/2** with
+`scroll {height:456, client:456}` — the stage not yet scrollable — while every geometry row immediately after it measured the SAME
+page at **2890 px** (page) and **1759/456** (stage scroll). The row's poll exited on the header's arrival (title, body id,
+divider) and the row then reads `scrollHeight > clientHeight`; under 0.2.0 the extent lands a beat later, so the poll's proxy and
+the row's read disagreed. **Fix:** the predicate now includes the row's own read (`scroll.height > scroll.client`) and the log line
+prints the poll count — **1 attempt** on a fresh boot, so the read is prompt and the row no longer depends on a stale proxy.
+This is D-61's rule (readiness is POLLED, and the poll must watch what the row reads) applied to a row that had kept a proxy.
+Recorded because the next agent will otherwise re-diagnose it as a `0.2.0` app regression: it is not — the page measures 2890 px
+immediately after.
+
 ## D-71 — **CLOSED `2026-12-15` (U7a); the entry kept below is the historical record — the closure row is in the CLOSED block after D-73.** HIGH (HOST-SIDE, `astrographer-shell`: the carried document page): the operator's document page still authors a mode CYCLE button that writes only a shell-local mode, and it never reaches the stage module's rendered surfaces
 
 **STATUS `2026-12-15` — OBSERVED on the published `provident-electron@0.1.10`, NOT patched (this repo's `modules/`,

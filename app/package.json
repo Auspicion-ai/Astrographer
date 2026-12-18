@@ -28,13 +28,14 @@
     "profile:open-phases": "node scripts/profile-open-phases.mjs",
     "probe:open-slice": "node scripts/probe-open-slice.mjs",
     "verify:display": "provident-preflight --static-only && node scripts/verify-display-state.mjs",
+    "verify:auth": "provident-preflight --static-only && node scripts/verify-auth-surface.mjs",
     "verify:rich": "provident-preflight --static-only && node scripts/verify-rich-caret.mjs",
     "preflight": "PROVIDENT_ELECTRON=\"$(node -e \"import('./scripts/lib.mjs').then(m=>console.log(m.electronBinary()))\")\" provident-preflight",
     "preflight:static": "provident-preflight --static-only",
     "verify:paths": "node scripts/verify-repo-paths.mjs"
   },
   "dependencies": {
-    "provident-electron": "^0.1.11",
+    "provident-electron": "^0.2.0",
     "provident-storeroom": "^2.2.1"
   },
   "devDependencies": {

@@ -8,7 +8,7 @@
 // The scenario is the operator's: place the caret MID-TEXT, type one character, and require that the character lands at
 // the caret, the caret follows it, the editor keeps its content (never the blank-over-model regression), and the model
 // stores the typed change.
-import { sdkImport, electronBinary, ROOT, RUNTIME, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, RUNTIME, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation, perRunToken, authHeaders } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -32,7 +32,11 @@ const check = (label, ok, extra = '') => (ok ? pass(label, extra) : fail(label, 
 
 rmSync(PROFILE, { recursive: true, force: true })
 mkdirSync(PROFILE, { recursive: true })
-ensureProfileGrant(`${PROFILE}/provident-security.json`, GRANT)
+// **THE PROFILE IS CREATED WITH THE 0.2.0 BEARER** (FR-24 C6): a tokenless HTTP connection is `guest` — no
+// `provident.dispatch`, no `provident.data.write` — so the write below would fail before the first row could speak. The
+// token is minted per run, written WHERE THE PROFILE IS CREATED (the foundation imports this file once) and kept in this
+// process's env only.
+ensureProfileGrant(`${PROFILE}/provident-security.json`, GRANT, perRunToken())
 const child = guardChild(spawn(electronBinary(), [ROOT, `--provident-user-data=${PROFILE}`, '--app-namespace=rag', '--mcp-transport=http', `--mcp-port=${MCP_PORT}`, `--remote-debugging-port=${CDP_PORT}`], { cwd: ROOT, env: { ...process.env }, stdio: 'ignore' }))
 
 let ws = null
@@ -78,7 +82,7 @@ try {
   const { Client } = await sdkImport('client/index.js')
   const { StreamableHTTPClientTransport } = await sdkImport('client/streamableHttp.js')
   client = new Client({ name: 'rich-caret', version: '0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${MCP_PORT}/mcp`)))
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${MCP_PORT}/mcp`), { requestInit: { headers: authHeaders() } }))
   const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text)
   const dispatch = async (cssId, event, args) => {
     const answer = await client.callTool({ name: 'provident.dispatch', arguments: { target: { kind: 'cssId', cssId }, event, ...(args === undefined ? {} : { args }) } })
@@ -2112,14 +2116,21 @@ try {
       }
     })()`)
     let s2 = await s2Page()
-    for (let attempt = 0; attempt < 40 && (s2?.title !== 'S2 Chrome' || s2?.bodyId !== 'editor-md-surface' || (s2?.dividerBox?.w ?? 0) <= 0); attempt += 1) {
+    // **THE READINESS POLL INCLUDES THE ROW'S OWN READ** (D-61's rule; measured on `provident-electron@0.2.0`): the row
+    // asserts the long page is SCROLLABLE (`scrollHeight > clientHeight`), and under 0.2.0 the scroll extent lands a beat
+    // after the title/divider/body do — the poll used to exit on the header's arrival and the row then read one turn early
+    // (`scroll {height:456, client:456}`), reproducibly 2/2, while every geometry row after it passed on the same page. So
+    // the predicate now waits for the scroll extent too, and the attempt count is printed so a genuinely slow paint is
+    // visible instead of passing as a wait.
+    let s2Attempt = 0
+    for (; s2Attempt < 40 && (s2?.title !== 'S2 Chrome' || s2?.bodyId !== 'editor-md-surface' || (s2?.dividerBox?.w ?? 0) <= 0 || (s2?.scroll?.height ?? 0) <= (s2?.scroll?.client ?? 0)); s2Attempt += 1) {
       // THE ASSEMBLY IS RE-ASSERTED (D-60): a composition can re-mint the page after the apply, so the show is asked for
       // and the DOM polled rather than slept on.
-      if (attempt === 12) await s2Call('module:provident-stage.stage_show', { page: 'document' })
+      if (s2Attempt === 12) await s2Call('module:provident-stage.stage_show', { page: 'document' })
       await sleep(250)
       s2 = await s2Page()
     }
-    console.log(`[verify-rich-caret] S2 chrome: set ${JSON.stringify({ mode: String(s2SetMode?.status ?? 'none'), doc: String(s2SetDoc?.status ?? 'none') })} page ${JSON.stringify({ title: s2?.title ?? null, body: s2?.bodyId ?? null, pageDisplay: s2?.pageDisplay ?? null })}`)
+    console.log(`[verify-rich-caret] S2 chrome: set ${JSON.stringify({ mode: String(s2SetMode?.status ?? 'none'), doc: String(s2SetDoc?.status ?? 'none') })} page ${JSON.stringify({ title: s2?.title ?? null, body: s2?.bodyId ?? null, pageDisplay: s2?.pageDisplay ?? null })} scroll ${JSON.stringify(s2?.scroll ?? null)} after ${s2Attempt} poll(s)`)
     check('S2 live: the long document stands on the stage page in markdown mode (the geometry rows read a real body)',
       s2?.title === 'S2 Chrome' && s2?.bodyId === 'editor-md-surface' && s2?.pageDisplay !== 'none'
         && (s2?.scroll?.height ?? 0) > (s2?.scroll?.client ?? 0),

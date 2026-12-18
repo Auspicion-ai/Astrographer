@@ -14,6 +14,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const NODE_MODULES = join(ROOT, 'node_modules')
@@ -129,17 +130,64 @@ export function guardChild(child) {
 export const MINIMUM_GRANT = Object.freeze(['read', 'dispatch'])
 const GRANT_GROUPS = new Set(['read', 'dispatch', 'graph', 'data', 'module', 'code'])
 
-export function ensureProfileGrant(file = join(PROFILE, 'provident-security.json'), grant) {
+/** **THE HTTP CREDENTIAL IS SEEDED, NEVER ADDED TO A STANDING PROFILE** (C6, FR-24). The foundation imports
+ *  `provident-security.json` exactly once, at the operator record's creation; a token written after that is not read.
+ *  So the file is created WITH its token here, and an existing file is read back (never rewritten) — its token, possibly
+ *  `null` on a profile that predates 0.2.0, is what the caller gets. */
+export function ensureProfileGrant(file = join(PROFILE, 'provident-security.json'), grant, token = process.env.PROVIDENT_MCP_TOKEN ?? null) {
   if (!Array.isArray(grant) || grant.length === 0) {
     throw new Error(`[grant] Q5=C: the app must DECLARE its operator grant (e.g. ensureProfileGrant(path, ['read','dispatch','data','module'])) — refusing to write a default into ${file}`)
   }
   const unknown = grant.filter((group) => !GRANT_GROUPS.has(group))
   if (unknown.length > 0) throw new Error(`[grant] unknown group(s): ${unknown.join(', ')} — the vocabulary is ${[...GRANT_GROUPS].join(', ')}`)
+  if (token !== null && (typeof token !== 'string' || token === '')) {
+    throw new Error(`[grant] the HTTP token must be a non-empty string or null (got ${typeof token}) — refusing to write ${file}`)
+  }
   mkdirSync(dirname(file), { recursive: true })
-  if (existsSync(file)) return { file, wrote: false, enabled: grant }
-  const grants = { token: null, enabled: [...grant] }
+  if (existsSync(file)) {
+    let standing = null
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'))
+      if (typeof parsed?.token === 'string' && parsed.token !== '') standing = parsed.token
+    } catch { /* a malformed standing file is the foundation's refusal to make, not ours to overwrite */ }
+    // **THERE IS NO REWRITE PATH, AND A CALLER THAT ASKED FOR A CREDENTIAL IT DID NOT GET IS TOLD SO** (`C6`, FR-24):
+    // the foundation imports this file ONCE, at the operator record's creation, so a token written into a standing profile
+    // is never read — the connection would quietly fall to that profile's own record (a guest one when it holds no token)
+    // while the battery believed it held the bearer. That is the D-61 shape (a plausible green on the wrong authority), so
+    // the mismatch throws here, naming the fresh profile the caller has to create instead of rewriting anything.
+    if (token !== null && standing !== token) {
+      throw new Error(`[grant] ${file} already stands ${standing === null ? 'with no token' : 'with a different token'}, and the foundation imports it ONCE — seed the token where the profile is CREATED (a fresh profile) or unset PROVIDENT_MCP_TOKEN`)
+    }
+    return { file, wrote: false, enabled: grant, token: standing }
+  }
+  const grants = { token, enabled: [...grant] }
   writeFileSync(file, `${JSON.stringify(grants, null, 2)}\n`, 'utf8')
-  return { file, wrote: true, enabled: grant }
+  return { file, wrote: true, enabled: grant, token }
+}
+
+/**
+ * **THE DOCUMENTED BEARER, MINTED PER RUN** (`provident-electron@0.2.0`'s shared security token; FR-24).
+ *
+ * A profile that carries the token refuses a request without it (401) and gives the one that presents it `ADMIN_ROLES` —
+ * the whole 0.1.11 surface; a profile that carries none admits every request as `guest` (three `provident.*` tools). So
+ * an HTTP battery needs a token, and it must be written where the profile is CREATED (`ensureProfileGrant`'s third
+ * argument). The token is generated per process and kept in this process's ENV only — never in a committed file, never
+ * printed. `perRunToken()` answers the one this process already minted (so a battery that boots twice seeds both boots
+ * with one credential), and an operator's own `PROVIDENT_MCP_TOKEN` wins when set.
+ */
+export function perRunToken() {
+  const held = process.env.PROVIDENT_MCP_TOKEN
+  if (typeof held === 'string' && held !== '') return held
+  const minted = randomBytes(32).toString('base64url')
+  process.env.PROVIDENT_MCP_TOKEN = minted
+  return minted
+}
+
+/** The MCP HTTP transport's header set for the documented bearer — `{}` when this process declared no token, so a battery
+ *  that seeds none connects exactly as it always did (and is `guest`, which its own rows then show). */
+export function authHeaders() {
+  const token = process.env.PROVIDENT_MCP_TOKEN
+  return typeof token === 'string' && token !== '' ? { authorization: `Bearer ${token}` } : {}
 }
 
 /**
@@ -183,6 +231,7 @@ export const BATTERY_CAPABILITIES = Object.freeze({
   'verify-cascade-persist': { transport: 'stdio', dom: 'none', guard: 'none' },
   'verify-gnosis': { transport: 'stdio', dom: 'none', guard: 'none' },
   'verify-panes': { transport: 'http', dom: 'cdp', guard: 'child' },
+  'verify-auth': { transport: 'http', dom: 'none', guard: 'child' },
   'verify-display': { transport: 'http', dom: 'cdp', guard: 'child' },
   'verify-rich': { transport: 'http', dom: 'cdp', guard: 'child' },
   'verify-boot-open': { transport: 'http', dom: 'cdp', guard: 'child' },

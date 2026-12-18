@@ -16,7 +16,7 @@
 //     read that delivers the record, so the document still opens.
 //
 // Every wait is POLLED (D-61's rule), never a fixed sleep: the readiness the row needs is the app's, not the harness's.
-import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation, perRunToken, authHeaders } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 
@@ -38,7 +38,11 @@ let evaluates = 0
 async function bootApp(label, { mcpPort, cdpPort, profile }) {
   rmSync(profile, { recursive: true, force: true })
   mkdirSync(profile, { recursive: true })
-  ensureProfileGrant(`${profile}/provident-security.json`, GRANT)
+  // **THE PROFILE IS CREATED WITH THE 0.2.0 BEARER** (FR-24 C6): a tokenless HTTP connection is `guest` — the stage reads
+  // pass (`get_rendered_html` is guest-readable, so the precondition row below still speaks) while `provident.data.write`
+  // is not published at all, which is how this battery red after the bump. The token is minted per run, written WHERE THE
+  // PROFILE IS CREATED (the foundation imports this file once) and kept in this process's env only.
+  ensureProfileGrant(`${profile}/provident-security.json`, GRANT, perRunToken())
   const startedAt = Date.now()
   const child = guardChild(spawn(electronBinary(), [
     ROOT,
@@ -82,7 +86,7 @@ async function bootApp(label, { mcpPort, cdpPort, profile }) {
   const { Client } = await sdkImport('client/index.js')
   const { StreamableHTTPClientTransport } = await sdkImport('client/streamableHttp.js')
   const client = new Client({ name: 'boot-open', version: '0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${mcpPort}/mcp`)))
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${mcpPort}/mcp`), { requestInit: { headers: authHeaders() } }))
   const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text)
 
   // THE DOCUMENT PAGE THE OPERATOR SEES (U7a: the stage module's `stage-doc`) — page-scoped, because a composition can
