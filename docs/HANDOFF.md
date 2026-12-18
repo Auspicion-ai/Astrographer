@@ -14,6 +14,13 @@ while one without is a COMPOSITION (re-mint), which is the distinction our modul
 a FRESH profile — a `verify` data-shape question, orthogonal to the bump); the `file:vendor/…` declaration flips to `^0.3.0` and the
 tarball is deleted the day the registry carries the release.
 
+**⟶ CLOSED `2026-12-18` (P31) — the registry carried the release and the flip is DONE, on a byte-equality proof.** `latest` is
+`0.3.0` (published `2026-12-18T16:24:45Z`); `npm pack provident-electron@0.3.0` hashes to the bridge's own
+**`d9617dc8…`** with `cmp` byte-clean, so the flip changed the SOURCE of the bytes and not the bytes;
+`"^0.3.0"` + the lock's registry `resolved` now stand, and `app/vendor/` is deleted. **D-92 item 3 remains OPEN** (it is ours, not the
+foundation's) and the engine `no-reply` row remains a HOST row (`D-92` item 4, timing). A new host row, **D-94**, is filed in
+`app/DEFECTS.md`: a transient retryable `realm-timeout` on a READ crashes `verify:template` instead of grading a FAIL.
+
 
 This is the issue-handoff document (AGENTS.md item 7, adapted): the catalogue
 of genuine engine/foundation gaps discovered while building Astrographer (a

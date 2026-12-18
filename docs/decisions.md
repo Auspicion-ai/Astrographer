@@ -1,5 +1,22 @@
 # Astrographer — Active Decisions Summary
 
+**DECIDED `2026-12-18` (P31) — `DECIDED: ARTIFACT-SOURCE-IS-THE-REGISTRY-RELEASE` (ACTIVE).** `package.json` declares
+`"provident-electron": "^0.3.0"` and the lockfile's `node_modules/provident-electron` resolves to
+`https://registry.npmjs.org/provident-electron/-/provident-electron-0.3.0.tgz` with the registry's own
+`sha512-qYyJdUaoigXJCYVjOwdUfopOJHl4zwQ5VxnOPKsUIABPbWkcII1Gw5n5NYmc1D1U7PNCqQ5XfsrEYr2ctLsXPQ==`. **The `file:vendor/…` tarball
+that carried P30 was a BRIDGE and is RETIRED — and it was retired only after a BYTE-EQUALITY PROOF against the published artifact:**
+`npm pack provident-electron@0.3.0` (into `/tmp/opencode`) hashes **`d9617dc8fb0f0108eb545084a7b0e171a36ac053c260c562519b627ce57f7075`**,
+the SAME sha256 as the vendored `app/vendor/provident-electron-0.3.0.tgz` (`cmp` clean, **1,727,744 B** packed, **24 files**, npm's
+own shasum `9ec3238b8b4cc7d954b7317bacba62107581c531` = the registry's `dist.shasum`, unpacked **7,756,410 B**), and the COMMITTED
+blob (`f9dbd2cdd40b01f42751f3ef42d480b45b73ef3b` at `c2dcbb2`) hashes to the same, so **every P30 measurement belongs to the published
+bytes** — the flip changed the SOURCE of the bytes, not the bytes. **The gate rule this row exists for:** a bump taken before the
+registry carries the release is a vendored tarball **PLUS an equality proof**, never a bare `file:` declaration left in place — and
+`verify:paths`' range row must read the declared RANGE against the installed artifact (`^0.3.0 → 0.3.0`), so it proves a PUBLISHED
+resolution rather than a local path. **Recorded beside it, because it cost a step:** `npm i` after editing the `package.json` range
+printed `up to date` and KEPT the `file:` resolution — the installed tree satisfied the same version+integrity, so npm never
+re-resolved; a `file:` → registry flip needs the lock entry (and the installed tree) DROPPED before the install, or the lockfile keeps
+proving the old source.
+
 **DECIDED `2026-12-18` (P30) — `DECIDED: GUIDE-CITATIONS-NAME-THE-INSTALLED-PACKAGE` (ACTIVE).** `provident-electron@0.3.0` ships
 `docs/guides` in the tarball, so a "the guide says" citation in an ACTIVE tracker is spelled as the INSTALLED path
 (`node_modules/provident-electron/docs/guides/<name>.md`) and is asserted to resolve there (`verify:paths`, one row over the tracker

@@ -2,10 +2,14 @@
 
 This project is an **attempt to replicate the Astrographer app as modules** loaded onto
 the adjacent `../Provident-Electron` foundation **unchanged**. The deployed artifact source is the **published
-`provident-electron@0.2.1`** (`node_modules/provident-electron`: `[deploy] artifact source: the published package`, and
+`provident-electron@0.3.0`** (`node_modules/provident-electron`, resolved from
+`https://registry.npmjs.org/provident-electron/-/provident-electron-0.3.0.tgz`; `[deploy] artifact source: the published package`, and
 `runtime/main/main.mjs` + `runtime/renderer/renderer.js` are that release's `dist` byte for byte — FOUNDATION-UPDATE
-HUNDRED-AND-FORTY-FOURTH / P21, registry `gitHead` `a6243415` = `CH-319`), a production build that excludes the sample module and
-ships the foundation's `menus` + `workspace` set. (The `0.2.0` (`6af5c5a`), `0.1.11` (`7d68d83`), `d16ae12`/CH-240 and `0.1.10` (`7863a53`)
+HUNDRED-AND-FORTY-SEVENTH / P31, registry `gitHead` `b3dd10a4` = `CH-325`, `dist.fileCount` 24, tarball sha256 `d9617dc8…`), a
+production build that excludes the sample module and
+ships the foundation's `menus` + `workspace` set. (The `0.3.0` VENDORED BRIDGE that carried P30 — a `file:vendor/…` tarball while the
+release was still 404 at the registry — is retired, proven byte-identical to the published tarball before deletion; and the `0.2.1`
+(`a6243415` = `CH-319`), `0.2.0` (`6af5c5a`), `0.1.11` (`7d68d83`), `d16ae12`/CH-240 and `0.1.10` (`7863a53`)
 deployments are historical.)
 No file under the foundation's git tree is edited: its own `npm run build:foundation` is
 invoked, its `dist/` is copied into `runtime/`, and this project's module manifests are
@@ -50,10 +54,10 @@ modules above. The paragraphs below explain the pre-split rationale and no longe
 ```sh
 npm run deploy      # npm run build:foundation + app modules + runtime assembly
 npm run preflight   # the boot gate: bare-import resolution + a 15s live boot (runs before every battery)
-npm run verify:paths  # the path audit + the retired-name guard (19 checks): every path resolves inside the repo
-npm run check       # the FRESH-PROFILE gate: preflight (live boot) + verify:paths + typecheck + the main suite (862) + corpus-unit (100) + event (15)
-npm run verify:auth # THE 0.2.0 CREDENTIAL, MEASURED ON THIS APP: the guest tool set (3 provident.* names) vs the bearer's (22) over HTTP
-npm run verify:release # THE 0.2.1 CLAIMS, DECIDED BY MEASUREMENT (41 rows, two boots): FR-22's atomic write/observable refusal, FR-23's three render seams, FR-24's scoped + persisting + audited agent tokens, the unpainted bearer and the named 401s
+npm run verify:paths  # the path audit + the retired-name guard (25 checks): every path resolves inside the repo, and the declared provident-electron RANGE is proven against the INSTALLED (published) artifact
+npm run check       # the FRESH-PROFILE gate: preflight (live boot) + verify:paths + typecheck + the main suite + corpus-unit (100) + event (15)
+npm run verify:auth # THE CREDENTIAL TIER, MEASURED ON THIS APP (20 rows): the guest tool set (3 provident.* names) vs the bearer's (22) over HTTP, `allowGuest` opt-in, the named 401s
+npm run verify:release # THE 0.3.0 CLAIMS, DECIDED BY MEASUREMENT (44 rows, two boots): FR-22's atomic write/observable refusal, FR-23's three render seams + P30-B1/B2/B3, FR-24's scoped + persisting + audited agent tokens, the unpainted bearer and the named 401s
 npm run verify:panes # the LIVE pointer check: grip drag + zone-strip drag (needs a display)
 npm run verify:gnosis # the LIVE engine check: bridge + status + query + mirrored corpus + the three engine panes + the CRUD family + the fact write/reads, the reverse filters, the UPDATE/DELETE lifecycle and `fact-home` (needs ../Gnosis built at ER-02's `ed6362b`)
 npm run verify:template # the durable records across THREE boots: the template store + the workspace settings (the default document opens, the saved mode seeds the editor)
@@ -159,18 +163,18 @@ switch a branch out from under a working copy or strand a stash (which is exactl
 ## Live acceptance
 
 `npm run check` boots the assembled app over stdio and drives only the public MCP surface.
-It passes **862 checks**; `npm run verify:event` adds **15 event checks**; `npm run verify:panes` adds the
+Its `verify` leg passes **867 checks** and adds **15 event checks** (`npm run verify:event`); `npm run verify:panes` adds the
 **4 live pointer checks**, `npm run verify:template` the **14 third-boot durable-record checks** (the two rows D-70
-made red are green since U7a closed it, and U7b added the fold/restore rows), `npm run verify:display` the **7
-display-state checks**, `npm run verify:rich` the **195 live UI checks**
+made red are green since U7a closed it, and U7b added the fold/restore rows), `npm run verify:display` the **11
+display-state checks** (the 7 base rows + `P30-C1..C4`), `npm run verify:rich` the **201 live UI checks**
 (the W1/W2 rendered-and-source arms, the rich caret loop, the graph's pointer/keyboard map, the G2 HUD geometry and
 ownership, the 0.1.10 zone-collapse lanes/body-scroll/window-resize rows, the S1 settings-mode presses, and A1's rail-at-rest
-and declared-pane-height rows), `npm run verify:auth` the **14 credential checks** (the `0.2.0` guest tool set vs the
-bearer's, and the 401s — both lists printed every run), **`npm run verify:release` the 41 checks that decide the `0.2.1`
-claims** (FR-22's atomic write and observable refusal, FR-23's three render seams, FR-24's scoped/persisting/audited
-agent credentials, the unpainted bearer and the named 401s — two boots, MCP + CDP + the profile's own files), and
-`npm run verify:gnosis` the **133 live engine checks** (READY, a query, the stream's chunks, the mirrored corpus
-answering with a snippet, the pane's painted answer, the audit rows, the wiki/document CRUD family, the three
+and declared-pane-height rows), `npm run verify:auth` the **20 credential checks** (the guest tier vs the
+bearer's set, `allowGuest` opt-in, and the named 401s — both lists printed every run), **`npm run verify:release` the 44 checks
+that decide the `0.3.0` claims** (FR-22's atomic write and observable refusal, FR-23's three render seams + `P30-B1/B2/B3`,
+FR-24's scoped/persisting/audited agent credentials, the unpainted bearer and the named 401s — two boots, MCP + CDP + the
+profile's own files), and `npm run verify:gnosis` the **133 live engine checks** (READY, a query, the stream's chunks, the
+mirrored corpus answering with a snippet, the pane's painted answer, the audit rows, the wiki/document CRUD family, the three
 engine panes and a UI create→select→delete round trip — each a **single settled answer**, because the tool door
 awaits an async handler):
 
@@ -212,9 +216,11 @@ PASS  the stage reaches get_markdown
 ```
 
 *(The excerpt above is abridged and keeps an earlier run's wording; the authoritative figures are the ones stated
-above — re-measured `2026-12-17`, sequentially, on `provident-electron@0.2.1`: main 862 · paths 19 · corpus-unit 100 ·
-cascade-persist 10 · event 15 · panes 4 · template 14 · display 7 · rich 195 · auth 14 · release 41 · gnosis 133 ·
-`npm run check` exit 0 with 996 PASS rows.)*
+above — re-measured `2026-12-18`, sequentially, on the PUBLISHED `provident-electron@0.3.0`: verify 867 PASS / 2 FAIL ·
+paths 25 · corpus-unit 100 · cascade-persist 10 · event 15 · panes 4 · template 14 · display 11 · rich 201 · auth 20 · release 44 ·
+gnosis 133 · `rm -rf profile && npm run check` exit 1 with 892 PASS / 2 FAIL, both D-92. The `2026-12-17` `0.2.1` reading this
+parenthetical used to carry — main 862 · paths 19 · display 7 · rich 195 · auth 14 · release 41 · check exit 0 / 996 PASS — is
+historical and kept as filed.)*
 
 Event battery (`npm run verify:event`):
 

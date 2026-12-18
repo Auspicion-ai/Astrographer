@@ -5,6 +5,28 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-94 — LOW (HOST-SIDE, `verify:template`'s READ-BACK rows): a transient `realm-timeout` refusal on `provident.data.read` CRASHES the battery with a `TypeError` instead of grading a named FAIL — found by P31's gate
+
+**STATUS `2026-12-18` (P31) — OBSERVED IN 4 OF 6 REPO RUNS, RECORDED, NOT PATCHED HERE (owner: the same `verify`-hygiene pass as D-92
+items 3 and 4).** P30's D-93 fix gave the settings-WRITE row a retryable arm (`writeWithRetry`), but the READ that immediately follows
+it has none, and the check's `extra` argument stringifies an assumed-present body. **Reproduction, measured — two shapes:**
+(i) the write row is refused `realm-timeout` eight times (the D-93 arm retrying as designed) and grades a named FAIL; (ii) the READ
+answers a body with **no `value`**, so `JSON.stringify(settingsRead.value)` is `undefined` and `.slice` THROWS at
+`scripts/verify-template-persist.mjs:93` — `TypeError: Cannot read properties of undefined (reading 'slice')` — killing the battery
+after 5 of its 14 rows, so the remaining rows never run and the leg reports `FAILED: 1 check(s): template-persist` (exit 1). **The
+six run readings of this one session, all quoted:** red — the gate's first run (write committed on attempt 1, then the crash); red —
+load **11.85** (`FAILED: 2 check(s): the settings record accepts the three members; template-persist`); red — a **3.07** lull (write
+committed, crash); red — load **16.02** (write refused 8×, crash); green — **14/14 PASS twice** through the repo's own script at load
+**6.65 / 6.89**; green — 6/6 through a copy identical but for added `console.log`s (2 runs with extra warm reads, 3 with a single
+print). **So the trigger is the box, not the artifact** (the bytes are proven equal, §1 of the 147th update), **and the defect is that
+the instrument can only express a transient as an exception** — a row that crashes neither grades nor prints, and 9 rows vanish with
+it. **Suspected root cause:** `second.call(…)` is `JSON.parse((await client.callTool(…)).content[0].text)`; a refusal or an as-yet
+unlanded branch carries no `value`, and the row's third argument assumes one. **Proposed fix shape (host):** route READS through the
+same retryable arm as writes (one shared helper keyed on `answer?.retryable === true`), and make the `extra` argument total
+(`JSON.stringify(x ?? null)`), so a transient grades as a named FAIL with its values printed and the battery still runs to its end.
+**Not fixed in P31:** a host script change owes a red-then-green row of its own, and this closure unit owns no behaviour — the finding
+is filed with every measurement so the hygiene pass can TDD it.
+
 ## D-92 — LOW (HOST-SIDE, `verify`'s corpus rows): TWO fresh-profile rows were red for their INSTRUMENT / their NEEDLE, not for the behaviour — found by P30's `rm -rf profile` gate
 
 **STATUS `2026-12-18` (P30) — ONE FIXED, ONE CLOSED AS A ROW, ONE STILL OPEN.** The gate's final leg is

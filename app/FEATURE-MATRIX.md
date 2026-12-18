@@ -1,5 +1,28 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-FORTY-SEVENTH UPDATE `2026-12-18` (P31 — the vendored bridge is RETIRED: `provident-electron@0.3.0` is the PUBLISHED
+> package, proven byte-identical to the artifact P30 measured).** `0.3.0` is now at the registry (`latest`, published
+> `2026-12-18T16:24:45Z`, `gitHead` `b3dd10a4` = `CH-325`, `dist.fileCount` 24), so `package.json` declares **`^0.3.0`** and the
+> lockfile resolves **`https://registry.npmjs.org/provident-electron/-/provident-electron-0.3.0.tgz`** with the same
+> `sha512-qYyJ…`. **THE EQUALITY PROOF, run BEFORE the flip:** `npm pack provident-electron@0.3.0` and the bridge tarball are the
+> **same bytes** — **sha256 `d9617dc8…` on both, `cmp` clean, 1,727,744 B packed, 24 files**, npm shasum = registry `dist.shasum`,
+> `dist.integrity` = the lockfile's, extracted trees and `package.json`s `diff` empty, and the committed blob hashes to the same —
+> so **every P30 measurement belongs to the published artifact** and nothing changed between the two. The bridge
+> (`app/vendor/provident-electron-0.3.0.tgz` + the `vendor/` dir) is DELETED. **Deploy:** `[deploy] artifact source: the published
+> package`, 9 app modules + `menus`/`workspace`/`tiles`, 5 dependency trees, `runtime/node_modules/provident-electron` at **0.3.0**
+> with `runtime/{main,renderer}` byte-equal to the installed `dist`. **`verify:paths`' range row now proves a PUBLISHED artifact**
+> (`^0.3.0 → 0.3.0`, 25/25) rather than a `file:` one; **`files` still declares `docs/guides`**, so D-65's row keeps its subject.
+> **No capability row moved** — this is an artifact-SOURCE change over identical bytes: `auth` 20, `release` 44, `corpus-unit` 100,
+> `cascade-persist` 10, `event` 15, `panes` 4, `rich` 201, `gnosis` 133 all re-read unchanged, and **`verify:display` is 11, not the
+> 10 P30 recorded** (7 base + `C1..C4`; corrected beside the as-filed figure). The two D-92 reds reproduced and are theirs, not this
+> unit's; the new D-94 is a host-side battery-instrument finding. **Gates (`app/`, sequential, one instance at a time):** typecheck
+> clean · paths **25** · `verify` **867 PASS / 2 FAIL** · auth **20** · release **44** · corpus-unit **100** · cascade-persist **10** ·
+> event **15** · panes **4** · display **11** · rich **201** · gnosis **133** · template **14** · **`rm -rf profile && npm run check` =
+> 892 PASS / 2 FAIL, exit 1** — `rag_replace_in_corpus` (`body == summary`, D-92 item 3) and the engine `no-reply` row
+> (`elapsedMs 7656` / `answeredAfterMs 2635` / `timeoutMs 3000`, D-92 item 4), neither smoothed.
+
+
+
 > **HUNDRED-AND-FORTY-SIXTH UPDATE `2026-12-18` (P30 — `provident-electron@0.3.0`: the two turn-ordering workarounds are DELETED, each
 > with the proving row that replaced it; D-63 CLOSED, D-81/D-65/D-86 FIXED).** `0.2.1` → **`0.3.0`** — **PREPARED, NOT PUBLISHED** at the
 > registry (404 for `0.3.0`), so the artifact is the packed tree at **`CH-325` = `b3dd10a4`**, vendored at
@@ -19,7 +42,7 @@
 > `verify` rows were red for their instrument/needle — one arm fixed here, the body/summary arm OPEN with its owner) and D-93 (`0.3.0`
 > also carries `0.2.2`: printable refusals, a RETRYABLE realm-timeout — D-85's ask answered; `verify:template` now retries it).
 > **`provident-stage` 1.2.0 → 1.3.0.** Gates: typecheck clean; paths 25; corpus-unit 100; auth 20; release 44; cascade-persist 10;
-> event 15; panes 4; display 10; rich 201; gnosis 133; template 14; **`rm -rf profile && npm run check` = 893 PASS / 2 FAIL, exit 1**
+> event 15; panes 4; display 10 ⟨CORRECTED `2026-12-18` (P31): the battery is **11** — 7 base rows + `P30-C1`..`C4`, re-measured 11/11; the slip is P30's arithmetic, corrected beside it (`RCA-8(c)`), never rewritten⟩; rich 201; gnosis 133; template 14; **`rm -rf profile && npm run check` = 893 PASS / 2 FAIL, exit 1**
 > (both named above, neither this unit's behaviour).
 
 

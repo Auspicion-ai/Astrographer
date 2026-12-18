@@ -1,5 +1,76 @@
 # Retry after the foundation update
 
+## HUNDRED-AND-FORTY-SEVENTH UPDATE — **P31: THE VENDORED BRIDGE IS RETIRED — `provident-electron@0.3.0` IS NOW THE PUBLISHED PACKAGE, PROVEN BYTE-IDENTICAL TO THE ARTIFACT EVERY P30 READING BELONGS TO** (2026-12-18)
+
+**The unit.** No behaviour moves: the release P30 measured is now at the registry (`latest` = **`0.3.0`**, published
+`2026-12-18T16:24:45Z`, registry `gitHead` **`b3dd10a4723062f073ca4644ed187a74751c5908`** = `CH-325`, `dist.fileCount` **24**), so the
+`file:vendor/…` declaration flips to the PUBLISHED range and the bridge tarball is deleted. **The one thing that could make every P30
+row belong to a different artifact is a byte difference between the vendored tarball and the registry's**, so that was measured
+FIRST, before any flip — and the answer is that there is none.
+
+**1 — THE EQUALITY PROOF, RUN BEFORE THE FLIP.** `npm pack provident-electron@0.3.0` (into `/tmp/opencode`) against the committed
+bridge at `app/vendor/provident-electron-0.3.0.tgz`:
+
+- **sha256 — BOTH `d9617dc8fb0f0108eb545084a7b0e171a36ac053c260c562519b627ce57f7075`** (P30's recorded figure), and `cmp` reads the
+  two files byte-clean;
+- **1,727,744 B** packed on both sides; **24 files** on both sides (`dist.fileCount` 24 at the registry); unpacked **7,756,410 B**
+  (`dist.unpackedSize`);
+- npm's own shasum **`9ec3238b8b4cc7d954b7317bacba62107581c531`** = the registry's **`dist.shasum`**; `dist.integrity`
+  **`sha512-qYyJdUaoigXJCYVjOwdUfopOJHl4zwQ5VxnOPKsUIABPbWkcII1Gw5n5NYmc1D1U7PNCqQ5XfsrEYr2ctLsXPQ==`** = the integrity the lockfile
+  already carried from the bridge install;
+- the extracted trees `diff -r` **EMPTY** and the two `package.json`s `diff` **EMPTY** (so `files`, `exports`, the dependency
+  declarations and every one of the 24 members are the same bytes);
+- the blob **COMMITTED** at `c2dcbb2` (`f9dbd2cdd40b01f42751f3ef42d480b45b73ef3b`) hashes to the same sha256 — the artifact every P30
+  measurement ran against is the published one;
+- **`files` still declares `docs/guides`** — `["dist", "docs/guides", "README.md", "LICENSE"]` — and the three guides are in the
+  tarball, so **D-65's row keeps its subject at the published artifact**, not merely at the bridge.
+
+**VERDICT: nothing changed between the vendored and the published artifact, and no P30 reading needs a retraction.**
+
+**2 — THE FLIP, AND THE REINSTALL `npm i` DID NOT DO.** `"provident-electron": "^0.3.0"`, then `npm i` answered **`up to date` and
+LEFT the lock's `resolved` on `file:vendor/provident-electron-0.3.0.tgz`** — the installed tree satisfied the same version+integrity,
+so npm never re-resolved, and the lockfile would have gone on proving the OLD source while the manifest claimed the range. Dropping
+the lock's `node_modules/provident-electron` entry and the installed tree, then installing, moved it to
+**`https://registry.npmjs.org/provident-electron/-/provident-electron-0.3.0.tgz`** with the same `sha512-qYyJ…` integrity. The bridge
+was then deleted (`app/vendor/provident-electron-0.3.0.tgz`, and the `vendor/` directory, which became empty). **Deploy evidence:**
+`npm run deploy` → **`[deploy] artifact source: the published package (/…/app/node_modules/provident-electron/dist)`**, **9 app
+modules** + the foundation's `menus`/`workspace` + `tiles`, **5 runtime dependency trees**;
+`runtime/node_modules/provident-electron/package.json` reads **`0.3.0`**, and `runtime/main` + `runtime/renderer` are
+`node_modules/provident-electron/dist/{main,renderer}` byte for byte (`diff -r` empty on both).
+
+**3 — WHAT THE FLIP CHANGES IN THE EVIDENCE, AND WHAT IT DOES NOT.** `verify:paths`' range row now proves the DECLARED RANGE against
+a PUBLISHED artifact — **`^0.3.0 → 0.3.0`** — where P30's read `file:vendor/… → 0.3.0`; 25/25 pass, D-65's six among them. Every other
+battery reads the SAME artifact bytes as P30 (proof 1), so the tallies are **re-read, not re-derived** — row for row unchanged, which
+is what an artifact-identical flip should read (§5).
+
+**4 — A P30 COUNT CORRECTED BESIDE ITSELF.** `verify:display` is **11** rows — the 7 base rows plus `P30-C1..C4` — not the `10` P30
+recorded in this file, in `FEATURE-MATRIX.md` and in `docs/next-steps.md`. Re-measured **11/11** here and annotated beside all three
+as-filed figures (`RCA-8(c)`: the reading is kept, the slip is corrected beside it, never rewritten).
+
+**5 — THE GATE, IN ORDER, ONE INSTANCE AT A TIME** (from `app/`, sequentially, every instance shut down). **typecheck clean ·
+`verify:paths` 25/25 · `preflight` GREEN (live boot 1499 ms) · `verify` 867 PASS / 2 FAIL (the standalone `verify` leg, run before
+the composite, reported the same two FAILs) · `verify:auth` 20/20 ·
+`verify:release` 44/44 · `verify:corpus-unit` 100/100 · `verify:cascade-persist` 10/10 · `verify:event` 15/15 · `verify:panes` 4/4 ·
+`verify:display` 11/11 · `verify:rich` 201/201 · `verify:gnosis` 133/133 · `verify:template` 14/14 · `rm -rf profile && npm run check`
+= 892 PASS / 2 FAIL, exit 1.** The two reds are D-92's, both quoted in §6; **`check`'s `&&` chain stops at `verify`**, which is why
+`corpus-unit` and `event` are their own rows above (the composite has always read that way — P30's calmed re-read was the same
+**892 / 2**).
+
+**6 — THE TWO KNOWN REDS (`D-92`), REPRODUCED, NOT SMOOTHED — WITH THEIR VALUES.** (a) **`rag_replace_in_corpus rewrites the
+corpus`** — RED on the FRESH profile, verbatim:
+**`{"replaced":{"status":"empty","documents":[]},"body":"The renderer graph, the main-process services and the persistence seams.\nAppended by the tool."}`**
+— the corpus-wide replace finds nothing because the `architecture` document's `body` had become its `summary` before the row ran (D-92
+item 3, OPEN, owner named). (b) **`no reply inside ~3000 ms marks the engine UNAVAILABLE with reason no-reply`** — RED on the calmed
+box with **`elapsedMs 7656`, `answeredAfterMs 2635`, `timeoutMs 3000`**, `engineState: 'unavailable'`, `engineReason: 'no-reply'` (and
+`7154 / 1923 / 3000` in the standalone `verify` leg before it): the throwaway fixture answers **inside** the row's own 3000 ms premise
+while the row's clock reads more than twice the timeout, i.e. **D-92 item 4's timing race**, not a behaviour change — nothing was
+smoothing it and nothing was touched. Under load the same row read `14014` and `13110` ms (the D-83/D-90 class), which is the same
+race at a different pressure. **A THIRD ROW IS NOT THIS UNIT'S, AND IS FILED (D-94):** `verify:template` **crashed** in four of its six
+runs this session — `TypeError: Cannot read properties of undefined (reading 'slice')`,
+`scripts/verify-template-persist.mjs:93` — because the READ after the settings write has no retryable arm (D-93's covers the write),
+so a transient `realm-timeout` kills the battery instead of grading a named FAIL; it reads **14/14** twice through the repo's own
+script on a calm box (load 6.65 / 6.89), and the whole six-run evidence is in D-94.
+
 ## HUNDRED-AND-FORTY-SIXTH UPDATE — **P30: `provident-electron@0.3.0` adopted — BOTH TURN-ORDERING WORKAROUNDS DELETED, each with the PROVING ROW that replaced it** (2026-12-18)
 
 **The unit.** **`0.2.1` → `0.3.0`**, and the two workarounds our own T1 measurement asked the foundation for are gone **in the same
@@ -37,7 +108,7 @@ under 0.2.1 with the timer deleted they were the four FAILs of T1's 197/4 run. `
 
 **3 — WORKAROUND 2: `settlePageFocus` — AND ITS ROW.** *Deleted:* the whole 7-check (~4.9 s) watch and its call in `showDeclared`; the
 comment that carried its measurement is rewritten to say why the page now stays up on its own. *Replaced by the foundation's per-PAGE
-display drive.* **The proving row (`npm run verify:display` 7 → 10):** *"P30-C2: every idle layout paint leaves the page ON SCREEN
+display drive.* **The proving row (`npm run verify:display` 7 → 10 ⟨CORRECTED `2026-12-18` (P31): the battery reads **11**, not 10 — 7 base rows + `P30-C1`..`C4`; re-measured 11/11 in P31's gate. The as-filed figure is kept and the arithmetic slip corrected beside it (`RCA-8(c)`).⟩):** *"P30-C2: every idle layout paint leaves the page ON SCREEN
 although the LAST row targeting it is inactive — `block` iff ANY row targeting the page is active"*, with *"P30-C1"* (the shared-target
 shape: `doc-current`, `document`, `stage-doc*`, `stage-runtime` — the last INACTIVE), *"P30-C3"* (the negative control: the page NO row
 shows as active is still hidden), *"P30-C4"* (the paint moved no row). **RED on 0.2.1:** `[{"width":1000,"painted":true,"page":"display:
