@@ -5,7 +5,136 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
-## D-94 — LOW (HOST-SIDE, `verify:template`'s READ-BACK rows): a transient `realm-timeout` refusal on `provident.data.read` CRASHES the battery with a `TypeError` instead of grading a named FAIL — found by P31's gate
+## D-95 — **HIGH (HOST-SIDE, the stage/editor hand-off): an EDIT followed by a `stage_surface` round-trip and THEN a mode switch to HTML writes an EMPTY body over the open document — the whole document is lost** (found by the `2026-12-18` blind green pass; **FIXED in the D95 unit, same day**)
+
+**STATUS `2026-12-18` (D95 unit) — FIXED, MEASURED. The origin was instrumented, not guessed; the fix is three clauses — the route
+performs its conversion, the editor's model refuses a blank over content, and an adoption is not an edit — and the proving rows are
+in `verify:rich` (`D-95 unit`, `D-95 live`, sixteen of them).** The empty write came from
+the STAGE's own rich route, which handed the html editor `{html:''}` after a markdown edit: `provident-stage`'s
+`routeFor(doc, target)` read `var value = mode === 'rich' ? doc.html : doc.text`, and for a MARKDOWN document `doc.html` is empty
+**by design** — the shell's save of a markdown edit carries the body only, and the corpus module's `edit_set_content` assigns
+`doc.html = args.html`, clearing the record's html (so the document is markdown-only, which is the truth). The same function's
+`conversion` already said `text-to-html` for that arm: **the conversion was named and never performed.** The receipt is what the
+route was supposed to deliver, and the route delivered a different member.
+
+**The chain, instrumented with named log lines (`D95-TRACE …`, removed after the measurement; markers kept here as the record).**
+
+| # | site (function + line today) | measured line |
+|---|---|---|
+| 1 | the operator types; the editor reports (`EDITOR_MD_CHANGED`): the stage adopts the text and derives `current.html = textToHtml(text)` (`provident-stage`, the `EDITOR_MD_CHANGED` handler, line 1150) | `md-changed-adopt text 243 html 250` |
+| 2 | the shell saves that report (`noteContent(id, text, '')`, `astrographer-shell` line 984 → `save {body, html:''}`) and the record echoes back; the stage's own-echo branch (`CORPUS_CHANGED`, `if (heldHtml !== (current.html \|\| '')) current.html = heldHtml`, line 1068) takes the record's EMPTY html over its 250-character derived html — the **typed edit is the trigger** because it is the save whose echo carries `html:''` | `echo-body-equal heldBody 243 heldHtml 0 currentHtml 250` → `echo-after currentHtml 0` |
+| 3 | the mode press: `repaintForMode()` → `paintDocument()` → `settleSurfaces()` → **`deliver()` → `routeFor(current, 'rich').value` = `doc.html` = `''`** (`routeFor`, line 198/210); the set is emitted with `html:''` | `deliver mode rich editor provident-editor-html value 0 modelHtml 0 modelText 243` |
+| 4 | `provident-editor-html`'s `apply()` → `applyTo()` (line 288) adopts the blank — the blank-over-content rule existed ONLY on the rendered arm's DOM door `editor-html-set`, never on the stage's set, the source arm, the tool or the mirror — and announces `{html:'', text:''}` (`changed` is true because the caret differs) | `html-apply incomingHtml 0 beforeHtml 0 status applied changed true` |
+| 5 | the shell's `noteContent(id, '', '')` → `requestSave` → `edit_set_content` writes `body:''` over the record | `note-content doc home body 0 html 0 heldBody 243 heldHtml 0` |
+
+**THE FIX (host-side, three layers, one writer each).**
+(a) **`provident-stage` / `routeFor`** — the value the route delivers is the conversion the receipt names:
+`var richValue = doc.flag === 'html' ? doc.html : textToHtml(doc.text)` (and `lines` counts the DELIVERED document, so the rich arm
+of a markdown document reports its own line count instead of 0). A mode switch, an arm toggle and a first paint therefore all hand
+the html editor the model, never the record's emptiness. (b) **`provident-editor-html` / `applyTo`** — the invariant now stands where
+every path into the model meets: an EMPTY document (`body === ''`, so both `html:''` and a `'<p></p>'` from `textToHtml('')`) is
+**refused by name, `blank-over-content`**, when the standing model holds text; the client half repaints the standing model into the
+just-re-authored (empty) node instead of leaving a blank surface behind the refusal, and logs `blank-over-content` with the document
+and the model size. The comparison is on the TEXT because the text is what the record's body is. (c) **AN ADOPTION IS NOT AN EDIT** —
+the html module's report now says WHICH it is (`adopted:true` for a set the STAGE handed the surface, `false` for the operator's own
+doors: the rendered arm's `input`, the source arm's `input`), and BOTH content consumers keep the position while skipping the
+content: the STAGE does not take the document's FORMAT from it (a markdown document stays markdown — its `read` arm is its text and
+the rich arm is derived again on the next route) and the SHELL requests **no record write**. This is the third link of the chain
+above (the set → announcement → save), and closing it is what makes *"a mode switch is a routing change, not a write"* true instead
+of a slogan: without it, a mere visit to the rich surface wrote the up-converted html into the record and re-routed the document's
+`read` arm (measured: the D-72 live row went red until this clause landed — the markdown document's read arm had become the html one).
+**What the shell still does NOT do:** it does not refuse `body:''` — a `body:''` refusal at the record writer would also refuse a
+LEGITIMATE clear through the markdown SOURCE arm (an operator may delete all text there, and that arm has no paint race), so the
+invariant belongs on the model doors, not on the writer the operator shares.
+
+**The proving rows (`verify:rich`, red first, on the deployed artifact of that turn).** RED — `FAILED: 11 check(s)` of 216, the
+filed sequence reproduced verbatim: corpus `body` **243 → 0**, the html surface painted **0 chars**, the html model 0, the markdown
+model intact at 243 (`editor-md-source` emptied), a re-open still showing 0 chars, the overlay row at the app root **6/6** flips
+with both chips **74 px** below the stage bottom (720 vs 646), and the node rows showing the rich route delivering `html: ""`.
+GREEN — `verify:rich` **217/217**, exit 0. (The red run read **205 PASS / 11 FAIL** of 216: the seven live rows and four node rows;
+the red phase also exposed a flaw in the node harness itself — it opened the document without the setting's mode — which was corrected
+so the row reproduces the echo chain end to end, and one ADOPTION row was added with the fix, which is the 217th.) The rows are:
+**(a) node** — `editor_html_set` (and the stage's own event route) carrying `html:''` over a
+standing document is refused `blank-over-content` with the model intact, while an empty document may still be set empty;
+**the route row** — after a markdown save echo the rich route hands the html editor the UP-CONVERTED text, never the emptiness;
+**(b) live** — the operator's exact five steps, asserting the corpus body **unchanged** after the mode press, the html surface
+painting the document, the html model holding it, the markdown model intact, and a close/re-open still showing the typed character;
+**(c) live (the companion)** — three tool-driven `stage_surface` round trips (6 flips): the overlay row stands INSIDE `#stage-doc`
+at every flip and both chips sit within **2 px** of the stage's bottom edge.
+
+**THE COMPANION, AND WHAT IT OWES THE FOUNDATION.** The page forest minted at the MOUNT ROOT (chips 74 px below the stage, row
+`offsetParent` `app`) is **D-60's class**, reached through this module's own surface contract. Measured on `0.3.0`: `author()`
+answers `{status:'accepted', revision}`, the descriptor arrives with that revision and the right `nodeId`, every page-scoped handle
+resolves, and yet `#stage-doc` holds 0 children. **No refusal is answered anywhere**, so the module cannot see it from the bus —
+the DOM is the only witness. `provident-stage` therefore MEASURES its page (`pageStanding()`: the page element must hold the overlay
+row it authored) — on ITS OWN apply's descriptor only — and a page that does not is RE-SHOWN (`tabs.focus` + re-author — the catalogue's own
+consumer arm) bounded at three attempts, each logged `page-reassert attempt n`, with `refused: page-not-mine (<pageId>)` in the
+status line if it still fails. **The check is taken only on THIS paint's own apply descriptor** (the one carrying its revision): a
+COMPOSITION descriptor arrives while the host is re-minting the page, where an empty page is the transient intermediate state — a
+first version that checked there produced three needless re-shows per flip (measured); the measurement point above reads **one
+re-show per real break**, and the operator's status line is written only by the final refusal. The foundation ask is filed as
+`foundation-requests/FR-25-page-apply-target-at-mount-root.md` (resolve the target at apply time, or refuse by name, or state the
+condition on the descriptor); the consumer re-assert is deleted the day any of those lands, and row (c) is what proves it.
+
+**The as-filed observation (kept as the record of the finding pass — SUPERSEEDED by the status above).**
+**STATUS `2026-12-18` — OBSERVED on the assembled app (published `provident-electron@0.3.0`, fresh profile, MCP over HTTP + CDP
+real input); NOT fixed in this pass (a read-only pass; owner: the next host-side unit).**
+
+**Reproduction, exactly (980×720, fresh profile, `stageMode=markdown`, the `Home` document):**
+
+| step | operator act | corpus `body` length |
+|---|---|---|
+| 1 | a real press on the corpus tree's `Home` row (`corpus-nav-slot-1`) | **242** |
+| 2 | a real press inside the rendered markdown surface, then one real keystroke (`Input.insertText 'Q'`) — the model reports 243 | **243** (`Q` present — the save landed) |
+| 3 | a real press on the authored `stage-surface-toggle` (the SOURCE arm stands; the textarea holds 243) | **243** |
+| 4 | a real press on `stage-surface-toggle` again (WYSIWYG restored, 243 rendered) | **243** |
+| 5 | a real press on the settings pane's **HTML** option (`settings-stage-mode-html`) | **0** |
+
+**Measured symptoms at step 5, all on the same turn:** the corpus body reads `""`; the html surface (`editor-html-surface`) paints
+**0 characters**; `module:provident-editor-html.editor_read {documentId:'home'}` answers **0 characters** and the markdown source
+arm's textarea is emptied too (`editor-md-source` value length 242 → **0**); the markdown MODEL still holds 243, so the loss is the
+corpus record, not the editor's memory. **Re-opening the document afterwards cannot recover it** — `Home` re-opens with a blank
+surface, a blank model and `body:""` (the durable record is what was written). The same sequence **without** step 2 is harmless
+(measured: the rich arm is populated with 242 characters and the body keeps its text), so the typed edit is the trigger, not the
+toggle.
+
+**A second, companion measurement (same run family):** after a `stage_surface` round-trip driven by the TOOL rather than the toggle,
+the stage page's overlay row is parented to `app` instead of `arrangement` and the mode/status chips paint at the WINDOW's bottom
+edge — **74 px BELOW the stage's** (`stageBottom 646`, chips `bottom 720`), so `elementFromPoint` at a chip's own centre answers the
+bottom rail's gutter handle. That is **D-60's class** (a page forest minted outside its page) reached through the author's own
+surface contract rather than only through `graph_show`.
+
+**What the docs promise that this breaks.** `FEATURE-MATRIX.md` §2 (`EDITING-RICH-TEXT`): *"the editor is RECONCILED after the
+pipeline's apply … a blank DOM read never overwrites non-empty model html"*; `SPEC-modular-split.md`'s W1/W2 amendment: *"The html
+editor remains the sanitizer's ONE owner … the model survived both arms"*; `README.md`'s Document-page row: the markdown model
+*"is serialized back"* and edits reach the corpus *"through the shell's `save`/`save-result` route, re-sourced from the editors'
+`editor-changed` reports"*. A blank read that overwrites a non-empty record is exactly what that guard exists to refuse, in the
+OTHER mode's arm; the markdown→rich conversion path is the one with no guard.
+
+**Why no row caught it (RCA-11/12).** `verify:rich`'s W1/W2 rows type, toggle and assert *within one mode* (`W1 … toggling back`,
+`W2 … toggling back`, both green here); `verify:display` types and switches DOCUMENTS; nothing crosses **mode** after a surface
+round-trip, and the corpus body is not asserted after a mode press. The row that would have caught it is one line long and is
+recommended as `D-95`'s proving row: *after a mode switch, `rag_get_document(open).body` is unchanged from the pre-switch read.*
+
+**Suspected cause (for the owner).** The stage's rich route hands the html editor a value derived from the record it holds — when the
+page was re-minted by the surface round-trip, that record is the last `editor-changed` report, whose `html`/`text` are empty for an
+arm that was not standing; the html module then reports `{html:'', text:''}` and the shell's save writes it. The guard that exists for
+a *blank DOM read* (compare against the model) has no counterpart for a *blank incoming set* (compare against the record).
+
+**Proposed fix shape (host-side, this repo).** (a) the stage refuses to hand an editor an EMPTY value when its own model is
+non-empty (name it in the pane's status line instead of painting a blank surface); (b) the shell's save refuses `body:''` when the
+incoming report is empty and the standing corpus body is not (`empty-save-refused` + `hostReason`), exactly as `commitDurable`
+refuses a host refusal; (c) a `verify`/`verify:rich` row on the sequence above.
+
+## D-94 — **EXTENDED `2026-12-18` (a SECOND crash shape measured): THE MCP REQUEST TIMEOUT** — LOW (HOST-SIDE, `verify:template`'s READ-BACK rows): a transient `realm-timeout` refusal on `provident.data.read` CRASHES the battery with a `TypeError` instead of grading a named FAIL — found by P31's gate
+
+**STATUS `2026-12-18` (blind doc review) — A SECOND SHAPE, SAME CLASS, MEASURED.** On a box at load average **12–15** the same
+hygiene hole bites through the MCP SDK instead of `slice`: `verify:template` read **9 PASS** and then died on
+`McpError: MCP error -32001: Request timed out` (no FAIL graded, no row named — the `finally` never kills the app cleanly either);
+`verify:display` graded ONE red row (`the workspace record carries the markdown mode` → `{"status":"refused","reason":
+"realm-timeout"}`) and then died on the same timeout; `verify:gnosis` read **8 PASS** and then died on it. All three are the SAME
+ask (a transient refusal or a slow turn must be a graded FAIL, never a crash), so the fix is one shared arm in `scripts/lib.mjs`
+(a retryable `callTool` wrapper) rather than three per-battery patches.
 
 **STATUS `2026-12-18` (P31) — OBSERVED IN 4 OF 6 REPO RUNS, RECORDED, NOT PATCHED HERE (owner: the same `verify`-hygiene pass as D-92
 items 3 and 4).** P30's D-93 fix gave the settings-WRITE row a retryable arm (`writeWithRetry`), but the READ that immediately follows
@@ -180,7 +309,15 @@ and, if the runtime can see it, a named refusal instead of a 60 s silence (the d
 `ctx.call` this realm issued). **Measured cost to this project:** one verify run lost its tail to the timeout, and the fixed half
 now uses the synchronous arm (see `callTool` in `modules/astrographer-template/index.ts`).
 
-## D-89 — LOW (FOUNDATION docs / diagnostics): a module CLIENT's `ctx.log` lands in the RENDERER console and in NO process stream, so a battery that greps the child's stderr measures nothing
+## D-89 — **DOCS HALF ANSWERED `2026-12-18` (P31 / `provident-electron@0.3.0`); the behaviour is unchanged and is now the documented contract** — LOW (FOUNDATION docs / diagnostics): a module CLIENT's `ctx.log` lands in the RENDERER console and in NO process stream, so a battery that greps the child's stderr measures nothing
+
+**STATUS `2026-12-18` (blind doc review) — THE ASK IS ANSWERED IN THE SHIPPED GUIDE.** `docs/guides/modules.md` §2 (the
+INSTALLED artifact, `app/node_modules/provident-electron/docs/guides/modules.md`, lines 98-101) now carries *"Where a log line
+lands, stated (`D-89`, `D-589`)"*: the main half's `ctx.log` reaches stderr as `[provident-main] module: <name>: <line>`, the
+client half's reaches the renderer console ONLY — *"a battery that greps the child's stderr sees nothing from a client half; read
+the renderer console through CDP (`Runtime.consoleAPICalled`), and never read an empty stderr as 'no events'."* No behaviour moved
+(a client log still does not cross a process boundary, which is the design). The entry stays for the record; nothing is owed
+upstream.
 
 **STATUS `2026-12-17` (P21) — OBSERVED on `provident-electron@0.2.1`, documentation gap (not patched).** `modules/*` clients call
 `ctx.log(...)` freely (`provident-stage` logs `stage-rendered-settle`, `settle-page-focus`, `surfaces-missing`; the shell logs
@@ -433,6 +570,14 @@ obligation; or add `capabilities.events`/`subscriptions` so a dependency is revi
 
 ## D-60 — MED (render surface / assembly): an incremental stage apply can mint the authored forest OUTSIDE its page, leaving the page EMPTY
 
+**STATUS `2026-12-18` (blind doc review) — STILL REPRODUCIBLE ON THE PUBLISHED `0.3.0`, WITH A NEW WITNESS.** Measured on the
+assembled app: with the graph view's tab focused, the FIRST paint left `stage-graph` at **34 px** with `graph-viewport` standing
+**outside** it (page height 34, viewport at `y=720`, `elementFromPoint` at the HUD's centre → `null`) — and one further
+`graph_show` put the forest back inside the page (page height **664**, viewport `y=315`, HUD hit-testable) with no reload. The
+second witness is host-reachable without an agent: a `stage_surface {mode}` round-trip followed by a mode press leaves the overlay
+row parented to `app` and the chips **74 px** below the stage's bottom edge (see **D-95**). **Nothing is fixed upstream and the
+consumer workaround stands** (re-show after a composition; re-assert the page before a gesture).
+
 **STATUS `2026-12-15` — OBSERVED on `provident-electron@0.1.9`, NOT patched (foundation-owned).** With the graph view's tab focused, the
 page `stage-graph` inside `#stage` becomes an EMPTY `<section>` (height 34 px) while the four authored roots (`graph-title`,
 `graph-status`, `graph-controls`, `graph-viewport`) stand as direct children of the app root `#app` at `y=720` — below the 980×720
@@ -591,9 +736,11 @@ the two behaviours are not read as one.
 scope is DECLARED. **What stays source-only by design:** `docs/L1`, `docs/L2`, `docs/L3` and `docs/specs` — the release check
 forbids them and the installed package carries no such directory (asserted). Every guide citation in the ACTIVE trackers now
 resolves inside the artifact; the design-scope citations (`docs/specs/*.md`, `docs/FORKER.md`, `docs/decisions.md`) remain
-SOURCE-TREE pointers by necessity and are read as such. **Rows: `verify:paths` 19 → 25** (+6: the three guides exist and are
-non-empty; `files` declares the guide scope and no design scope; the design scopes are ABSENT from the artifact; every guide an
-active tracker cites resolves in the installed package; the D-65 row below names the installed path). **RED on `0.2.1`:** 3 of the
+SOURCE-TREE pointers by necessity and are read as such. **Rows: `verify:paths` 19 → 24** ⟨CORRECTED `2026-12-18` (blind doc review): the battery reads **24**, not the 25 filed
+here — the five additions are the three guides exist and are non-empty; `files` declares the guide scope and no design scope;
+the design scopes are ABSENT from the artifact; every guide an active tracker cites resolves in the installed package; and the
+D-65 row names the installed path. `19 + 5 = 24`, measured twice on this box; the as-filed "25 (+6)" was an arithmetic slip,
+kept here beside its correction (`RCA-8(c)`).⟩ **RED on `0.2.1`:** 3 of the
 6 red (no `docs/` in the package, no `docs/guides` in `files`, `forking.md` unresolvable); the scope row passed vacuously
 there (a package with no `docs/` carries no design scope either) and the citation-form row was green on arrival.
 
@@ -712,7 +859,16 @@ still refuses `cascade-stale`. Measured: two-boot relaunch reads the committed b
 `commitRevision:3`), `cascade-persist` **10/10**, corpus-unit **84/84** (20 new), `verify` **820/820**; no run logs `cascades record write
 threw`.
 
-## D-80 — MED (PACKAGE, diagnostics): the store crossing's refusal is UNPRINTABLE, and a JSON record with a `null` member cannot be written as a value
+## D-80 — **BOTH HALVES ANSWERED `2026-12-18` (the printable rethrow since `0.1.12`, the `null` rule in the shipped guide)** — MED (PACKAGE, diagnostics): the store crossing's refusal is UNPRINTABLE, and a JSON record with a `null` member cannot be written as a value
+
+**STATUS `2026-12-18` (blind doc review) — ANSWERED, each half by the artefact it was filed against.** (a) **Printable:** the
+crossing now rethrows a non-`Error` refusal as an `Error` naming the status, the message and the address, with the original on
+`.refusal`/`.cause` — the deployed `runtime/main/main.mjs` carries the `.refusal =` construction, and
+`docs/guides/modules.md` §4.1 states it (*"since `0.1.12` … so `'… threw: ' + error` reads"*). (b) **The `null` rule** is a
+DOCUMENTED CONTRACT, not a defect: the same section states *"A store VALUE is a string, a boolean, a finite number, a plain
+object or an array — never `null`"* with the JSON-string-leaf route (`D-565`, `D-80`). What remains is the module's own log
+style: a refusal returned as a VALUE is still a plain object by design (log `answer.reason`, do not concatenate it), so the
+corpus's `[object Object]` line is the module's to fix, not the package's.
 
 **STATUS `2026-12-17` (P21) — UNCHANGED by `0.2.1` (measured).** The store crossing still refuses with a plain object: the
 renderer console on our app carries `astrographer-corpus: corpus-view constraint refused: [object Object]` on every boot, so D-79's

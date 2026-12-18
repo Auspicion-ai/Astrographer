@@ -67,7 +67,170 @@ function send(method, params = {}) {
 let evaluates = 0
 const evaluate = async (expression) => { evaluates += 1; return (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.result?.value }
 
+// ══ D-95 UNIT: THE RICH ROUTE DELIVERS THE MODEL, AND A BLANK NEVER OVERWRITES A MODEL ═══════════════════════════
+// LAYER (RCA-12): the ENVELOPE/PURE layer — the DEPLOYED artifacts' halves, evaluated against fake hosts. Two facts are
+// assertable here, and they are the two links of D-95's chain:
+//   (i)  the STAGE's routing (`routeFor` through `deliver`) hands the html editor the document it HOLDS. For a MARKDOWN
+//        document the record's html is EMPTY BY DESIGN (the shell's markdown save clears it: the body is the truth), so the
+//        rich arm's value must be the UP-CONVERSION of the text — the conversion the receipt already names. Measured
+//        before the fix: `editor-set {html:''}`, which the html editor adopted, announced, and the shell saved as
+//        `body:''` over the open document (243 → 0 characters).
+//   (ii) the HTML editor's MODEL refuses a blank set over a standing document BY NAME, on the TOOL route and on the stage's
+//        own event route — the invariant the rendered arm's DOM door already held, applied to every way in.
+// The ASSEMBLED sequence is the live block below (`D-95 live`); this block is the layer where the value was manufactured.
+const d95Artifact = (name) => JSON.parse(readFileSync(join(RUNTIME, 'modules', name), 'utf8'))
+const d95Half = (artifact, half = 'entry') => new Function(`"use strict"; return (${artifact[half]});`)()
+const d95Tick = async (turns = 8) => { for (let i = 0; i < turns; i += 1) await new Promise((done) => setTimeout(done, 0)) }
+
+/** The STAGE's client half against a fake host: the bus is real, the paint is a recorded author call, the page-scoped
+ *  handles all answer, so `settleSurfaces` completes on its first attempt and `deliver()` runs exactly as it does in the
+ *  app. */
+function d95StageHarness() {
+  const handlers = new Map()
+  const emissions = []
+  const authored = []
+  const app = {
+    events: {
+      on(name, fn) { const key = String(name); if (!handlers.has(key)) handlers.set(key, []); handlers.get(key).push(fn) },
+      emit(name, data, meta) { emissions.push({ name: String(name), data, meta }) },
+    },
+    action() { /* a template action: not this row's subject */ },
+    log() { /* the stage's own console log: not this row's subject */ },
+    // THE WORKSPACE RECORD THE SETTING READ ANSWERS: the stage routes by the SETTING, so the fake host answers the
+    // record the app would hold (a fake that answered nothing would reset the mode to 'read' on its own first turn).
+    store: { readTiered() { return Promise.resolve({ stageMode: { value: 'markdown' } }) } },
+    graph() { return { status: 'accepted' } },
+    node(args) { return { nodeId: 'wire-' + String(args && args.nodeId) } },
+    tabs: {
+      focus() { return Promise.resolve({ status: 'committed' }) },
+      open() { return Promise.resolve({ status: 'committed', id: 'row-runtime-doc' }) },
+      close() { return Promise.resolve({ status: 'closed' }) },
+    },
+    render: {
+      stage(id) {
+        return { author(forest) { authored.push({ id, nodes: Array.isArray(forest) ? forest.length : 0 }); return { status: 'accepted', revision: authored.length } } }
+      },
+    },
+  }
+  d95Half(d95Artifact('provident-stage.json'), 'client')(app)
+  return {
+    authored,
+    deliver(name, data) { for (const fn of handlers.get(String(name)) ?? []) fn({ name: String(name), data }) },
+    emitted(name) { return emissions.filter((row) => row.name === String(name)).map((row) => row.data) },
+  }
+}
+
+/** The HTML editor's MAIN half (its tools) and CLIENT half (the stage's set route) against fake contexts. */
+function d95HtmlEntry() {
+  const tools = new Map()
+  const events = new Map()
+  d95Half(d95Artifact('provident-editor-html.json'), 'entry')({
+    tool(name, fn) { tools.set(String(name), fn) },
+    events: {
+      on(name, fn) { const key = String(name); if (!events.has(key)) events.set(key, []); events.get(key).push(fn) },
+      emit() { /* the answer is the tool's, not the bus's */ },
+    },
+    log() {},
+  })
+  return { tools, events }
+}
+function d95HtmlClient() {
+  const events = new Map()
+  const actions = new Map()
+  const logs = []
+  const announcements = []
+  d95Half(d95Artifact('provident-editor-html.json'), 'client')({
+    events: {
+      on(name, fn) { const key = String(name); if (!events.has(key)) events.set(key, []); events.get(key).push(fn) },
+      emit(name, data) { if (String(name) === 'editor-changed') announcements.push(data) },
+    },
+    action(name, fn) { actions.set(String(name), fn) },
+    log(line, detail) { logs.push([String(line), String(detail ?? '')]) },
+  })
+  return {
+    actions,
+    logs,
+    announcements,
+    deliver(name, data) { for (const fn of events.get(String(name)) ?? []) fn({ name: String(name), data }) },
+  }
+}
+
 try {
+  // ---- D-95 UNIT ROWS (they run before the boot; they need no app) ----------------------------------------------
+  {
+    // THE LOSS CHAIN, LINK BY LINK, ON THE PURE LAYER: (1) a markdown document opens in the setting's mode; (2) the operator's
+    // keystroke reaches the stage as the editor's report; (3) the SHELL's save echoes back as a corpus record whose body is
+    // that edit and whose html is EMPTY (a markdown save carries the body only, so the record's html is cleared — a FACT);
+    // (4) the mode switch to rich routes the surface. The old route handed the html editor the record's emptiness.
+    const h = d95StageHarness()
+    const body = 'A markdown document: its body is the record, its html is derived.'
+    h.deliver('module:provident-stage.stage-set', { documentId: 'd95-md', title: 'D95 markdown', summary: '', body, render: 'markdown' })
+    await d95Tick()
+    h.deliver('stage-rendered', { nodeId: 'stage-doc', revision: h.authored.length })
+    await d95Tick()
+    const markdownSet = h.emitted('editor-set').pop()
+    // (2) the typed edit, as the editor reports it, and (3) the shell's save echo with no html in the record.
+    const typed = body + 'Q'
+    h.deliver('module:provident-editor-markdown.editor-changed', { module: 'provident-editor-markdown', documentId: 'd95-md', text: typed, caret: typed.length, scroll: 0, mode: 'markdown', dirty: true })
+    await d95Tick()
+    h.deliver('module:astrographer-corpus.corpus-changed', { changed: [{ id: 'd95-md', title: 'D95 markdown', body: typed }] })
+    await d95Tick()
+    // (4) the mode switch.
+    h.deliver('module:astrographer-shell.mode-applied', { ok: true, mode: 'rich' })
+    await d95Tick()
+    h.deliver('stage-rendered', { nodeId: 'stage-doc', revision: h.authored.length })
+    await d95Tick()
+    const richSet = h.emitted('editor-set').pop()
+    check('D-95 unit: the MARKDOWN route hands the markdown editor the record\'s body (the surface the setting routes)',
+      markdownSet?.editor === 'provident-editor-markdown' && markdownSet?.text === body,
+      JSON.stringify({ editor: markdownSet?.editor ?? null, text: String(markdownSet?.text ?? '').slice(0, 60) }).slice(0, 220))
+    check('D-95 unit: after a markdown save echo (the record carries NO html) the RICH route hands the html editor the UP-CONVERTED text — never the emptiness that emptied the record',
+      richSet?.editor === 'provident-editor-html' && richSet?.flag === 'markdown' && typeof richSet?.html === 'string'
+        && richSet.html !== '' && /<p>/.test(richSet.html) && richSet.html.replace(/<[^>]*>/g, '').includes('A markdown document')
+        && richSet.html.replace(/<[^>]*>/g, '').includes('Q'),
+      JSON.stringify({ editor: richSet?.editor ?? null, flag: richSet?.flag ?? null, html: String(richSet?.html ?? '').slice(0, 120), length: String(richSet?.html ?? '').length }).slice(0, 320))
+  }
+  {
+    const e = d95HtmlEntry()
+    const set = (args) => e.tools.get('editor_set')(args)
+    const seeded = set({ documentId: 'd95-doc', html: '<p>the standing document</p>' })
+    const blank = set({ documentId: 'd95-doc', html: '' })
+    const blankText = set({ documentId: 'd95-doc', text: '' })
+    const after = e.tools.get('editor_read')({ documentId: 'd95-doc' })
+    check('D-95 unit: editor_html_set carrying html:\'\' over a standing document is REFUSED BY NAME (blank-over-content) and the model is intact',
+      seeded.status === 'applied' && blank.status === 'refused' && blank.reason === 'blank-over-content'
+        && blankText.status === 'refused' && blankText.reason === 'blank-over-content'
+        && after.html === '<p>the standing document</p>' && after.text === 'the standing document',
+      JSON.stringify({ seeded: seeded.status, blank: [blank.status, blank.reason], blankText: [blankText.status, blankText.reason], after: String(after.html ?? '').slice(0, 60) }).slice(0, 320))
+    const emptyFirst = set({ documentId: 'd95-empty', html: '' })
+    const emptyRead = e.tools.get('editor_read')({ documentId: 'd95-empty' })
+    check('D-95 unit: an EMPTY document may still be set empty (the refusal is blank-over-CONTENT, never a blanket refusal)',
+      emptyFirst.status !== 'refused' && emptyRead.html === '',
+      JSON.stringify({ status: emptyFirst.status, html: String(emptyRead.html ?? '') }).slice(0, 200))
+  }
+  {
+    const c = d95HtmlClient()
+    const setStanding = (html) => c.deliver('module:provident-stage.editor-set', { editor: 'provident-editor-html', documentId: 'd95-doc', html, pageId: 'stage-doc' })
+    setStanding('<p>the standing document</p>')
+    const afterFirst = c.announcements.length
+    setStanding('')
+    const afterBlank = c.announcements.length
+    setStanding('<p>the standing document</p>')
+    const afterSame = c.announcements.length
+    const named = c.logs.filter(([line]) => line === 'blank-over-content').length
+    // THE OPERATOR'S OWN DOOR STILL ANNOUNCES, AND IT SAYS IT IS AN EDIT (the report shape the shell turns into a write).
+    const edit = c.actions.get('editor-html-source-set')(null, '<p>typed by the operator</p>')
+    const afterEdit = c.announcements.length
+    const editReport = c.announcements[c.announcements.length - 1]
+    check('D-95 unit: the stage\'s OWN set route refuses the blank by name and keeps the model (the same standing value re-set answers "unchanged", so nothing was adopted)',
+      afterFirst === 1 && afterBlank === 1 && afterSame === 1 && named === 1,
+      JSON.stringify({ announcements: [afterFirst, afterBlank, afterSame], named }).slice(0, 200))
+    check('D-95 unit: a SET is reported as an ADOPTION (adopted:true) and an operator edit as an EDIT (adopted:false) — the distinction the record writer and the stage route on',
+      afterEdit === 2 && edit?.status === 'applied' && editReport?.adopted === false
+        && c.announcements[0]?.adopted === true && /typed by the operator/.test(String(editReport?.text ?? '')),
+      JSON.stringify({ counts: [afterFirst, afterBlank, afterSame, afterEdit], adoption: c.announcements[0]?.adopted ?? null, edit: editReport?.adopted ?? null, editStatus: edit?.status ?? null }).slice(0, 280))
+  }
+
   await cdp()
   // **THE PAGE IS DRIVEN AS THE FOCUSED PAGE, AND THAT IS A MEASURED HARNESS FACT, NOT A BEHAVIOUR CHANGE** (test hygiene,
   // the sibling of D-61): on a window that does not hold the compositor's focus, `Input.dispatchMouseEvent` of type
@@ -2223,6 +2386,215 @@ try {
       s1Reopened?.html === 'block' && (s1Reopened?.htmlHeight ?? 0) > 0 && s1ReopenedRead?.setting?.mode === 'rich' && s1ReopenedRead?.mode === 'rich',
       JSON.stringify({ html: s1Reopened?.html, htmlHeight: s1Reopened?.htmlHeight, mode: s1ReopenedRead?.mode ?? null, setting: s1ReopenedRead?.setting ?? null, value: s1Reopened?.value }).slice(0, 360))
   }
+
+  // ══ D-95 LIVE: A MODE SWITCH AFTER A SURFACE ROUND TRIP MUST NOT EMPTY THE OPEN DOCUMENT ═════════════════════════
+  // THE OPERATOR'S SEQUENCE, ON THE ASSEMBLED APP (the blind pass that found it): open a markdown document → type one
+  // character into the rendered surface → toggle to Source → toggle back to WYSIWYG → press the settings pane's HTML
+  // option. Measured BEFORE the fix: the corpus body went 243 → 0 characters, the html surface painted nothing, the
+  // markdown SOURCE arm was emptied, and the markdown MODEL still held 243 — the durable record was overwritten while the
+  // editor's memory stood, so a re-open could not recover it. The same sequence WITHOUT the keystroke was harmless, which
+  // is why the typed edit is the trigger: it is the save whose echo clears the record's html.
+  // WHAT THIS BLOCK ASSERTS: after the mode press the corpus body is UNCHANGED, the html surface paints a document, the
+  // html model holds it, the markdown model is intact, and a close/re-open still shows the typed character (the durable
+  // record, not the editor's memory). And the companion: after a TOOL-driven `stage_surface` round trip the overlay row
+  // stands INSIDE its page and both chips sit on the stage's bottom edge (D-60's class, reached through the surface
+  // contract) — measured, never assumed (RCA-12).
+  {
+    const d95Call = w1Call
+    const d95Press = async (id) => await evaluate(`(() => {
+      const el = document.getElementById(${JSON.stringify(id)})
+      if (!el) return null
+      el.scrollIntoView({ block: 'center' })
+      const r = el.getBoundingClientRect()
+      if (r.width <= 0 || r.height <= 0) return null
+      const x = Math.round(r.x + r.width / 2)
+      const y = Math.round(r.y + r.height / 2)
+      const hit = document.elementFromPoint(x, y)
+      return { x, y, hit: hit ? (hit.id || hit.tagName) : null }
+    })()`).then(async (box) => {
+      if (box === null) return null
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 })
+      await sleep(60)
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 })
+      await sleep(450)
+      return box
+    })
+    const d95PressRow = async (title) => {
+      const id = await evaluate(`(() => {
+        const rows = [...document.querySelectorAll('[id^="corpus-nav-slot-"]')]
+        const found = rows.find((row) => String(row.textContent || '').trim() === ${JSON.stringify(title)})
+        return found ? found.id : null
+      })()`)
+      if (id === null) return null
+      return await d95Press(id)
+    }
+    const d95Dom = () => evaluate(`(() => {
+      const page = document.getElementById('stage-doc')
+      const pick = (id) => (page ? page.querySelector('[id="' + id + '"]') : null) || document.getElementById(id)
+      const text = (id) => { const el = pick(id); return el ? String(el.textContent || '').length : null }
+      const display = (id) => { const el = pick(id); return el ? getComputedStyle(el).display : null }
+      const value = (id) => { const el = pick(id); return el ? String(el.value) .length : null }
+      const row = pick('stage-shell-overlays')
+      const chip = (id) => { const el = pick(id); if (!el) return null; const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), parent: el.offsetParent ? el.offsetParent.id : null } }
+      const stage = document.getElementById('stage')
+      return {
+        pageInApp: page ? (page.parentElement ? page.parentElement.id : null) : null,
+        pageChildren: page ? page.children.length : null,
+        pageStanding: page !== null && row !== null && page.contains(row),
+        rowParent: row ? (row.offsetParent ? row.offsetParent.id : null) : null,
+        chips: { mode: chip('stage-shell-mode'), status: chip('stage-shell-status') },
+        stageBottom: stage ? Math.round(stage.getBoundingClientRect().bottom) : null,
+        mdSurface: { text: text('editor-md-surface'), display: display('editor-md-surface') },
+        htmlSurface: { text: text('editor-html-surface'), display: display('editor-html-surface') },
+        mdSource: { length: value('editor-md-source'), display: display('editor-md-source') },
+        htmlSource: { length: value('editor-html-source'), display: display('editor-html-source') },
+        title: (document.getElementById('stage-shell-title') || {}).textContent || null,
+      }
+    })()`)
+    const d95State = async () => {
+      const doc = await d95Call('module:astrographer-corpus.rag_get_document', { documentId: 'home' })
+      const md = await d95Call('module:provident-editor-markdown.editor_read', { documentId: 'home' })
+      const html = await d95Call('module:provident-editor-html.editor_read', { documentId: 'home' })
+      const stage = await d95Call('module:provident-stage.stage_read', {})
+      const dom = await d95Dom()
+      return {
+        body: String(doc?.document?.body ?? ''),
+        recordHtml: String(doc?.document?.html ?? ''),
+        mdText: String(md?.text ?? ''),
+        htmlModel: String(html?.html ?? ''),
+        htmlText: String(html?.text ?? ''),
+        mode: stage?.mode ?? null,
+        surfaceMode: stage?.surfaceMode ?? null,
+        documentId: stage?.documentId ?? null,
+        dom,
+      }
+    }
+    const d95Wait = async (predicate, timeoutMs = 15_000, label = 'state') => {
+      const deadline = Date.now() + timeoutMs
+      let last = await d95State()
+      while (Date.now() < deadline && !predicate(last)) { await sleep(250); last = await d95State() }
+      if (!predicate(last)) console.log(`[verify-rich-caret] D-95: '${label}' did not settle — ${JSON.stringify({ mode: last?.mode, surfaceMode: last?.surfaceMode, documentId: last?.documentId, body: last?.body?.length, dom: last?.dom }).slice(0, 600)}`)
+      return last
+    }
+    const d95ModePress = async (mode) => {
+      const pressed = await d95Press(`settings-stage-mode-${mode}`)
+      return await d95Wait((held) => held?.mode === mode, 15_000, `mode ${mode}`).then((held) => ({ pressed, held }))
+    }
+
+    // (0) MARKDOWN, AND THE Home DOCUMENT OPENED BY A REAL TREE PRESS (the blind pass's own door).
+    const d95Md = await d95ModePress('markdown')
+    const d95HomePress = await d95PressRow('Home')
+    const d95Opened = await d95Wait((held) => held?.documentId === 'home' && String(held?.dom?.title ?? '').trim() === 'Home'
+      && held?.dom?.mdSurface?.display === 'block' && (held?.dom?.mdSurface?.text ?? 0) > 100, 20_000, 'the Home document open')
+    const d95Baseline = d95Opened?.body ?? ''
+    check('D-95 live: a real press on the tree opens the markdown document on the stage (the sequence\'s own first step)',
+      d95Md.held?.mode === 'markdown' && d95HomePress !== null && d95Opened?.documentId === 'home'
+        && String(d95Opened?.dom?.title ?? '').trim() === 'Home' && d95Opened?.dom?.mdSurface?.display === 'block' && d95Baseline.length > 100,
+      JSON.stringify({ md: d95Md.held?.mode ?? null, pressed: d95HomePress, documentId: d95Opened?.documentId ?? null, title: d95Opened?.dom?.title ?? null, body: d95Baseline.length }).slice(0, 320))
+
+    // (1) THE TYPED EDIT (the trigger): a real press INSIDE the rendered document, then one real keystroke.
+    const d95SurfacePoint = await evaluate(`(() => {
+      const page = document.getElementById('stage-doc')
+      const surface = (page ? page.querySelector('[id="editor-md-surface"]') : null) || document.getElementById('editor-md-surface')
+      if (!surface) return null
+      const paragraph = [...surface.querySelectorAll('p')].find((node) => String(node.textContent || '').length > 40)
+      const target = paragraph || surface
+      const r = target.getBoundingClientRect()
+      if (r.width < 40 || r.height <= 0) return null
+      const x = Math.round(r.x + Math.min(60, r.width * 0.4))
+      const y = Math.round(r.y + r.height / 2)
+      return { x, y, hit: (document.elementFromPoint(x, y) || {}).id || null, focusedBefore: document.activeElement === surface }
+    })()`)
+    if (d95SurfacePoint === null) fail('D-95 live: the rendered markdown surface offers a point to press (the sequence has no arm to type into)')
+    else {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: d95SurfacePoint.x, y: d95SurfacePoint.y, button: 'left', clickCount: 1 })
+      await sleep(60)
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: d95SurfacePoint.x, y: d95SurfacePoint.y, button: 'left', clickCount: 1 })
+      await sleep(400)
+      await send('Input.insertText', { text: 'Q' })
+    }
+    const d95Typed = await d95Wait((held) => held?.body.includes('Q') && held?.body.length === d95Baseline.length + 1, 15_000, 'the typed Q saved')
+    check('D-95 live: one real keystroke in the rendered document reaches the RECORD (the save lands — this is what makes the echo clear the record\'s html)',
+      d95Typed?.body.length === d95Baseline.length + 1 && d95Typed.body.includes('Q') && d95Typed?.mdText === d95Typed.body,
+      JSON.stringify({ body: d95Typed?.body?.length, baseline: d95Baseline.length, model: d95Typed?.mdText?.length }).slice(0, 240))
+
+    // (2)-(3) THE SURFACE ROUND TRIP, BY REAL PRESSES ON THE AUTHORED TOGGLE.
+    const d95ToggleOnce = async () => {
+      await d95Press('stage-surface-toggle')
+      return await d95Wait((held) => held?.surfaceMode === 'source', 12_000, 'the source arm')
+    }
+    const d95SourceArm = await d95ToggleOnce()
+    await d95Press('stage-surface-toggle')
+    const d95BackToWysiwyg = await d95Wait((held) => held?.surfaceMode === 'wysiwyg' && (held?.dom?.mdSurface?.text ?? 0) > 100, 12_000, 'the rendered arm again')
+    check('D-95 live: the toggle round trip keeps the document in BOTH arms (source holds the model, WYSIWYG renders it)',
+      d95SourceArm?.dom?.mdSource?.display === 'block' && (d95SourceArm?.dom?.mdSource?.length ?? 0) === d95Typed?.mdText?.length
+        && d95BackToWysiwyg?.dom?.mdSurface?.display === 'block' && (d95BackToWysiwyg?.dom?.mdSurface?.text ?? 0) >= d95Typed?.body.length
+        && d95BackToWysiwyg?.body === d95Typed?.body,
+      JSON.stringify({ sourceLength: d95SourceArm?.dom?.mdSource?.length, model: d95Typed?.mdText?.length, rendered: d95BackToWysiwyg?.dom?.mdSurface?.text, body: d95BackToWysiwyg?.body?.length }).slice(0, 320))
+
+    // (4) THE MODE PRESS. THIS IS THE LOSS.
+    const d95Rich = await d95ModePress('html')
+    const d95AfterMode = await d95Wait((held) => held?.mode === 'rich' && (held?.dom?.htmlSurface?.text ?? 0) > 100, 20_000, 'the rich arm standing after the mode press')
+    check('D-95 live: the mode press does NOT empty the corpus record (the body is the pre-switch body, and the typed character is in it)',
+      d95AfterMode?.body === d95Typed?.body && d95AfterMode?.body?.length === d95Baseline.length + 1 && d95AfterMode.body.includes('Q'),
+      JSON.stringify({ after: d95AfterMode?.body?.length, before: d95Typed?.body?.length, recordHtml: d95AfterMode?.recordHtml?.length }).slice(0, 240))
+    check('D-95 live: the html surface PAINTS the document after the mode press (a blank DOM read never overwrote the model — measured: it painted 0 characters before the fix)',
+      d95AfterMode?.dom?.htmlSurface?.display === 'block' && (d95AfterMode?.dom?.htmlSurface?.text ?? 0) >= d95Baseline.length
+        && (d95AfterMode?.dom?.htmlSurface?.text ?? 0) >= (d95AfterMode?.body?.length ?? 0),
+      JSON.stringify({ display: d95AfterMode?.dom?.htmlSurface?.display, painted: d95AfterMode?.dom?.htmlSurface?.text, body: d95AfterMode?.body?.length }).slice(0, 240))
+    check('D-95 live: the html MODEL holds the document and the markdown model is intact (the record was the only thing that used to be overwritten)',
+      (d95AfterMode?.htmlModel?.length ?? 0) > 0 && d95AfterMode.htmlText.includes('Q')
+        && d95AfterMode?.mdText === d95Typed?.mdText && d95AfterMode.mdText.length === d95Baseline.length + 1
+        && (d95AfterMode?.dom?.mdSource?.length ?? 0) > 0,
+      JSON.stringify({ htmlModel: d95AfterMode?.htmlModel?.length, htmlText: d95AfterMode?.htmlText?.length, mdModel: d95AfterMode?.mdText?.length, mdSource: d95AfterMode?.dom?.mdSource?.length }).slice(0, 320))
+
+    // (5) THE DURABLE RECORD: a close/re-open shows the text (the editor's memory is not the record).
+    const d95ReopenMode = await d95ModePress('markdown')
+    await d95Call('module:provident-stage.stage_show', { page: 'workspace' })
+    await sleep(900)
+    await d95Call('module:provident-stage.stage_show', { page: 'document' })
+    const d95Reopened = await d95Wait((held) => held?.documentId === 'home' && (held?.dom?.mdSurface?.text ?? 0) > 100, 20_000, 'the re-opened document')
+    check('D-95 live: after a close/re-open the record STILL carries the typed character and the surface shows it (the loss was durable before the fix)',
+      d95ReopenMode.held?.mode === 'markdown' && d95Reopened?.body === d95Typed?.body && d95Reopened.body.includes('Q')
+        && (d95Reopened?.dom?.mdSurface?.text ?? 0) >= d95Baseline.length,
+      JSON.stringify({ mode: d95ReopenMode.held?.mode ?? null, body: d95Reopened?.body?.length, painted: d95Reopened?.dom?.mdSurface?.text, title: d95Reopened?.dom?.title }).slice(0, 300))
+
+    // (6) THE COMPANION (D-60's class, reached through the surface contract): a TOOL-driven `stage_surface` round trip must
+    // leave the page's own overlay row inside the page and both chips on the STAGE's bottom edge. Measured before the fix:
+    // the row was parented to `app` and the chips painted 74 px BELOW the stage's bottom.
+    const d95Flip = async (mode) => {
+      const answer = await d95Call('module:provident-stage.stage_surface', { mode })
+      await d95Wait((state) => state?.surfaceMode === mode, 12_000, `surface ${mode}`)
+      // THE SETTLE IS POLLED, NOT SLEPT ON (D-61's rule): the paint, its apply and the host's composition each land a turn
+      // later, and the module re-shows a page whose forest landed outside it. The row asserts the SETTLED state, and the
+      // settle is read from the DOM (the page holds its own overlay row), never from the bus — the bus cannot see this.
+      const deadline = Date.now() + 8_000
+      let sample = await d95Dom()
+      while (Date.now() < deadline && sample?.pageStanding !== true) { await sleep(250); sample = await d95Dom() }
+      return { answer, sample }
+    }
+    const d95Samples = []
+    for (let round = 0; round < 3; round += 1) {
+      const source = await d95Flip('source')
+      d95Samples.push({ step: `r${round + 1} source`, ...source.sample })
+      const wysiwyg = await d95Flip('wysiwyg')
+      d95Samples.push({ step: `r${round + 1} wysiwyg`, ...wysiwyg.sample })
+    }
+    console.log(`[verify-rich-caret] D-95 companion: ${JSON.stringify(d95Samples.map((sample) => ({ step: sample.step, standing: sample.pageStanding, rowParent: sample.rowParent, pageChildren: sample.pageChildren, chips: [sample.chips?.mode?.bottom, sample.chips?.status?.bottom], stageBottom: sample.stageBottom }))).slice(0, 1200)}`)
+    const d95Broken = d95Samples.filter((sample) => sample.pageStanding !== true || sample.rowParent === 'app')
+    check('D-95 live: after a `stage_surface` round trip the overlay row STANDS INSIDE its page (never parented to the app root)',
+      d95Broken.length === 0, JSON.stringify(d95Broken.map((sample) => ({ step: sample.step, standing: sample.pageStanding, rowParent: sample.rowParent, pageChildren: sample.pageChildren }))).slice(0, 480))
+    const d95OffEdge = d95Samples.filter((sample) => sample.chips?.mode === null || sample.chips?.status === null
+      || Math.abs((sample.chips.mode.bottom ?? -999) - (sample.stageBottom ?? -1000)) > 2
+      || Math.abs((sample.chips.status.bottom ?? -999) - (sample.stageBottom ?? -1000)) > 2)
+    check('D-95 live: both chips sit within 2 px of the stage\'s bottom edge after every flip (measured 74 px BELOW it before the fix)',
+      d95OffEdge.length === 0, JSON.stringify(d95OffEdge.map((sample) => ({ step: sample.step, chips: sample.chips, stageBottom: sample.stageBottom }))).slice(0, 480))
+    const d95Final = await d95State()
+    check('D-95 live: the surface round trips left the record UNTOUCHED (the body still carries the typed character)',
+      d95Final?.body === d95Typed?.body && d95Final.body.includes('Q'),
+      JSON.stringify({ body: d95Final?.body?.length, before: d95Typed?.body?.length }).slice(0, 200))
+  }
+
 
   // ══ S2: THE DOCUMENT PAGE'S CHROME, LIVE — THE VERTICAL SPACE IS ACTUALLY RETURNED ═══════════════════════════
   // The operator's words: the status and mode lines "take up too much vertical space" — so they become SMALL-FONT

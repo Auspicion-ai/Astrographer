@@ -1,3 +1,158 @@
+## HUNDRED-AND-FORTY-NINTH UPDATE — **D-95 CLOSED: the empty write is traced to the stage's own rich route (the conversion the receipt named was never performed), the invariant now stands on the editor's model, an ADOPTION is no longer an EDIT, and the page is MEASURED after every settle** (2026-12-18)
+
+**The unit.** One host-side data-loss defect, tests first, on the shipped app: `DEFECTS.md` **D-95** (HIGH) — with `stageMode:
+markdown` and a document open, *type one character → toggle the surface arm to Source → toggle back → press the settings pane's HTML
+option* wrote an **EMPTY body** over the open document (corpus `body` 243 → **0**, the html arm painting 0 characters, the markdown
+source arm emptied, the markdown MODEL still holding 243, and a re-open unable to recover anything). The same sequence without the
+keystroke was harmless; the typed edit was the trigger.
+
+**1 — THE ORIGIN, INSTRUMENTED (not guessed).** Named log lines were added to the three candidate writers, the app was deployed and
+the operator's sequence re-driven over MCP + CDP; the markers are quoted in `DEFECTS.md` D-95 and were removed after the
+measurement. The chain, in the order it happens:
+
+1. `provident-editor-markdown` reports the keystroke; `provident-stage`'s `EDITOR_MD_CHANGED` handler adopts the text and derives
+   `current.html = textToHtml(text)` (`md-changed-adopt text 243 html 250`).
+2. The shell saves that report (`noteContent(id, text, '')` → `save {body, html:''}` — a markdown save carries the body only) and the
+   record echoes back; the stage's own-echo branch takes the record's **empty** html over its 250-character derived html
+   (`echo-body-equal heldBody 243 heldHtml 0 currentHtml 250` → `echo-after currentHtml 0`). **This is why the keystroke is the
+   trigger**: it is the save whose echo carries `html:''`.
+3. The mode press → `repaintForMode()` → `paintDocument()` → `settleSurfaces()` → `deliver()` → **`routeFor(current, 'rich').value`**,
+   which read `mode === 'rich' ? doc.html : doc.text` — the empty html, while the same function's `conversion` already said
+   `text-to-html` (`deliver mode rich editor provident-editor-html value 0 modelHtml 0 modelText 243`).
+4. `provident-editor-html`'s `applyTo` adopted the blank (the blank-over-content rule existed only on the rendered arm's DOM door) and
+   announced `{html:'', text:''}` (`html-apply incomingHtml 0 beforeHtml 0 status applied changed true`).
+5. The shell's save wrote `body:''` over the record (`note-content doc home body 0 html 0 heldBody 243 heldHtml 0`).
+
+**So the empty write originated in the STAGE (`routeFor`), not in the html editor's adoption and not in the shell's save route** —
+those two were the places that let a blank through.
+
+**2 — THE FIX, AT THREE LAYERS, ONE WRITER EACH.** (a) `provident-stage`'s `routeFor` now performs the conversion its receipt names:
+`doc.flag === 'html' ? doc.html : textToHtml(doc.text)`, and `lines` counts the DELIVERED document (the rich arm of a markdown
+document reported 0 lines before). A mode switch, an arm toggle and a first paint all hand the html editor the model. (b)
+`provident-editor-html`'s `applyTo` now refuses an EMPTY document over a standing model **by name** — `{status:'refused',
+reason:'blank-over-content'}` — comparing the TEXT (an empty string and `'<p></p>'` are the same empty document), and the client half
+repaints the standing model into the just-re-authored empty node so a refusal never trades a lost record for a blank surface (the
+refusal is logged with the document and the model size). Every path into the model is covered by that one place: the stage's
+`editor-set`, the raw-html source arm, the agent's `editor_set` and the main-half mirror. (c) **An ADOPTION is not an EDIT**: the
+html module's report says which it is (`adopted:true` for a set the STAGE handed the surface, `false` for the operator's own doors),
+and BOTH content consumers keep the position and skip the content — the STAGE does not take the document's FORMAT from a conversion,
+and the SHELL requests no record write. **That third clause was measured NECESSARY, not assumed**: with (a)+(b) alone the corpus body
+was already safe (243 held, the html arm painting 243), but `verify:rich`'s **D-72 live row** went RED — a mere visit to the rich
+surface stored the up-converted html in the record, the stage's `EDITOR_HTML_CHANGED` flipped the document's flag to `html`, and the
+markdown document's `read` arm had silently become the html one. Closing the write path made the promise *"a mode switch is a routing
+change, not a write"* true instead of a slogan. **The shell still does not refuse `body:''`**: that would also refuse a legitimate
+clear through the markdown SOURCE arm (which has no paint race), so the invariant belongs on the model doors, not on the writer the
+operator shares.
+
+**3 — THE PROVING ROWS (`verify:rich`, red first on the deployed artifact of that turn).** RED: **205 PASS / 11 FAIL**, the filed
+sequence reproduced verbatim (body 243 → 0 after the mode press; the html surface painting 0 characters; the html model 0; the
+markdown model intact at 243 with `editor-md-source` emptied; a re-open still 0; the overlay row at the app root on **6/6** flips
+with both chips **74 px** below the stage's bottom — 720 vs 646; and the node rows showing the rich route handing over `html: ""`).
+The rows that hold it now: **(a) node** — `editor_html_set` and the stage's own event route refuse `html:''` over a standing document
+with `blank-over-content` and keep the model, an EMPTY document may still be set empty, and a SET reports `adopted:true` while an
+operator edit reports `adopted:false`; **the route row** — after a markdown save echo (the record carries no html) the rich route
+hands the html editor the UP-CONVERTED text, never the emptiness; **(b) live** — the operator's exact five steps, asserting the
+corpus body **unchanged** after the mode press, the html surface painting the document, the html model holding it, the markdown model
+intact, and a close/re-open still showing the typed character; **(c) live (the companion)** — three tool-driven `stage_surface` round
+trips (six flips), the overlay row standing INSIDE `#stage-doc` and both chips within **2 px** of the stage's bottom at every flip.
+GREEN: `verify:rich` **217/217**, exit 0 — the sixteen D-95 rows (six node, ten live) among them, and every one of those that existed
+before the fix was RED (11 of 216 rows in the red run; the red phase also exposed a flaw in the node harness — it opened the document
+without the setting's mode — corrected so the row reproduces the echo chain end to end, and one ADOPTION row was added with the fix).
+
+**4 — THE COMPANION OWES THE FOUNDATION, AND IS FILED (FR-25).** After a TOOL-driven `stage_surface` round trip the page's forest
+lands at the **MOUNT ROOT**: `author()` answers `{status:'accepted', revision}`, the descriptor arrives with that revision and the
+right `nodeId`, every page-scoped handle resolves — and `#stage-doc` holds 0 children while the eleven authored roots stand as direct
+children of `#app` (row `offsetParent` `app`, both chips 74 px below the stage). Nothing refuses, so the module cannot see it from the
+bus. That is **D-60's class** reached through this module's own surface contract; the ask is
+`foundation-requests/FR-25-page-apply-target-at-mount-root.md` (resolve the target at apply time, or refuse by name, or state the
+condition on the descriptor). Until one lands, `provident-stage` MEASURES its page after every settle and re-shows it when the forest
+landed outside (the catalogue's own consumer arm), bounded at three attempts, each named `page-reassert attempt n`, with
+`refused: page-not-mine (<pageId>)` named in the status line if all three fail. **The MEASUREMENT POINT was measured too**: a first
+version checked the page on EVERY descriptor and produced three needless re-shows per flip (a COMPOSITION descriptor arrives while
+the host is re-minting the page, when an empty page is the transient state, not a break); the check is therefore taken only on OUR
+apply's descriptor (the one carrying this paint's revision), which reads **one re-show per real break** and no churn, and the
+operator's status line is written only by the final refusal (an intermediate attempt logs). Row (c) is what proves it, and the
+re-assert is deleted the day the host answers.
+
+**5 — WHAT HELD GREEN AROUND IT (TWO READINGS, BOTH KEPT).** The whole gate was run twice, sequentially, one instance at a time,
+every instance shut down: `typecheck`, `verify:paths`, `verify:corpus-unit`, `verify`, `verify:auth`, `verify:release`,
+`verify:cascade-persist`, `verify:event`, `verify:panes`, `verify:display`, `verify:rich`, `verify:gnosis`, `verify:template`, then
+`rm -rf profile && npm run check`.
+**CALM BOX (load 1.6–4.6):** paths **24/24** · corpus-unit **100/100** · verify **869 PASS / 1 FAIL** (exit 1) · auth **20/20** · release
+**44/44** (two boots) · cascade-persist **10/10** · event **15/15** · panes **4/4** · display **11/11** · rich **217/217** · gnosis
+**133/133** · template **14/14** · `rm -rf profile && npm run check` **893 PASS / 1 FAIL** (exit 1).
+**LOADED BOX (load 16–19 — the box was running two `rustc` builds, not this unit's):** the SAME legs read verify **863 PASS / 7 FAIL**
+and display **9 PASS / 2 FAIL**, and `rich` **217/217** green even there. The seven + two reds are the known load-class shapes, named:
+`rag_replace_in_corpus` (**D-92 item 3**, open), the retrieval-audit rows cascading from ONE `realm-timeout` refusal on the audit
+write (**D-93**'s retryable arm doing its job and the rows under it then reading 0 entries), the stage's empty-handoff note
+(`{"note":"opened storage"}` — a boot open landing late and overwriting the note, **D-70/D-77**'s race), and display's
+`{"status":"refused","reason":"realm-timeout"}` + its caret row. **D-94's crash shape (a `TypeError` on a transient read) did NOT
+reproduce in either reading**: every battery graded to its end. Both readings are kept because the first is what the gate says on a
+box that is not the operator's alone, and the second is what the artifact says. The W1/W2 rows (both editors, both arms, `ctrl+b`, the sanitizer, the caret through a repaint), U1's two
+"the stage drives the editor and it re-emits `editor-changed`" rows (the announcement itself is unchanged — only its `adopted`
+member is new), S1's settings-mode presses, S2/S2b/S2c's chip geometry and the template/impact/cascade batteries are unchanged by this
+unit. The only behaviour that moved is the rich arm of a MARKDOWN document (converted, not emptied), the refusal of an empty set over
+content (named), and the record write that a mode switch no longer makes.
+
+**6 — THE DOC CLAIMS RESTATED (same pass).** `FEATURE-MATRIX.md` §2 `EDITING-RICH-TEXT` now says the blank rule holds on EVERY door
+into the model (named), and that a markdown document's html arm is the up-conversion of its text; `SPEC-modular-split.md`'s §2
+amendment carries the D-95 clause (the route converts; the model refuses; an adoption is not an edit, and why the shell is not a
+`body:''` gate) plus the companion re-assert and its proving row; `README.md`'s Document-page row says a mode switch is a routing
+change, not a write. Module versions: `provident-stage` **1.4.0**, `provident-editor-html` **1.2.0**, `astrographer-shell` **1.4.0**.
+
+## HUNDRED-AND-FORTY-EIGHTH UPDATE — **BLIND GREEN PASS + DOC REVIEW: the product claims measured from the DOCS on the assembled app, one HIGH host-side defect filed (D-95), and every tracker reconciled against the build** (2026-12-18)
+
+**The pass.** An agent that wrote none of this code read the SHIPPED guides (`node_modules/provident-electron/docs/guides/{modules,
+auth,forking}.md`), `README.md`, `SPEC-modular-split.md`, `SPEC-impact-cascade.md` (+ its review), `FEATURE-MATRIX.md` and the last
+ten entries of this file, then drove the ASSEMBLED app (fresh profiles under `/tmp/opencode/blind-p30/`, MCP over HTTP with a
+per-run bearer, CDP for real input) and re-ran every battery, sequentially, one instance at a time.
+
+**1 — WHAT HELD (measured, not claimed).** A tree-row press opens the document on the stage with the mode's surface (markdown
+WYSIWYG / rich / read), the header block is title < summary < DIVIDER < body and the summary is an italic 62ch lede; the markdown
+surface edits in place with the model still markdown, `ctrl+b` lands `**…**` in the model and `<strong>` in the DOM, and both
+editors have a source arm behind `stage_surface` (the markdown textarea held the model's 242 chars); the chips measure Δ **−1 px**
+from the stage scrollport's bottom edge in every state a press reaches, cost **no** layout height (456/456) and answer
+`pointer-events:none` at both levels; `rag_impact` on a document and on a chunk answers items with `reason` + `bases` + `path`;
+with the engine up, a fact HOMED at a chunk reads `fact-home` and a fact that only CITES it reads `fact-citation` (`counts
+{factHome:0, factCitation:1}`, item `{d:home, reason:fact-citation, bases:[fact], facts:[probe-cite]}`) and neither answers at a
+different chunk; a cascade commit changes both documents, appends **one** journal entry, emits **one** `corpus-changed` delta and
+bumps the revision **once**, rollback restores byte-for-byte and an edit between commit and rollback refuses `cascade-stale`; the
+graph marks the implicated documents (`graph-node-affected` + `data-impact`), `graph_read.cascades` names the state and the HUD
+hit-tests to itself at `scrollTop 0`; the Template pane's six controls are reachable by a real press, Validate names
+`validate: valid · zones: main` and Save round-trips (`source` flips to `custom`); a guest with `allowGuest` sees EXACTLY the three
+foundation reads plus the 108 module tools while the bearer sees 22 and a wrong bearer is **401 `unknown bearer`**; and the three
+guides are readable in the installed package with every id/tool/event they name present in the deployed artefacts (the two ids
+that are ABSENT — `pane-inspector`, `gutter-zone` — are authored by the foundation's `workspace` module, which this app disables).
+
+**2 — WHAT DID NOT: ONE HIGH HOST-SIDE DEFECT, FILED (D-95).** An edit, a `stage_surface` round-trip and then a mode press on the
+settings pane's HTML option writes an **EMPTY body** over the open document (corpus `body` 243 → **0**, html arm 0 chars, the
+markdown source arm emptied), and re-opening the document cannot recover it. The same sequence WITHOUT the edit is harmless. Its
+companion symptom is a page forest minted outside its page (the chips 74 px below the stage's bottom edge, row `offsetParent` `app`)
+— D-60's class reached through the author's own surface contract. Nothing was patched (this pass is read-only on `modules/`); the
+reproduction, the instant, the guard that is missing and the fix shape are in `DEFECTS.md` **D-95**.
+
+**3 — THE BATTERIES (sequential, every instance shut down, box at load 12–15, 232 MB free).** `verify` **869 PASS / 1 FAIL** (870
+rows; the red is D-92 item 3, and D-92 item 4's timing row passed) · `paths` **24/24** ⟨CORRECTED: the trackers said 25 — P30's
+"19 → 25 (+6)" added five rows, not six; the as-filed figure is kept beside the correction (`RCA-8(c)`)⟩ · `corpus-unit` **100** ·
+`event` **15** · `cascade-persist` **10** · `auth` **20** · `release` **44** · `panes` **4** · `rich` **201** — and three that DIED
+rather than graded at that load: `template` 9 rows, `display` 1 graded red (`realm-timeout`), `gnosis` 8 rows, each on the MCP
+SDK's 60 s timeout (**D-94**'s class, extended with that second shape). **RE-RUN sequentially at load 4–6 (16:03–16:06), all three
+are GREEN and at their documented counts: `display` 11, `template` 14, `gnosis` 133, exit 0** — so the counts stand and the only
+open question is the batteries' failure MODE under load (D-94).
+
+**4 — THE TRACKERS RECONCILED IN THE SAME PASS** (stale entries fixed, history kept beside the correction): `README.md` — the
+deployed `provident-stage` is **1.3.0** (it read 1.2.0), the tool census is **108 registrations / 106 distinct names** (it read
+78), the aliases are **188** `rag.*` leaves (it read 80), the path audit is **24** checks, and the second re-read is recorded beside
+the first; `FEATURE-MATRIX.md` — §1's module table named three modules deleted by the modular split (`astrographer-data`,
+`astrographer-search`, `astrographer-tools`) and is now the deployed nine with their versions, the "six app modules plus
+demo/menus" line is corrected, the `MCP-ENDPOINT-CONTRACT` census row now carries 108/188 (corpus 119, retrieval 7, gnosis 41,
+template 6 — the old "(corpus 56, retrieval 4, gnosis 19, template 6)" summed to 85), and the security/display rows cite the current
+battery totals (auth 20, release 44, display 11) with the as-written figures beside them; `SPEC-modular-split.md` — the U7 handover's
+"read this before touching the deployment" now names the `0.3.0` artifact, and the "open upstream asks" list is re-reconciled
+(D-66/D-67/D-68/D-69/D-63/D-65/D-86 are answered or fixed; D-62/D-58/D-91 and the engine items stay open); `DEFECTS.md` — **D-95**
+is new, **D-60** gains the `0.3.0` witness, **D-94** gains the second crash shape, **D-89** and **D-80** are marked ANSWERED by the
+shipped guide and the printable rethrow, and **D-65**'s row count is corrected to 24.
+
 # Retry after the foundation update
 
 ## HUNDRED-AND-FORTY-SEVENTH UPDATE — **P31: THE VENDORED BRIDGE IS RETIRED — `provident-electron@0.3.0` IS NOW THE PUBLISHED PACKAGE, PROVEN BYTE-IDENTICAL TO THE ARTIFACT EVERY P30 READING BELONGS TO** (2026-12-18)

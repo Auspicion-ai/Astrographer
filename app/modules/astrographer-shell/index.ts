@@ -942,6 +942,12 @@ const client = `function (app) {
     var data = event && event.data ? event.data : null;
     if (!data) return;
     noteDisplay(data.documentId, data.caret, data.scroll);
+    // **AN ADOPTION IS NOT AN EDIT (D-95)**: a set the STAGE handed the html editor comes back as adopted:true — it is the
+    // routing's reflection (for a MARKDOWN document the html arm is the UP-CONVERSION of its text), so it requests NO record
+    // write. The record already holds the document; writing the conversion would change the document's FORMAT (the record's
+    // html) and re-route its read arm after a mere visit to the rich surface. The operator's own doors report
+    // adopted:false and DO write. The display record above still follows the report, because the position is real.
+    if (data.adopted === true) return;
     if (typeof data.html === 'string') noteContent(data.documentId, typeof data.text === 'string' ? data.text : '', data.html);
   });
 
@@ -1651,7 +1657,10 @@ const manifest: AppModuleManifest = {
   // refused mount is named instead of leaving an empty box. (1.2.0 — U7b: the three duplicate corpus-content panes retired to
   // `astrographer-corpus`; the tree's rows reach this module's one open path through that module's `document-pick` event, and the
   // session record is `current` + `display` only.)
-  version: '1.3.0',
+  // 1.4.0 — D-95 (`2026-12-18`): the html editor's report carries `adopted`, and an ADOPTION (a set the STAGE handed the
+  // surface) requests NO record write — a mode switch is a routing change, not a write. The display record still follows the
+  // report's position. No family, tool, event or answer shape changed.
+  version: '1.4.0',
   capabilities: {
     // THE THREE FAMILIES THE APP DECLARED, moved whole: the settings record (the agent may write it — 'module+agent'),
     // the module-only family on the same omitted-host route (the agent's write must answer 'read-only'), and the session

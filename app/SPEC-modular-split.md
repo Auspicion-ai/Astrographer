@@ -219,6 +219,38 @@ per payload). The html editor remains the sanitizer's ONE owner; the stage never
 nodes. Acceptance: the node rows for the arms/toggle/sanitizer/adoption plus the live rows for the rendered read arm's geometry, a real
 keystroke, the source arm's value, the script strip, the flip-back render and the caret surviving a repaint. Main 681/681, rich 134.
 
+**D-95 amendment `2026-12-18` — the rich route CONVERTS, and a blank never overwrites a model on ANY door.** The `editor-set` contract
+gains two clauses and loses no member. (1) **The value delivered is the conversion the receipt names.** A MARKDOWN document holds
+NO html of its own — the shell's save of a markdown edit carries the body only and the corpus module's `edit_set_content` clears the
+record's html (the body is the truth; a stale html would make a later read show markup the operator no longer has) — so the rich arm's
+value is the UP-CONVERSION `textToHtml(doc.text)`, exactly the `conversion:'text-to-html'` the receipt already reported, and `lines`
+counts the DELIVERED document. `routeFor` in `provident-stage` is the one place that decides it, so a mode switch, an arm toggle and
+a first paint all hand the html editor a document. (2) **The HTML editor's model refuses a blank over content, by name.** The
+rendered arm's DOM door already refused an empty DOM read against a non-empty model (the page's own apply re-installs the authored
+empty node, so an empty read is the paint); that rule now stands in the module's `applyTo`, which is where EVERY path meets — the
+stage's `editor-set`, the raw-html source arm, the agent's `editor_set` and the main-half mirror — and the refusal is
+`{status:'refused', reason:'blank-over-content'}`, comparing the TEXT (an empty string and `'<p></p>'` are the same empty document)
+against the model's text. The client half PAINTS THE STANDING MODEL into the freshly authored node when it refuses, so a refusal can
+never trade a lost record for an empty surface, and names the event on the console (`blank-over-content`, document + model size). The
+shell is deliberately NOT patched: its save is the record's one writer and a `body:''` refusal there would also refuse a legitimate
+clear through the markdown SOURCE arm. Acceptance: the node rows for the route (after a markdown save echo), the tool door and the
+event door; the live rows for the operator's exact five steps (the corpus body must not move, the html surface must paint, the markdown
+model must survive, a re-open must show the typed character); and the companion geometry row (below). Main **870** (869 PASS / 1 FAIL, D-92
+item 3), rich **217** (red first: **205 PASS / 11 FAIL** on the pre-fix artifact — the sequence reproduced verbatim, body 243 → 0; the
+adoption row was then added, which is the 217th).
+
+**D-95 companion `2026-12-18` — a page's forest can land at the MOUNT ROOT while the answer says `accepted` (D-60's class through
+the surface contract), so the stage MEASURES its page.** Measured on `0.3.0`: after a TOOL-driven `stage_surface` round trip,
+`author()` answers `{status:'accepted', revision}`, the descriptor arrives with that revision and the right `nodeId`, every
+page-scoped handle resolves — and `#stage-doc` holds 0 children while the eleven authored roots stand as direct children of `#app`
+(overlay row `offsetParent` `app`, both chips 74 px BELOW the stage's bottom: 720 vs 646). Nothing refuses. The stage therefore
+checks, after every settle, that the page element holds the overlay row it authored (`pageStanding()`), and re-shows the page
+(`tabs.focus` + re-author) when it does not — bounded at three attempts, each named (`page-reassert attempt n`), with
+`refused: page-not-mine (<pageId>)` in the status line if three fail. The foundation ask is `foundation-requests/FR-25-page-apply-target-at-mount-root.md`;
+the re-assert is deleted the day the host resolves the target at apply time (or refuses by name, or states the condition on the
+descriptor). Proving row: `verify:rich` `D-95 live` — six tool-driven flips, the row inside the page and both chips within 2 px of
+the stage's bottom at every one.
+
 **S1 note `2026-12-15` — where a setting's CONTROL lives.** *"The setting decides the surface"* is a rule about the WRITE ROUTE (the
 `workspace` family's one writer, the stage's `mode-request`, `mode-applied`) and, since S1, also about PLACEMENT: a per-app preference's
 control belongs in the **settings pane**, and the stage MODULE's document page authors none — it keeps only the mode LINE (naming the
@@ -269,7 +301,11 @@ settings pane is **still 6th of 7** in the right rail — the earlier "stale" no
 `provident-electron@0.1.11`, published, `types.d.ts:514` `order` + the declared `height` at the mint; the shell declares `order` 0/1 and
 `height: 160`), D-68/D-69/FR-21's neighbours still owed on the deployed package — and D-62/D-63/D-58's obligations for any new surface.
 
-**Read this before touching the deployment:** it is composed from the PUBLISHED `provident-electron@0.1.11`
+**Read this before touching the deployment** ⟨UPDATED `2026-12-18` (blind doc review): the deployment is now the PUBLISHED
+`provident-electron@0.3.0` (P31; `^0.3.0`, `dist.fileCount` 24, `runtime/main` + `runtime/renderer` byte-identical to it) — the
+`0.1.11` figures below are the U7-era snapshot and are kept as the record of that pass. `provident-stage` is **1.4.0** (D-95,
+`2026-12-18`), `provident-editor-html` **1.2.0** (D-95) and `astrographer-shell` **1.4.0** (D-95) today.⟩
+It was composed from the PUBLISHED `provident-electron@0.1.11`
 (`[deploy] artifact source: the published package`; `dist` byte-identical to the foundation tree at `7d68d83`, `CH-299`);
 `../Provident-Electron` and `../Gnosis` are read-only. Gate = `build-modules` +
 `deploy --no-build` → `preflight` → `typecheck` → `verify` → `verify:event` → `verify:panes` → `verify:display` → `verify:rich` →
@@ -280,12 +316,19 @@ sequentially):** main 729, event 15, panes 4, display 7, rich 156, gnosis 50, te
 Writes are POLLED to `committed` (D-61: the realm data port comes up seconds after readiness), and the page assembly is re-asserted
 before gestures (D-60/D-63).
 
-**Open upstream asks (do not patch the package):** ~~D-66~~ (**CLOSED `2026-12-17`**: a declared pane height is applied at the mint —
-`0.1.11`), ~~D-67~~ (**CLOSED `2026-12-17`**: a declaration states its place via `order` — `0.1.11`), D-68 (`dispatch` races the id
-mirror), D-69 (`render.mount` accepts only the declared pane body), D-62 (a textarea's `.value` is in no agent read), D-63 (a
-composition emits no descriptor for a declared stage page), D-58 (an emit cannot address one subscriber), plus **D-65** (the published
-tarball ships no `docs/` — `0.1.11`'s README now points at the source repository's tag, so the ask is answered at the pointer level) —
-`foundation-requests/FR-21-pane-order-and-size.md` carries the layout pair's record, now ANSWERED in the published package.
+**Open upstream asks (do not patch the package)** ⟨RE-RECONCILED `2026-12-18` (blind doc review) against `DEFECTS.md` and the
+published `0.3.0`⟩: ~~D-66~~ **CLOSED `2026-12-17`** (a declared pane height is applied at the mint — `0.1.11`); ~~D-67~~ **CLOSED
+`2026-12-17`** (a declaration states its place via `order` — `0.1.11`); ~~D-68~~ **ANSWERED BY SHAPE 3 `2026-12-17`** (`0.2.1`
+documents the dispatch-retry obligation, which `verify.mjs`'s `dispatchRow` implements); ~~D-69~~ **FIXED `2026-12-17`**
+(`0.2.1`; `render.mount` accepts an authored descendant, and the settings status row mounts into `#settings-pane-status-group`);
+~~D-63~~ **CLOSED `2026-12-18`** (`0.3.0`; a composition descriptor is emitted, and P30's proving rows replaced the 150 ms
+re-settle); ~~D-65~~ **FIXED `2026-12-18`** (`0.3.0` ships `docs/guides` — the guides are in the artifact and
+`verify:paths` asserts it); ~~D-86~~ **FIXED `2026-12-18`** (`0.3.0` serves the guest tier under `allowGuest`). **Still open:**
+**D-62** (a textarea's `.value` is in no agent read), **D-58** (an emit cannot address one subscriber), **D-91** (a pane action that
+returns its `ctx.call` promise deadlocks the dispatch — the guide still does not say "answer synchronously"), **D-80**
+(the module-side log style of a value-shaped refusal; the package halves are answered), **D-79/D-78's engine halves** and the
+engine-side items in `engine-requests/`. `foundation-requests/FR-21-pane-order-and-size.md` carries the layout pair's record, now
+ANSWERED in the published package.
 
 **Decided, do not re-litigate:** undo/redo is NOT a stage capability and is not to be added (see the DECIDED line above); `surfaceMode`
 stays page-local view state; the settings pane owns the mode control; the three duplicate panes go in one port.

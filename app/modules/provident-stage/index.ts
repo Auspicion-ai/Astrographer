@@ -198,8 +198,17 @@ const FORMAT_HELPERS = `
   function routeFor(doc, target) {
     var mode = modeOf(target) === '' ? 'read' : target;
     var editor = mode === 'markdown' ? 'provident-editor-markdown' : mode === 'rich' ? 'provident-editor-html' : 'stage';
-    var value = mode === 'rich' ? doc.html : doc.text;
     var lossy = mode !== 'rich' && doc.flag === 'html';
+    // **THE CONVERSION THE RECEIPT NAMES IS THE ONE THE ROUTE PERFORMS (D-95).** A MARKDOWN document holds NO html of its own:
+    // the shell's save of a markdown edit carries the body and an EMPTY html, so 'edit_set_content' clears the record's html
+    // on purpose (the body is the truth, and a stale html would make a later read show markup the operator no longer has).
+    // The rich arm's value is therefore the UP-CONVERSION of the text — the conversion 'conversion' already announced. Before
+    // this, the route said 'text-to-html' while the payload was doc.html's emptiness: the stage handed the html editor
+    // {html:''}, the editor adopted it (an empty DOM read over nothing is indistinguishable from a fresh document), it
+    // reported {html:'', text:''}, and the shell's save wrote {body:''} over the open record — measured 243 -> 0 characters,
+    // unrecoverable by a re-open. One value, one writer: the conversion happens HERE, where the receipt says it does.
+    var richValue = doc.flag === 'html' ? doc.html : textToHtml(doc.text);
+    var value = mode === 'rich' ? richValue : doc.text;
     var conversion = lossy ? 'html-to-text' : (mode === 'rich' && doc.flag !== 'html' ? 'text-to-html' : 'identity');
     return {
       mode: mode,
@@ -208,7 +217,9 @@ const FORMAT_HELPERS = `
       lossy: lossy,
       conversion: conversion,
       flag: doc.flag,
-      lines: lineCount(mode === 'rich' ? textFromHtml(doc.html) : doc.text),
+      // THE LINE COUNT IS THE DELIVERED DOCUMENT'S, not a different member's: a rich arm that up-converts the text is ONE
+      // document with its own lines (measured before the fix: lines 0 for a 243-character document shown as html).
+      lines: lineCount(mode === 'rich' ? textFromHtml(richValue) : doc.text),
     };
   }
 `
@@ -765,9 +776,49 @@ const client = `function (ctx) {
     if (!node || typeof node.getClientRects !== 'function') return true;
     return node.getClientRects().length > 0;
   }
+  // **THE PAGE IS MEASURED, NOT ASSUMED — AND THAT IS D-60'S CLASS REACHED THROUGH THIS MODULE'S OWN SURFACE CONTRACT
+  // (D-95's companion).** The host can apply a page's forest at the MOUNT ROOT while the page element is re-minted by a
+  // composition between the author intent and its apply: author() still answers {status:'accepted', revision:n} and the
+  // descriptor still arrives, so NOTHING on the bus says the page is empty — the only witness is the DOM. Measured
+  // (stage_surface round trip, 980x720, fresh profile): the roots stood as direct children of #app, the page section
+  // held 0 children, the overlay row's offsetParent became 'app' and both chips painted 74 px BELOW the stage's bottom.
+  // The measurement is the page element and the ONE authored node every document forest carries (the overlay row); a page
+  // that does not hold it is RE-SHOWN — the catalogue's own consumer arm (D-60: re-show after a composition) — bounded, and
+  // every attempt is named on the console so a silent loop is impossible. The foundation ask (resolve the target by the
+  // CURRENT element at apply time, or refuse render-target-unknown instead of minting at the root) is filed with it.
+  function pageStanding() {
+    if (typeof document === 'undefined') return true;
+    if (pageId === '') return true;
+    // ONLY A DOCUMENT PAGE AUTHORS THE OVERLAY ROW: the landing page (PAGE_WORKSPACE) deliberately does not, and 'current'
+    // still names a document while the landing stands, so the page id — not 'current' — is what decides.
+    if (pageId === PAGE_WORKSPACE) return true;
+    if (current === null) return true;
+    if (typeof document.getElementById !== 'function') return true;
+    var page = document.getElementById(pageId);
+    if (!page || typeof page.querySelector !== 'function') return false;
+    return page.querySelector('[id="' + ID_OVERLAYS + '"]') !== null;
+  }
+  var reasserts = 0;
+  function checkPageStanding() {
+    if (pageStanding() === true) { reasserts = 0; return true; }
+    if (reasserts >= 3) {
+      statusLine = 'refused: page-not-mine (' + pageId + ')';
+      reportStatus();
+      log('page-reassert-failed', 'page ' + pageId + ' holds none of its authored roots after ' + reasserts + ' re-show(s)');
+      return false;
+    }
+    reasserts = reasserts + 1;
+    log('page-reassert', 'page ' + pageId + ' holds none of its authored roots (the apply landed outside it) — re-showing it, attempt ' + reasserts);
+    var focused = rowId === '' ? app.tabs.focus(ROW_DECLARED_DOCUMENT) : app.tabs.focus(rowId);
+    Promise.resolve(focused).then(function () {
+      // THE RE-SHOW IS A PAINT (the descriptor it triggers re-checks): no timer, no polling loop.
+      if (pageId !== '') paintDocument();
+    }).catch(function (error) { log('page-reassert-threw', String(error)); });
+    return false;
+  }
   // **THE POST-APPLY READ** ('D-487'/CH-243): the page-scoped handle answers only once the apply landed, so the receipt is
   // built from a read of the APPLIED page — the wire ids the test then checks, never the authored ids.
-  function settleSurfaces(attempt, forPaint) {
+  function settleSurfaces(attempt, forPaint, appliedLanded) {
     // **A RETRY BELONGS TO THE PAINT THAT STARTED IT** (measured): a chain armed by a composition descriptor can still be
     // walking its 40 ms steps when the operator's own paint replaces the layer, and a delivery from that chain would name the
     // replaced layer's ids. A newer paint took the page, so the chain stops — the newer paint's own descriptor settles it.
@@ -780,7 +831,7 @@ const client = `function (ctx) {
       && held.htmlRead !== '' && held.markdownSource !== '' && held.htmlSource !== '' && held.toggle !== '';
     log('surfaces-settle', 'paint ' + (typeof forPaint === 'number' ? forPaint : pendingPaint) + ' attempt ' + attempt + ' page ' + pageId + ' complete ' + complete + ' at ' + String(Date.now() % 1000000));
     if (!complete) {
-      if (attempt < 12) setTimeout(function () { settleSurfaces(attempt + 1, forPaint); }, 40);
+      if (attempt < 12) setTimeout(function () { settleSurfaces(attempt + 1, forPaint, appliedLanded); }, 40);
       else {
         // **THE STAGE NAMES ITS OWN REFUSAL** (the review's "mode routes to an absent editor → a NAMED refusal"): a page it
         // could not read back is stated in the status line and reported, never left as a blank surface with no evidence.
@@ -794,6 +845,14 @@ const client = `function (ctx) {
     surfaceIds = held;
     reportStatus();
     deliver();
+    // **THE PAGE IS MEASURED WHEN OUR OWN APPLY HAS LANDED (D-95's companion)**: the surfaces resolved, the set was delivered —
+    // and the only remaining question the bus cannot answer is whether the forest landed INSIDE the page. The measurement is
+    // taken ONLY on our own apply's descriptor (appliedLanded): a COMPOSITION descriptor arrives while the host is re-minting
+    // the page, when an empty page is the transient intermediate state, not a break (measured: checking there produced three
+    // needless re-shows on every flip, and the page was standing a frame later). A page that does not hold its own overlay row
+    // after OUR apply is re-shown (bounded, logged by name); the paint this triggers comes back through this function, so the
+    // retry is the pipeline's own turn, never a timer.
+    if (appliedLanded === true) checkPageStanding();
   }
 
   function deliver() {
@@ -919,6 +978,7 @@ const client = `function (ctx) {
     current = doc;
     statusLine = 'opened ' + doc.id;
     lastHandoffKey = '';
+    reasserts = 0;
     restorePending = true;
     restoreUntil = Date.now() + 700;
     if (doc.runtime === true) return showRuntime(doc);
@@ -1002,7 +1062,9 @@ const client = `function (ctx) {
       // THE TITLE IS PART OF THE DOCUMENT: a RENAME carries the same body, and a body-only guard would swallow it.
       if (heldBody === (current.text || '') && heldTitle === (current.title || '')) {
         // A MARKDOWN WRITE CLEARS THE RECORD'S html (the shell saves the body it was handed), so an equal body with a
-        // different html is OUR OWN echo as well: the html is taken from the record WITHOUT a repaint.
+        // different html is OUR OWN echo as well: the html is taken from the record WITHOUT a repaint. (D-95: that empty
+        // html is a FACT — a markdown document holds no html — and it is why the rich route UP-CONVERTS the text in
+        // routeFor; the routing is the one place that value is manufactured, so this echo cannot empty a document.)
         if (heldHtml !== (current.html || '')) current.html = heldHtml;
         reportStatus();
         return;
@@ -1092,6 +1154,13 @@ const client = `function (ctx) {
   app.events.on(EDITOR_HTML_CHANGED, function (event) {
     if (!event || !event.data || !current || event.data.documentId !== current.id) return;
     if (typeof event.data.caret === 'number' && isFinite(event.data.caret)) current.caret = Math.max(0, Math.floor(event.data.caret));
+    // **AN ADOPTION IS NOT AN EDIT (D-95), AND THAT IS WHAT KEEPS A MODE SWITCH A ROUTING CHANGE.** This report is the value
+    // THIS stage handed the surface: routeFor UP-CONVERTS a markdown document's text for the rich arm, so the surface
+    // reporting it back is the routing's reflection, not the document's format. The caret above is kept; the CONTENT and the
+    // FLAG are not touched — a markdown document stays markdown (its record carries no html, its read arm is its text, and
+    // the rich arm is derived again on the next route). The operator's own doors (the rendered arm's input, the source arm's
+    // input) report adopted:false and DO become the document, which is the rule below.
+    if (event.data.adopted === true) return;
     // **THE OPERATOR'S HTML IS THE PAGE'S MODEL (W2)**: the html module owns the surface and the sanitizer, so a change it
     // reports is the newest fact about the document — and the value it reports is ALREADY sanitized (the module's answer is
     // 'sanitized: true'), which is why the stage adopts it verbatim and never re-sanitizes. Carrying it is what makes the read
@@ -1148,7 +1217,8 @@ const client = `function (ctx) {
     if (applied !== 0) pendingRevision = 0;
     // THE DEFERRED DELTA (the hidden-page rule) IS FLUSHED HERE WHEN THE PAGE IS BACK: a composition means the page stands.
     if (paintDirty === true) { paintDirty = false; paintDocument(); return; }
-    settleSurfaces(0, pendingPaint);
+    // THE APPLY FOR THIS PAINT HAS LANDED (the descriptor carries its revision): this is the one settle that may MEASURE the page.
+    settleSurfaces(0, pendingPaint, applied !== 0);
   });
   // THE LANDING CONTROL: a page button that returns to the landing (and releases the runtime rows).
   app.action('stage-workspace-control', function () { showWorkspace(); return { status: 'requested' }; });
@@ -1160,7 +1230,11 @@ const client = `function (ctx) {
 
 const manifest: AppModuleManifest = {
   name: 'provident-stage',
-  version: '1.3.0',
+  // 1.4.0 — D-95 (2026-12-18): routeFor PERFORMS the conversion its receipt names (a MARKDOWN document's html arm is
+  // `textToHtml(doc.text)`, never the record's empty html) and `lines` counts the delivered document; the page is MEASURED
+  // after every settle (`pageStanding`) and re-shown, bounded and named, when its forest landed outside it (D-60's class —
+  // `foundation-requests/FR-25`). No tool, no event and no answer member changed.
+  version: '1.4.0',
   // THE DEPENDENCY EDGE, AND WHY: an 'editor-set' emitted before the editors' subscription stands is a lost wire, and the
   // resolver orders a dependency BEFORE its dependent — so the two editors activate first. Admission also refuses the
   // stage when the mode routing has no target. '>=1' (not caret) keeps a major bump from refusing the WHOLE module.

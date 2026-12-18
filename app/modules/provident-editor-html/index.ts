@@ -293,6 +293,17 @@ const SANITIZER_HELPERS = `
     var clean = sanitizeHtml(source);
     var body = textFromHtml(clean);
     var before = surfaceOf(surfaces, id);
+    // **A BLANK NEVER OVERWRITES A MODEL (D-95).** The rendered arm's DOM door (\`editor-html-set\`) has always refused a blank
+    // DOM read against a non-empty model — the page's own apply re-installs the authored (empty) node, so an empty read is the
+    // paint, not the operator. That rule was only on ONE door: the stage's \`editor-set\`, the source arm, the tool and the
+    // mirror could all hand the model an EMPTY document and it was adopted. D-95 measured the consequence: the stage's rich
+    // route re-delivered an empty html after a markdown edit, this half adopted it, announced it, and the shell's save wrote
+    // an EMPTY body over the open record (243 -> 0 characters). The rule now stands where every path meets — one writer per
+    // node, one invariant. **THE COMPARISON IS ON THE TEXT**, not on the markup: an empty string and a '<p></p>' both read
+    // as an empty document (measured: \`textToHtml('')\` is '<p></p>'), and the text is what the record's body IS.
+    // THE REFUSAL IS NAMED ('blank-over-content') AND THE DOCUMENT ID IS ANSWERED, because the CLIENT half must repaint the
+    // standing model into the just-re-authored (empty) node instead of leaving a blank surface behind the refusal.
+    if (body === '' && before.text !== '') return { status: 'refused', reason: 'blank-over-content', documentId: id };
     var caret = numberOr(payload.caret, before.caret);
     var scroll = numberOr(payload.scroll, before.scroll);
     var changed = before.html !== clean || before.text !== body || before.caret !== caret || before.scroll !== scroll;
@@ -408,7 +419,7 @@ const client = `function (ctx) {
     }
     return authoredIn(wireIds.pageId, authoredId);
   }
-  function announce(id, held) {
+  function announce(id, held, adopted) {
     try {
       ctx.events.emit('editor-changed', {
         module: MODULE,
@@ -421,6 +432,14 @@ const client = `function (ctx) {
         // shape ({caret, scroll} per document) and no module reads another module's DOM to fill it.
         mode: 'rich',
         dirty: held.dirty,
+        // **AN ADOPTION IS NOT AN EDIT (D-95), AND THE REPORT SAYS WHICH IT IS.** A set the STAGE hands this surface is a
+        // document the stage already owns — for a MARKDOWN document the html arm is the UP-CONVERSION of its text — so the
+        // report of that value is the routing's own reflection, not an edit. The consumers keep the position and skip the
+        // CONTENT: a mode switch must never WRITE the record (the record's html states the document's own format, and a
+        // markdown document has none), which is what would otherwise re-route the document's read arm after a visit to the
+        // rich surface. The operator's own doors (the rendered arm's input, the source arm's input) announce
+        // adopted:false, and THOSE do become the document.
+        adopted: adopted === true,
       }, { quiet: true });
     } catch (error) { /* best effort */ }
   }
@@ -520,7 +539,7 @@ const client = `function (ctx) {
     }
     return paintRead(node, html) === true ? 'painted' : 'clean';
   }
-  function apply(payload) {
+  function apply(payload, ownEdit) {
     // **ONE EDITOR PER PAYLOAD (W2)**: both editors subscribe to the stage's ONE \`editor-set\` name, so a set shaped for the
     // OTHER editor is ignored — otherwise the html editor would adopt a markdown document's up-converted text (and the
     // markdown editor would adopt this one's plain text). A standalone stage that authors the surface without naming an
@@ -529,14 +548,26 @@ const client = `function (ctx) {
       return { status: 'ignored', reason: 'editor-mismatch' };
     }
     var applied = applyTo(surfaces, payload === null || payload === undefined ? {} : payload);
-    if (applied.status === 'refused') return { status: 'refused', reason: applied.reason };
-    current = applied.documentId;
-    // THE PAGE-SCOPED WIRE IDS (when the stage sent them): remembered for every later paint of THIS page.
+    // THE PAGE-SCOPED WIRE IDS (when the stage sent them): remembered for every later paint of THIS page — including the
+    // paint a REFUSAL owes (below), which is why they are adopted before the refusal is answered.
     if (payload && typeof payload.htmlSurfaceId === 'string' && payload.htmlSurfaceId !== '') wireIds.rendered = payload.htmlSurfaceId;
     if (payload && typeof payload.htmlSourceId === 'string' && payload.htmlSourceId !== '') wireIds.source = payload.htmlSourceId;
     if (payload && typeof payload.htmlReadId === 'string' && payload.htmlReadId !== '') wireIds.read = payload.htmlReadId;
     if (payload && typeof payload.pageId === 'string') wireIds.pageId = payload.pageId;
-    if (applied.changed === true) announce(applied.documentId, applied.held);
+    if (applied.status === 'refused') {
+      // **A REFUSED BLANK IS NOT A BLANK SURFACE (D-95)**: the page's own apply has just re-installed the authored (EMPTY)
+      // node, so the refusal must put the STANDING model back — otherwise the refusal trades a lost record for an empty
+      // surface, which is the other half of the measured symptom (the html arm painted 0 characters). The refusal is named
+      // on this half's own log so an operator/agent can see WHY the value was not taken.
+      if (applied.reason === 'blank-over-content' && typeof applied.documentId === 'string') {
+        ctx.log('blank-over-content', 'document ' + applied.documentId + ' refused an empty set over ' + String(surfaceOf(surfaces, applied.documentId).html.length) + ' characters of model html; the model is painted back');
+        paintWithRetry(surfaceOf(surfaces, applied.documentId), 0, payload && payload.restore === true);
+      }
+      return { status: 'refused', reason: applied.reason };
+    }
+    current = applied.documentId;
+    // THE REPORT SAYS WHETHER THIS WAS AN EDIT OR AN ADOPTION (D-95): ownEdit is true only on the operator's own doors.
+    if (applied.changed === true) announce(applied.documentId, applied.held, ownEdit !== true);
     var restore = payload && payload.restore === true;
     // THE PAINT IS NOT CONDITIONAL ON 'changed': the page's own apply re-installs the authored (EMPTY) nodes, so an
     // unchanged model still has to put the document back — the drift check is what decides, not the model's verdict.
@@ -546,7 +577,8 @@ const client = `function (ctx) {
   // THE STAGE'S SET: the only cross-module route into a surface. The payload is applied locally and answered on the bus.
   ctx.events.on(STAGE_SET, function (event) {
     if (!event || !event.data) return;
-    apply(event.data);
+    // AN ADOPTION (not an edit): the report carries adopted:true, so the record is not written by a mode switch (D-95).
+    apply(event.data, false);
   });
   // **THE STAGE'S READ ARM (W2)**: an HTML document in 'read' is rendered HERE, by the sanitizer's owner. The stage forwards
   // the payload (it sanitizes nothing); this module sanitizes ONCE and paints its own authored node.
@@ -596,7 +628,8 @@ const client = `function (ctx) {
       return { status: 'unchanged', documentId: current };
     }
     // THE OPERATOR'S POSITION RIDES WITH THE EDIT (U7a): read from the nodes this module owns.
-    return apply({ documentId: current, html: html, caret: liveCaret('rendered'), scroll: liveScroll() });
+    // THE OPERATOR'S OWN DOOR: this IS an edit, and its report says so (adopted:false).
+    return apply({ documentId: current, html: html, caret: liveCaret('rendered'), scroll: liveScroll() }, true);
   });
   // **THE SOURCE ARM'S ACTION (\`editor-html-source-set\`, W2)**: a textarea DOES pass its value (the host bridge's rule) and
   // the value is RAW HTML — applied THROUGH THE SANITIZER, then painted into both arms so a toggle back shows the edits
@@ -604,7 +637,7 @@ const client = `function (ctx) {
   ctx.action('editor-html-source-set', function (context, value) {
     if (typeof value !== 'string') return { status: 'refused', reason: 'value-required' };
     if (current === '') return { status: 'refused', reason: 'no-document' };
-    return apply({ documentId: current, html: value, caret: liveCaret('source'), scroll: liveScroll() });
+    return apply({ documentId: current, html: value, caret: liveCaret('source'), scroll: liveScroll() }, true);
   });
   ctx.action('editor-html-read', function (context) {
     var held = surfaceOf(surfaces, current);
@@ -615,7 +648,11 @@ const client = `function (ctx) {
 
 const manifest: AppModuleManifest = {
   name: 'provident-editor-html',
-  version: '1.1.0',
+  // 1.2.0 — D-95 (`2026-12-18`): `applyTo` REFUSES an empty document over a standing model (`blank-over-content`) — the
+  // rendered arm's DOM door's rule, now on every door into the model (the stage's `editor-set`, the source arm, the tool,
+  // the mirror) — and the client half paints the standing model into the just-re-authored node instead of leaving a blank
+  // surface. The comparison is on the TEXT. No tool, no event and no answer member changed.
+  version: '1.2.0',
   capabilities: {
     // BARE TOOL NAMES ARE ALSO A GLOBAL DECLARATION DOMAIN: the foundation's registry keys `capabilities.tools` by the
     // BARE id, so two modules declaring the same name get a logged `declaration-duplicate` on the next census change
