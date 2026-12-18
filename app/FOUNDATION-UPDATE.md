@@ -73,7 +73,10 @@ renderer-console trace. **`rm -rf profile && npm run check`: 893 PASS / 2 FAIL, 
 `rag_replace_in_corpus rewrites the corpus` (its needle did not exist in the seed, and the `architecture` body equals its summary by
 the time the row runs — `DEFECTS.md` **D-92**, one of its two arms fixed here, the body/summary arm left OPEN with its owner) and
 `no reply inside ~3000 ms marks the engine UNAVAILABLE` (`answeredAfterMs 1901`, `elapsedMs 6957`, box load average **14.9** — the
-D-83/84/85/90 load class, not this unit).
+D-83/84/85/90 load class, not this unit). **THE GATE WAS RE-RUN ON A CALM BOX (load 3.22) AND READ THE SAME TALLY — 892 PASS / 2
+FAIL, exit 1** — with the engine row red for the OPPOSITE reason: the fixture answered at **2845 ms**, INSIDE its own 3000 ms premise
+(`elapsedMs 6126`, state correctly `unavailable`/`no-reply`). Both reds are therefore D-92's: one needle/body-shape row and one timing
+race, neither of them P30's behaviour, both named with their owner.
 
 
 ## HUNDRED-AND-FORTY-FIFTH UPDATE — **D88: `astrographer-template`'s CLIENT half is a client at last** (the Template pane's eight authored controls are WIRED, 2026-12-17)

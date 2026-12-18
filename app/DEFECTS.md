@@ -30,6 +30,12 @@ file and symbol/line) and a proposed fix shape. **Nothing in the foundation was 
 4. **And the FIFTH row of that run was environmental:** `no reply inside ~3000 ms marks the engine UNAVAILABLE with reason no-reply`
    read `engineState:'unavailable'`, `engineReason:'no-reply'`, `answeredAfterMs:1901`, `elapsedMs:6957` on a box at **load average
    14.9** — D-83/D-84/D-85/D-90's load class (the same run's `D-83` NOTE measured the cluster timeout at 5989 ms).
+   **RE-MEASURED at load 3.22 (the gate re-run recorded in `app/FOUNDATION-UPDATE.md` §7): the row is red AGAIN for the OPPOSITE
+   reason** — the throwaway fixture answered at **2845 ms**, INSIDE the row's own 3000 ms premise, while the row's clock read
+   6126 ms and the state was correctly `unavailable`/`no-reply`. So the row is a TIMING row whose premise ("no reply inside
+   ~3000 ms") the fixture can satisfy in either direction depending on the box: it needs a fixture delay ABOVE the timeout (or a row
+   that asserts the class, not the race). **Owner: the same `verify`-hygiene pass as item 3.** *(Not this unit's behaviour: the
+   cluster arm is untouched by P30.)*
 
 ## D-93 — LOW (FOUNDATION, `0.3.0`'s release note vs its ARTIFACT): the note names four changes; the release also carries `0.2.2` (printable refusals, a RETRYABLE realm-timeout, the log destination), which this app had never adopted
 
