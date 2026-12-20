@@ -49,14 +49,16 @@ function createHarness(options = {}) {
   const listeners = new Map()
   const logs = []
   const events = []
-  const requests = []      // every service request: {method, path, method-ish payload}
+  const requests = []      // every service request: {method, path, wire, body}
   const writes = []        // every updateDocument attempt: {documentId, baseRevision, answered:'ok'|'conflict'|…}
   const reads = []         // every getDocument read: {documentId, answered}
   const docs = new Map()   // the engine's store: documentId → {document_id, wiki_id, title, revision, state, tags, author, body}
   const conflictFor = new Set(options.conflictFor ?? [])
-  const policy = { readRefused: options.readRefused === true, unreachable: false }
+  const policy = { readRefused: options.readRefused === true, unreachable: false, authRefused: false }
+  const batchScript = []   // queued literal answers for the `POST /batch` arm (scriptBatch)
   let nextDoc = 0
   let opSeq = 0
+  let cursor = 0
 
   const answered = (code, body) => ({ status: 'answered', code, body: JSON.stringify(body) })
   const documentOut = (doc) => ({
@@ -73,15 +75,179 @@ function createHarness(options = {}) {
   })
   const conflictBody = (method) => ({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method, error: { code: 'conflict', message: 'optimistic-concurrency conflict: stale base revision' } } })
 
+  // ---- THE `POST /batch` ARM: THE ENGINE'S OWN DECODER, LINE-FOR-LINE FROM `src/wire/batch.rs` -------------------------
+  // THE FIDELITY RULE (SPEC-batched-commit §8, "silent failures to pin deliberately"): this arm is written to the ENGINE'S
+  // decoder, never to our intent — or a module row goes green on a body the wire would refuse. The constants and the rule
+  // order below are batch.rs's own:
+  //   · `MAX_BATCH_BODY_BYTES = 1024 * 1024` (batch.rs:93) and the check is on the RECEIVED body's BYTE length, BEFORE any
+  //     decode (batch.rs:179-188) — a `validation_error` naming the limit and the measured size;
+  //   · `MAX_BATCH_OPERATIONS = 100` (batch.rs:89) and the 101st is the same request-level `validation_error` naming both
+  //     numbers (batch.rs:243-251);
+  //   · `atomic`: absent or `true` is accepted, **`false` → 400 `validation_error`** ("a batch is atomic by construction"),
+  //     any other type → 400 `invalid_envelope` (batch.rs:206-223);
+  //   · `dryRun`: absent → false, boolean → the flag, anything else → 400 `invalid_envelope` (batch.rs:224-233);
+  //   · a missing `operations` ARRAY → request-level 400 `invalid_envelope` (batch.rs:234-242);
+  //   · an op with a method OUTSIDE `BATCH_METHODS` → **op-level** 400 `invalid_envelope` (batch.rs:286-294);
+  //   · a stale `body.base_revision` on an `updateDocument` op → **op-level** 409 `conflict` at that op's index.
+  // THE TWO FAILURE ENCODINGS ARE THE ENGINE'S OWN (`encode_batch_failure`, batch.rs:655-669): a request-level refusal is the
+  // transport's BARE `{code, message}` (no `failedOp`, no `applied`); an op-level refusal is
+  // `{failedOp: <index>, error: {code, message}, applied: false}` — `applied:true` exists only for a post-commit side-effect
+  // failure, which this arm never produces.
+  // A PREVIEW ANSWERS `200 {valid:true, results:[…]}` with **no `commitTokens` and no `cursor`** (`encode_batch_dry_run`,
+  // batch.rs:634-648); a commit answers `{results, commitTokens, cursor, valid}` (batch.rs:608-629). Both are F2 envelopes;
+  // only a REFUSAL is bare (guide §1/§5).
+  const BATCH_METHODS = ['createDocument', 'updateDocument', 'deleteDocument', 'createFact', 'updateFact', 'deleteFact', 'assignOntologyInstance', 'approveFact']
+  const MAX_BATCH_OPERATIONS = 100
+  const MAX_BATCH_BODY_BYTES = 1024 * 1024
+  const requestLevel = (code, message) => answered(400, { code, message })
+  const opLevel = (index, status, code, message) => answered(status, { failedOp: index, error: { code: code, message: message }, applied: false })
+  const batchFactView = (args, extra) => Object.assign({
+    fact_key: typeof args.factKey === 'string' ? args.factKey : '',
+    document_id: typeof args.documentId === 'string' ? args.documentId : '',
+    node_id: typeof args.nodeId === 'string' ? args.nodeId : null,
+    value: typeof args.value === 'string' ? args.value : '',
+    citations: Array.isArray(args.citations) ? args.citations : [],
+    updated_at: '2026-12-20T00:00:00Z',
+  }, extra ?? {})
+
+  // ONE OP, DECODED AND PREVIEWED (`decode_batch_op`, batch.rs:278-365). The write lands on a SCRATCH revision map, never on
+  // `docs` — a preview persists nothing (guide §6), so a scenario that reads back after a preview must see the old state.
+  function batchOp(index, operation, scratch, commit) {
+    if (operation === null || typeof operation !== 'object' || Array.isArray(operation)) {
+      return { refused: opLevel(index, 400, 'invalid_envelope', 'operation ' + String(index) + ': the operation must be a JSON object') }
+    }
+    if (typeof operation.method !== 'string') {
+      return { refused: opLevel(index, 400, 'invalid_envelope', 'operation ' + String(index) + ': missing string "method"') }
+    }
+    const method = operation.method
+    if (BATCH_METHODS.indexOf(method) < 0) {
+      return { refused: opLevel(index, 400, 'invalid_envelope', 'operation ' + String(index) + ': the method ' + JSON.stringify(method) + ' is not on the batch allowlist ' + JSON.stringify(BATCH_METHODS) + ' (ontology declarations/migrations are not v1 batch operations)') }
+    }
+    if (operation.args === undefined) {
+      return { refused: opLevel(index, 400, 'invalid_envelope', 'operation ' + String(index) + ': missing "args"') }
+    }
+    const args = operation.args !== null && typeof operation.args === 'object' ? operation.args : {}
+    const rowToken = () => { opSeq += 1; cursor = opSeq; return String(opSeq) }
+    if (method === 'createDocument') {
+      // A preview's id is the id the commit would have used (batch.rs:631-633) — minted here, written nowhere. A COMMIT
+      // mints and lands it (the batch's own transaction); the rows never take that arm (P11 forbids a `dryRun:false` ask).
+      if (commit) {
+        nextDoc += 1
+        const landed = { document_id: 'doc-' + String(nextDoc), wiki_id: args.wikiId ?? 'w1', title: args.body?.title ?? '', revision: 0, state: 'Draft', tags: args.body?.tags ?? [], author: args.body?.author ?? 'astrographer' }
+        docs.set(landed.document_id, landed)
+        return { result: documentOut(landed), token: rowToken() }
+      }
+      const id = 'doc-' + String(nextDoc + 1 + index)
+      return { result: { document_id: id, wiki_id: args.wikiId ?? 'w1', revision: 0, state: 'Draft', graph: { nodes: [], edges: [] }, title: args.body?.title ?? '', created_at: '2026-12-20T00:00:00Z', updated_at: '2026-12-20T00:00:00Z', tags: args.body?.tags ?? [], author: args.body?.author ?? 'astrographer' }, token: rowToken() }
+    }
+    if (method === 'updateDocument') {
+      const doc = docs.get(args.documentId)
+      if (doc === undefined) return { refused: opLevel(index, 404, 'not_found', 'operation ' + String(index) + ': document not found') }
+      const held = scratch.has(doc.document_id) ? scratch.get(doc.document_id) : doc.revision
+      const base = args.body !== null && typeof args.body === 'object' ? args.body.base_revision : undefined
+      // THE ENGINE'S OWN PRECONDITION RULE (batch.rs:465-470 + §4): a base that is not the stored revision is a 409 AT THAT OP.
+      if (base !== held) return { refused: opLevel(index, 409, 'conflict', 'operation ' + String(index) + ': optimistic-concurrency conflict: stale base revision') }
+      scratch.set(doc.document_id, held + 1)
+      return { result: Object.assign(documentOut(doc), { revision: held + 1 }), token: rowToken() }
+    }
+    if (method === 'deleteDocument') {
+      if (!docs.has(args.documentId)) return { refused: opLevel(index, 404, 'not_found', 'operation ' + String(index) + ': document not found') }
+      scratch.set(args.documentId, -1)
+      return { result: null, token: rowToken() }
+    }
+    if (method === 'assignOntologyInstance') {
+      // THE ROW-LESS OP (guide §2/§3): its token is the literal '0' and it does not move the cursor.
+      return { result: { identity: { documentId: args.documentId ?? null, nodeId: args.nodeId ?? null }, type: args.typeName ?? '', properties: args.properties ?? {} }, token: '0' }
+    }
+    if (method === 'approveFact') {
+      // C4: the E1 view **plus** the additive seven-key `attestation` block (guide §7.4). The ENGINE does allow this op — the
+      // module's local ops table is what refuses it (P13), so the block must exist here for P13's absence scan to mean
+      // anything.
+      const block = {
+        document_id: typeof args.documentId === 'string' ? args.documentId : 'doc-attestation',
+        node_id: 'attestation',
+        reason: typeof args.reason === 'string' ? args.reason : '',
+        authorship: args.authorship ?? { source: 'Agent', authority: 'Agent' },
+        caller: typeof args.caller === 'string' ? args.caller : '',
+        at: '2026-12-20T00:00:00Z',
+        replaced: { document_id: typeof args.documentId === 'string' ? args.documentId : '', node_id: 'home' },
+      }
+      return { result: batchFactView(args, { attestation: block }), token: rowToken() }
+    }
+    // createFact / updateFact / deleteFact. `precondition` is the fact's last_seq as a decimal string; `'0'` is the lib-only
+    // sentinel the wire refuses as 400 `validation_error` (guide §4). This arm holds no fact journal, so any other
+    // precondition is accepted — the 409-at-op-2 case is P7's LIVE row (a real base), not a scripted one.
+    if (method === 'updateFact' || method === 'deleteFact') {
+      if (typeof args.precondition === 'string' && args.precondition === '0') {
+        return { refused: opLevel(index, 400, 'validation_error', 'operation ' + String(index) + ': a wire precondition is the fact\'s last_seq, never "0"') }
+      }
+    }
+    if (method === 'updateFact') return { result: batchFactView(args), token: rowToken() }
+    if (method === 'deleteFact') return { result: batchFactView(args, { retired: true }), token: rowToken() }
+    return { result: batchFactView(args), token: rowToken() }
+  }
+
+  function batchArm(request, payload) {
+    // A SCRIPTED ANSWER WINS (a scenario's hand on the wire: the request-level 400, the two host bodies, a preview success).
+    if (batchScript.length > 0) return batchScript.shift()
+    const raw = typeof request.body === 'string' ? request.body : ''
+    const bytes = Buffer.byteLength(raw, 'utf8')
+    if (bytes > MAX_BATCH_BODY_BYTES) {
+      return requestLevel('validation_error', 'a batch request carries at most ' + String(MAX_BATCH_BODY_BYTES) + ' bytes of JSON; this one carries ' + String(bytes))
+    }
+    if (payload.atomic !== undefined) {
+      if (payload.atomic === false) return requestLevel('validation_error', 'a batch is atomic by construction: `atomic` must be true or absent; `false` is not a supported mode')
+      if (payload.atomic !== true) return requestLevel('invalid_envelope', 'batch payload "atomic" must be a boolean')
+    }
+    let dryRun = false
+    if (payload.dryRun !== undefined) {
+      if (typeof payload.dryRun !== 'boolean') return requestLevel('invalid_envelope', 'batch payload "dryRun" must be a boolean')
+      dryRun = payload.dryRun
+    }
+    if (!Array.isArray(payload.operations)) {
+      return requestLevel('invalid_envelope', 'batch payload is missing the "operations" array')
+    }
+    const operations = payload.operations
+    if (operations.length > MAX_BATCH_OPERATIONS) {
+      return requestLevel('validation_error', 'a batch carries at most ' + String(MAX_BATCH_OPERATIONS) + ' operations; this one carries ' + String(operations.length))
+    }
+    const scratch = new Map()
+    const results = []
+    const tokens = []
+    for (let index = 0; index < operations.length; index += 1) {
+      const decided = batchOp(index, operations[index], scratch, dryRun !== true)
+      if (decided.refused !== undefined) return decided.refused
+      results.push(decided.result)
+      tokens.push(decided.token)
+    }
+    // THE PREVIEW'S OWN BODY: `{valid:true, results}` and NOTHING else — no `commitTokens`, no `cursor` (batch.rs:634-648).
+    if (dryRun) return answered(200, { schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { valid: true, results: results } })
+    return answered(200, { schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { results: results, commitTokens: tokens, cursor: String(cursor), valid: true } })
+  }
+
   function engineRequest(request) {
+    const record = { method: request.method, path: request.path, wire: '', body: typeof request.body === 'string' ? request.body : '' }
+    requests.push(record)
     if (request.method !== 'POST') return answered(200, { state: 'Ready', wiki_count: 1, document_count: docs.size })
     let envelope = null
     try { envelope = JSON.parse(request.body) } catch (error) { envelope = null }
     const payload = envelope && envelope.payload ? envelope.payload : {}
     const method = typeof payload.method === 'string' ? payload.method : ''
     const args = payload.args && typeof payload.args === 'object' ? payload.args : {}
-    requests.push({ method: request.method, path: request.path, wire: method })
     if (policy.unreachable) return { status: 'refused', reason: 'service-unreachable', message: 'the scenario took the engine away' }
+    // THE 401 ARM: the route requires the boot's Bearer token; a missing/wrong one is `401 {code:'unauthenticated'}` (§1.1).
+    if (policy.authRefused) return answered(401, { code: 'unauthenticated', message: 'a valid Bearer token is required' })
+    // **THE `/batch` ARM DISPATCHES BEFORE THE METHOD BRANCH** (SPEC-batched-commit §8, second baseline fact): a batch body
+    // carries NO `payload.method` at all, so a dispatcher that branches on `payload.method` first 404s every batch the way
+    // the bridge 404s the route — the only harness that can test the unit would call a real batch "a missing route". The
+    // fallback clause exists for the engine's own `missing "operations"` 400, which by definition cannot carry the array.
+    const isBatch = Array.isArray(payload.operations)
+      || (payload.operations !== undefined || payload.atomic !== undefined || payload.dryRun !== undefined)
+    if (isBatch) {
+      record.wire = 'batch'
+      return batchArm(request, payload)
+    }
+    record.wire = method
     if (method === 'listWikis') return answered(200, { schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method, result: [{ wiki_id: 'w1', name: 'astrographer' }] } })
     if (method === 'createWiki') return answered(200, { schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method, result: { wiki_id: 'w1', name: args.name ?? 'astrographer' } } })
     if (method === 'createDocument') {
@@ -160,9 +326,19 @@ function createHarness(options = {}) {
     engineDocId: (title) => (Array.from(docs.values()).find((doc) => doc.title === title)?.document_id) ?? '',
     writes: () => writes.slice(),
     reads: () => reads.slice(),
+    // THE REQUEST LOG: every service request this scenario made, in order, with the SERIALIZED BODY — the only surface a
+    // "zero requests" row (P5/P10/P11/P13) and a "what did it actually send" row (P2/P3) can both read.
+    requests: () => requests.slice(),
+    batches: () => requests.filter((entry) => entry.wire === 'batch'),
+    // A SCENARIO'S HAND ON THE WIRE: the next `/batch` request answers this literal service answer, verbatim (the
+    // request-level 400 the engine's own decoder emits, a host `{code:'bridge_path_refused'}`, a preview success body).
+    scriptBatch: (answer) => { batchScript.push(answer) },
+    // THE ENGINE ITSELF, for the fidelity self-checks (the scripted arm's shape must be batch.rs's, not our intent).
+    engineRequest: (request) => engineRequest(request),
     setConflictFor: (documentId) => conflictFor.add(documentId),
     setReadRefused: (value) => { policy.readRefused = value === true },
     setUnreachable: (value) => { policy.unreachable = value === true },
+    setAuthRefused: (value) => { policy.authRefused = value === true },
     events: () => events.slice(),
   }
 }
@@ -304,6 +480,306 @@ function corpusDoc(id, title, body) {
       && synced.conflictsDropped === 3 && synced.sent === 0
       && synced.conflicts.every((row) => row.outcome === 'unresolved'),
     short({ conflicts: (synced.conflicts ?? []).length, conflictBound: synced.conflictBound ?? null, conflictsDropped: synced.conflictsDropped ?? null, sent: synced.sent }))
+}
+
+// ======================================================================================================================
+// UNIT 1 — `batch-preview-1` (`SPEC-batched-commit.md` §6, **as corrected by §8/v2.1**). TESTS FIRST (S1): THE TOOL DOES NOT
+// EXIST YET — S2 is the unit that writes it — so every block below is written against the DOCUMENTED answer and is red as
+// `tool-missing` (`call()` answers `{status:'unavailable', reason:'tool-missing', tool:'gnosis_batch_preview'}`).
+//
+// THE DOCUMENTED SURFACE THE ROWS PIN (v2.1's names, which are binding):
+//   `gnosis_batch_preview({ operations: [...], dryRun?: true })`   ← the argument is `operations`, NEVER `ops` (§8 last row);
+//     · preview success:  a non-refusal answer carrying `results` and NONE of {commitTokens, cursor, valid} — the STATUS
+//                         carries validity, so the engine's own `valid:true` is not forwarded (P12);
+//     · `op-not-allowed` + `failedOp:<index>`   a method outside the eight, refused LOCALLY (P5);
+//     · `approval-deferred`                     any `approveFact` op, in the LOCAL ops table (P13);
+//     · `not-implemented`                        `dryRun:false`, LOCALLY — a commit body is never serialized here (P11);
+//     · `cascade-too-large` + `boundKind` + `bound` (a NUMBER, §8 row 2) + the measured value, LOCALLY (P10);
+//     · `batch-rejected` + `engineCode`         the engine's request-level bare `{code,message}` (P4/P8);
+//     · `engine-unavailable`                    a HOST body (`bridge_path_refused`/`bridge_unreachable`) — never `batch-rejected`;
+//   leaf: `rag.gnosis_batch_preview`; `rag.batch` stays the corpus `edit_batch` alias.
+// THE LAYER (RCA-12): every row here is ENVELOPE. No app-green is claimable from this file; P7/P9/P15 are elsewhere or live.
+// ======================================================================================================================
+const GNOSIS_CENSUS_22 = [
+  'gnosis_status', 'gnosis_query', 'gnosis_stream', 'gnosis_sync',
+  'gnosis_wiki_list', 'gnosis_wiki_get', 'gnosis_wiki_create',
+  'gnosis_document_list', 'gnosis_document_get', 'gnosis_document_create', 'gnosis_document_update',
+  'gnosis_document_delete', 'gnosis_document_publish', 'gnosis_document_unpublish', 'gnosis_document_archive',
+  'gnosis_nodes', 'gnosis_edges', 'gnosis_fact_list', 'gnosis_fact_get', 'gnosis_fact_create',
+  'gnosis_fact_update', 'gnosis_fact_delete',
+]
+// THE SHARED WRAPPER (guide §1/§10): the ONE builder P2 compares against. `dryRun` absent is the COMMIT envelope; `true` is
+// the preview. Nothing else may differ between the two (SPEC §6 P2).
+function batchEnvelope(operations, dryRun) {
+  const payload = { operations: operations, atomic: true }
+  if (dryRun !== undefined) payload.dryRun = dryRun
+  return { schemaVersion: 1, idFormat: 'opaque-string-v1', payload: payload }
+}
+// A KEY-ORDER-INSENSITIVE SERIALIZATION: P2 compares two envelopes member-by-member, and JSON.stringify is INSERTION-ORDER
+// sensitive — a module that emits `payload{atomic,dryRun,operations}` differs from the canonical wrapper in key ORDER only,
+// which is not a difference in the envelope. Sorting every level removes exactly that false red and nothing else.
+function stable(value) {
+  if (Array.isArray(value)) return '[' + value.map((item) => stable(item)).join(',') + ']'
+  if (value === null || typeof value !== 'object') return JSON.stringify(value === undefined ? null : value)
+  return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + stable(value[key])).join(',') + '}'
+}
+// THE PREVIEW'S RESULT ROWS, WHEREVER THE TOOL PUTS THEM: P12's claim is the three ABSENCES; the presence half only has to
+// stop a `tool-missing`/empty answer passing, so it does not pin the container's home (the module's newer tools spell it
+// `value`, and the spec does not name it).
+function resultsOf(value, depth = 0) {
+  if (depth > 8 || value === null || typeof value !== 'object') return null
+  if (Array.isArray(value.results)) return value.results
+  for (const key of Object.keys(value)) {
+    const found = resultsOf(value[key], depth + 1)
+    if (found !== null) return found
+  }
+  return null
+}
+// EVERY KEY NAME ANYWHERE IN AN ANSWER (depth-bounded): P12/P13 assert an ABSENCE, and a nested forward would slip past a
+// top-level `'x' in answer` test.
+function keysAnywhere(value, found = [], depth = 0) {
+  if (depth > 8 || value === null || typeof value !== 'object') return found
+  if (Array.isArray(value)) { for (const item of value) keysAnywhere(item, found, depth + 1); return found }
+  for (const key of Object.keys(value)) { found.push(key); keysAnywhere(value[key], found, depth + 1) }
+  return found
+}
+const BATCH_OP_CREATE = { method: 'createDocument', args: { wikiId: 'w1', body: { title: 'Preview op', tags: [], author: 'astrographer' } } }
+const BATCH_OP_FACT = { method: 'createFact', args: { wikiId: 'w1', documentId: 'doc-1', nodeId: 'c1', factKey: 'claim-1', value: 'v', citations: [], authorship: { source: 'Agent', authority: 'Agent' } } }
+const BATCH_OP_ONTOLOGY = { method: 'assignOntologyInstance', args: { entity: 'node', typeName: 'T', documentId: 'doc-1', nodeId: 'c1', properties: {} } }
+const BATCH_OPS = [BATCH_OP_CREATE, BATCH_OP_FACT, BATCH_OP_ONTOLOGY]
+
+// ---- P1a: THE ARTIFACT CENSUS, AND THE LEAF --------------------------------------------------------------
+// §8 row 5 splits P1: P1a is the artifact census (envelope, here); P1b is the recorded guest-reachability note (assembled-app
+// observation + the five doc rows), which is deliberately NOT asserted here.
+{
+  const census = Array.isArray(artifact.capabilities?.tools) ? artifact.capabilities.tools : []
+  const publicTools = Array.isArray(artifact.capabilities?.publicTools) ? artifact.capabilities.publicTools : []
+  const expected = GNOSIS_CENSUS_22.concat(['gnosis_batch_preview']).slice().sort()
+  const named = publicTools.filter((entry) => entry && entry.name === 'gnosis_batch_preview')
+  check('P1a: the artifact census has grown by EXACTLY ONE — `gnosis_batch_preview` on the 22 D-98 names, nothing else added or lost',
+    census.slice().sort().join(',') === expected.join(','),
+    short({ count: census.length, added: census.filter((name) => GNOSIS_CENSUS_22.indexOf(name) < 0), missing: GNOSIS_CENSUS_22.filter((name) => census.indexOf(name) < 0) }))
+  check('P1a: the leaf is published ONCE as `{tool:\'gnosis_batch_preview\', name:\'gnosis_batch_preview\'}` (→ `rag.gnosis_batch_preview`) — no second claim, and `rag.batch` is still the corpus `edit_batch` alias, untouched',
+    named.length === 1 && named[0].tool === 'gnosis_batch_preview'
+      && publicTools.every((entry) => !entry || entry.name !== 'batch'),
+    short({ named, batchNames: publicTools.filter((entry) => entry && entry.name === 'batch') }))
+}
+
+// ---- P2: ONE WRAPPER, TWO ENVELOPES, `dryRun` THE ONLY DIFFERENCE ---------------------------------------
+// THE ONLY ROW THAT BINDS THE FUTURE COMMIT PATH. The commit half cannot be OBSERVED on this wire: P11 refuses `dryRun:false`
+// locally (zero requests), so what is asserted is that the preview's serialized body, with `payload.dryRun` removed, IS the
+// canonical commit envelope built by the same `batchEnvelope` wrapper from the operations it actually sent — i.e. no other
+// member differs. Op-arg injection (the module hard-codes `caller`) lives INSIDE `operations`, so it cannot affect the
+// wrapper comparison, which is why this row does not become a spelling test on op args.
+{
+  const harness = createHarness()
+  const answer = await harness.call('gnosis_batch_preview', { operations: BATCH_OPS, dryRun: true })
+  const sent = harness.batches()[0] ?? null
+  let body = null
+  try { body = sent === null ? null : JSON.parse(sent.body) } catch (error) { body = null }
+  const commitHalf = body === null ? null : Object.assign({}, body, { payload: Object.assign({}, body.payload) })
+  if (commitHalf !== null) delete commitHalf.payload.dryRun
+  check('P2: for a fixed operations list the preview and commit envelopes differ ONLY by `dryRun` — stripping it leaves exactly the canonical commit envelope (`schemaVersion` 1, `idFormat` `opaque-string-v1`, `payload{operations, atomic:true}`)',
+    body !== null && body.schemaVersion === 1 && body.idFormat === 'opaque-string-v1'
+      && Object.keys(body).sort().join(',') === 'idFormat,payload,schemaVersion'
+      && Object.keys(body.payload).sort().join(',') === 'atomic,dryRun,operations'
+      && stable(commitHalf) === stable(batchEnvelope(body.payload.operations, undefined)),
+    short({ answer, sent, body, commitHalf, canonical: body === null ? null : batchEnvelope(body.payload.operations, undefined) }))
+}
+
+// ---- P3: `atomic === true`, `dryRun === true`, AND NO `payload.method` ----------------------------------
+{
+  const harness = createHarness()
+  await harness.call('gnosis_batch_preview', { operations: BATCH_OPS, dryRun: true })
+  let body = null
+  try { body = JSON.parse(harness.batches()[0]?.body ?? 'null') } catch (error) { body = null }
+  check('P3: the SERIALIZED preview body carries `payload.atomic === true` and `payload.dryRun === true`, and no `payload.method` (a batch body has none — the dispatcher that branches on it 404s every batch)',
+    body !== null && body.payload !== null && body.payload.atomic === true && body.payload.dryRun === true && !('method' in body.payload),
+    short({ sent: harness.batches()[0] ?? null }))
+  // THE WIRE'S `dryRun` DEFAULTS TO **false** (batch.rs:224-233), i.e. a COMMIT. A preview tool that OMITS the flag when its
+  // caller omits it would commit everything it was asked to preview — the stamp must be the module's, not the caller's.
+  const omitted = await harness.call('gnosis_batch_preview', { operations: BATCH_OPS })
+  let second = null
+  try { second = JSON.parse(harness.batches()[1]?.body ?? 'null') } catch (error) { second = null }
+  check('P3: an OMITTED `dryRun` still serializes `dryRun: true` — the wire\'s default is `false` (a commit), so omission must never be forwarded as one',
+    second !== null && second.payload !== null && second.payload.dryRun === true,
+    short({ answer: omitted, sent: harness.batches()[1] ?? null }))
+}
+
+// ---- P5: AN OP OUTSIDE THE EIGHT REFUSES **LOCALLY**, NAMING ITS INDEX, WITH ZERO REQUESTS ----------------
+{
+  const harness = createHarness()
+  // "ZERO REQUESTS" IS MEASURED FROM THE CALL, NOT FROM CONSTRUCTION: the module's entry performs ONE boot `GET
+  // /engine/status` when it is evaluated (`requests()` records it, wire ''), so the claim is that THIS CALL adds none and
+  // that no `/batch` body was ever serialized.
+  const before = harness.requests().length
+  const answer = await harness.call('gnosis_batch_preview', {
+    operations: [BATCH_OP_CREATE, BATCH_OP_FACT, { method: 'createOntologyDeclaration', args: { typeName: 'T' } }, BATCH_OP_ONTOLOGY],
+    dryRun: true,
+  })
+  check('P5: an op outside the eight refuses LOCALLY as `op-not-allowed` naming its index (`failedOp:2` — a valid op follows it), with ZERO requests made by the call',
+    answer.status === 'refused' && answer.reason === 'op-not-allowed' && answer.failedOp === 2
+      && harness.requests().length === before && harness.batches().length === 0,
+    short({ answer, requests: harness.requests().slice(before), batches: harness.batches().length }))
+}
+
+// ---- P10: ONE SIZE FAMILY — `cascade-too-large` + `boundKind` + the NUMERIC `bound` + the MEASURED value ----
+// §8 row 2: `bound` is ALREADY a number in the `cascade-too-large` family (`index.ts:1567/1606/1631/1639/1758`); the
+// discriminator is the new `boundKind`. The measured member follows the corpus's own spelling (`bytes`) and the wire's word
+// for the count (`operations`) — the ONE name pair this spec leaves open, pinned here so S2 cannot invent a third.
+{
+  const harness = createHarness()
+  const before = harness.requests().length
+  const many = []
+  for (let i = 0; i < 101; i += 1) many.push({ method: 'createDocument', args: { wikiId: 'w1', body: { title: 'op ' + String(i), tags: [], author: 'astrographer' } } })
+  const over = await harness.call('gnosis_batch_preview', { operations: many, dryRun: true })
+  check('P10: 101 operations refuse LOCALLY as `cascade-too-large` with `boundKind:\'ops\'`, `bound` 100 (numeric) and the measured count 101 — zero requests',
+    over.status === 'refused' && over.reason === 'cascade-too-large' && over.boundKind === 'ops'
+      && over.bound === 100 && over.operations === 101
+      && harness.requests().length === before && harness.batches().length === 0,
+    short({ answer: over, requests: harness.requests().slice(before), batches: harness.batches().length }))
+  // THE 1 MiB ARM IS THE ENGINE'S OWN MEASURE (§5): it binds on the NEW bytes our caps never measure, so the pre-flight must
+  // SERIALISE THE REAL REQUEST — summing pre-images does not find it.
+  const huge = { method: 'updateDocument', args: { caller: 'astrographer', documentId: 'doc-1', body: { base_revision: 1, title: 'Oversized', tags: [], graph: { nodes: [{ node_id: 'c1', kind: 'content', value: 'y'.repeat(1100000) }], edges: [] } } } }
+  const fat = await harness.call('gnosis_batch_preview', { operations: [huge], dryRun: true })
+  check('P10: a body over 1 MiB refuses LOCALLY as `cascade-too-large` with `boundKind:\'request-bytes\'`, `bound` 1048576 and the MEASURED byte count (> 1048576) — zero requests',
+    fat.status === 'refused' && fat.reason === 'cascade-too-large' && fat.boundKind === 'request-bytes'
+      && fat.bound === 1048576 && typeof fat.bytes === 'number' && fat.bytes > 1048576 && fat.bytes >= 1100000
+      && harness.requests().length === before && harness.batches().length === 0,
+    short({ answer: fat, requests: harness.requests().slice(before), batches: harness.batches().length }))
+}
+
+// ---- P11: `dryRun:false` REFUSES `not-implemented`, ZERO REQUESTS ----------------------------------------
+{
+  const harness = createHarness()
+  const before = harness.requests().length
+  const answer = await harness.call('gnosis_batch_preview', { operations: BATCH_OPS, dryRun: false })
+  check('P11: `dryRun:false` refuses LOCALLY as `not-implemented` with ZERO requests (and no `/batch` body at all) — this unit is preview-only',
+    answer.status === 'refused' && answer.reason === 'not-implemented'
+      && harness.requests().length === before && harness.batches().length === 0,
+    short({ answer, requests: harness.requests().slice(before), batches: harness.batches().length }))
+}
+
+// ---- P12: THE PREVIEW ANSWER CARRIES NO `commitTokens`, NO `cursor`, NO `valid` --------------------------
+// THE ENGINE'S OWN PREVIEW BODY IS SCRIPTED VERBATIM (`encode_batch_dry_run`, batch.rs:634-648): it DOES carry `valid:true`, and
+// the module must not forward it — the status carries validity — nor invent a token or a cursor.
+{
+  const harness = createHarness()
+  harness.scriptBatch({
+    status: 'answered', code: 200,
+    body: JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { valid: true, results: [{ document_id: 'doc-9', revision: 3, title: 'Previewed' }] } }),
+  })
+  const answer = await harness.call('gnosis_batch_preview', { operations: BATCH_OPS, dryRun: true })
+  const seen = keysAnywhere(answer)
+  const rows = resultsOf(answer)
+  check('P12: the preview answer carries NO `commitTokens`, NO `cursor` and NO `valid` member ANYWHERE (the status carries validity) — and it does carry the engine\'s one result row',
+    answer.status !== 'refused' && Array.isArray(rows) && rows.length === 1
+      && harness.batches().length === 1
+      && seen.indexOf('commitTokens') < 0 && seen.indexOf('cursor') < 0 && seen.indexOf('valid') < 0,
+    short({ answer, keys: seen.join(','), batches: harness.batches().length }))
+}
+
+// ---- P13: `approveFact` REFUSES IN THE LOCAL OPS TABLE, AND NO ATTESTATION IS EVER RETURNED ---------------
+// §8 row 4: there is NO `approveFact` surface in this module — the row refuses the OP in the local ops table and asserts that
+// no attestation member appears anywhere in the answer (the engine's own arm WOULD return one: the harness's batch arm
+// renders the seven-key block for a scripted `approveFact`, so this absence is a refusal, not an empty answer).
+{
+  const harness = createHarness()
+  const approval = {
+    method: 'approveFact',
+    args: { caller: 'operator:alice', authorship: { source: 'Agent', authority: 'HumanSenior' }, wikiId: 'w1', factKey: 'claim-1', reason: 'the cited node moved', replaces: { citation: { documentId: 'doc-9', nodeId: 'c1' } } },
+  }
+  const before = harness.requests().length
+  const answer = await harness.call('gnosis_batch_preview', { operations: [BATCH_OP_CREATE, approval], dryRun: true })
+  const seen = keysAnywhere(answer)
+  check('P13: `{method:\'approveFact\'}` refuses in the LOCAL ops table as `approval-deferred` (zero requests) and NO `attestation` member appears anywhere in the answer',
+    answer.status === 'refused' && answer.reason === 'approval-deferred'
+      && harness.requests().length === before && harness.batches().length === 0 && seen.indexOf('attestation') < 0,
+    short({ answer, keys: seen.join(','), requests: harness.requests().slice(before) }))
+}
+
+// ---- P4/P8: ONE BODY SHAPE, ONE LOCAL NAME — AND THE DISCRIMINATOR READS THE BODY BEFORE THE STATUS -------
+// §8 row 3: v2's split (P4 forwarding `atomic:false`, P8 mapping bare bodies separately) collapses into ONE shape,
+// `{status:'refused', reason:'batch-rejected', engineCode:'validation_error', message}`, with the wire's code kept as a member.
+// §1.10: THREE bare refusal shapes, and ONLY the engine's `{code,message}` is `batch-rejected`; the host's
+// `bridge_path_refused`/`bridge_unreachable` are `engine-unavailable` — the discriminator is the fact writer's own host guard
+// (`index.ts:1313-1318`: a TOP-LEVEL `{code}` is the transport host's body, never the engine's object).
+{
+  const harness = createHarness()
+  harness.scriptBatch({ status: 'answered', code: 400, body: JSON.stringify({ code: 'validation_error', message: 'a batch is atomic by construction: `atomic` must be true or absent' }) })
+  const answer = await harness.call('gnosis_batch_preview', { operations: BATCH_OPS, dryRun: true })
+  check('P4/P8: the engine\'s REQUEST-LEVEL 400 bare `{code,message}` maps to ONE local name — `{status:\'refused\', reason:\'batch-rejected\', engineCode:\'validation_error\', message}` — with `failedOp` ABSENT (nothing failed at an op)',
+    answer.status === 'refused' && answer.reason === 'batch-rejected' && answer.engineCode === 'validation_error'
+      && typeof answer.message === 'string' && answer.message.indexOf('atomic') >= 0 && !('failedOp' in answer)
+      && harness.batches().length === 1,
+    short({ answer, batches: harness.batches().length }))
+}
+{
+  const refusedPath = createHarness()
+  refusedPath.scriptBatch({ status: 'answered', code: 404, body: JSON.stringify({ code: 'bridge_path_refused', message: 'the bridge forwards /engine/status, /rag/query, /rag/stream, /documents, /wikis, /graph/facts …' }) })
+  const pathAnswer = await refusedPath.call('gnosis_batch_preview', { operations: BATCH_OPS, dryRun: true })
+  const unreachable = createHarness()
+  unreachable.scriptBatch({ status: 'answered', code: 502, body: JSON.stringify({ code: 'bridge_unreachable', message: 'fetch failed' }) })
+  const unreachableAnswer = await unreachable.call('gnosis_batch_preview', { operations: BATCH_OPS, dryRun: true })
+  check('P4/P8: a HOST body (`bridge_path_refused` 404 and `bridge_unreachable` 502) maps to `engine-unavailable` and NEVER to `batch-rejected` — a host refusal means the request never reached the engine',
+    pathAnswer.status === 'refused' && pathAnswer.reason === 'engine-unavailable'
+      && unreachableAnswer.status === 'refused' && unreachableAnswer.reason === 'engine-unavailable'
+      && pathAnswer.reason !== 'batch-rejected' && unreachableAnswer.reason !== 'batch-rejected',
+    short({ path: pathAnswer, unreachable: unreachableAnswer }))
+  // THE ORDER OF THE TWO TESTS IS THE CLAIM: the host's body arrives at **400** — the very status the engine uses for its own
+  // request-level refusal — and must still be `engine-unavailable`. A status-first reader calls this `batch-rejected`; only a
+  // body-first discriminator gets it right.
+  const hostAt400 = createHarness()
+  hostAt400.scriptBatch({ status: 'answered', code: 400, body: JSON.stringify({ code: 'bridge_path_refused', message: 'the bridge refuses /batch until the S4 arm' }) })
+  const hostAnswer = await hostAt400.call('gnosis_batch_preview', { operations: BATCH_OPS, dryRun: true })
+  check('P4/P8: the discriminator checks the BODY BEFORE the status — a host `{code:\'bridge_path_refused\'}` arriving at the ENGINE\'s own refusal status (400) is still `engine-unavailable`, never `batch-rejected`',
+    hostAnswer.status === 'refused' && hostAnswer.reason === 'engine-unavailable',
+    short({ answer: hostAnswer }))
+}
+
+// ---- H: THE SCRIPTED ENGINE'S FIDELITY TO `batch.rs` (harness self-checks — NOT module rows) --------------
+// §8's first "silent failure to pin deliberately": the scripted engine is written to the ENGINE'S DECODER, not to our intent,
+// or P3/P4 go green on a body the wire refuses. These two checks exercise the arms the module's LOCAL refusals make
+// unreachable from a scenario (a request-level 400, a 101-op body, a > 1 MiB body, an off-allowlist op, a stale base, the
+// preview success body) directly against `harness.engineRequest`.
+{
+  const harness = createHarness()
+  const answerOf = (payload) => {
+    const answer = harness.engineRequest({ method: 'POST', path: '/batch', body: JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload }) })
+    let body = null
+    try { body = JSON.parse(answer.body) } catch (error) { body = null }
+    return { code: answer.code, status: answer.status, body }
+  }
+  const atomicFalse = answerOf({ operations: [], atomic: false })
+  const dryRunTyped = answerOf({ operations: [], dryRun: 'yes' })
+  const missingOps = answerOf({ atomic: true })
+  const tooMany = answerOf({ operations: new Array(101).fill({ method: 'createDocument', args: { wikiId: 'w1', body: { title: 'x' } } }) })
+  const fatOp = { method: 'updateDocument', args: { documentId: 'doc-1', body: { base_revision: 0, title: 'x', graph: { nodes: [{ node_id: 'c1', kind: 'content', value: 'y'.repeat(1100000) }], edges: [] } } } }
+  const oversized = answerOf({ operations: [fatOp], dryRun: true })
+  check('H-1 (harness fidelity, batch.rs:89-260): the scripted `/batch` arm answers the engine\'s REQUEST-LEVEL shapes — `atomic:false` 400 `validation_error`, a non-boolean `dryRun` 400 `invalid_envelope`, missing `operations` 400 `invalid_envelope`, 101 ops 400 `validation_error` naming 100 and 101, > 1 MiB 400 `validation_error` naming 1048576 and the measured length — each BARE (`{code,message}`, no `failedOp`, no `applied`)',
+    atomicFalse.code === 400 && atomicFalse.body?.code === 'validation_error'
+      && dryRunTyped.code === 400 && dryRunTyped.body?.code === 'invalid_envelope'
+      && missingOps.code === 400 && missingOps.body?.code === 'invalid_envelope'
+      && tooMany.code === 400 && tooMany.body?.code === 'validation_error' && /100/.test(tooMany.body.message) && /101/.test(tooMany.body.message)
+      && oversized.code === 400 && oversized.body?.code === 'validation_error' && /1048576/.test(oversized.body.message)
+      && [atomicFalse, dryRunTyped, missingOps, tooMany, oversized].every((row) => row.body !== null && !('failedOp' in row.body) && !('applied' in row.body)),
+    short({ atomicFalse, dryRunTyped, missingOps, tooMany, oversized }))
+  // AN OP-LEVEL REFUSAL IS `{failedOp, error:{code,message}, applied:false}` AT ITS OWN STATUS (batch.rs:145-172/655-669), and a
+  // PREVIEW SUCCESS IS `{valid:true, results}` with NONE of `commitTokens`/`cursor` (batch.rs:634-648).
+  // A REAL DOCUMENT FIRST, through the landed single-write route: a preview's `createDocument` id is a WOULD-BE id and lands
+  // nothing, so a batch `updateDocument` naming it would 404 instead of reaching the 409 arm (guide §6: "a preview id does
+  // not exist afterwards").
+  harness.engineRequest({ method: 'POST', path: '/documents', body: JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method: 'createDocument', args: { wikiId: 'w1', body: { title: 'Fidelity doc', tags: [], author: 'astrographer' } } } }) })
+  const created = answerOf({ operations: [{ method: 'createDocument', args: { wikiId: 'w1', body: { title: 'Previewed doc', tags: [], author: 'astrographer' } } }], dryRun: true })
+  const offAllowlist = answerOf({ operations: [{ method: 'createDocument', args: { wikiId: 'w1', body: { title: 'a' } } }, { method: 'createOntologyDeclaration', args: {} }], dryRun: true })
+  const staleBase = answerOf({ operations: [{ method: 'updateDocument', args: { documentId: 'doc-1', body: { base_revision: 99, title: 'stale', graph: { nodes: [], edges: [] } } } }], dryRun: true })
+  const previewKeys = created.body === null ? [] : Object.keys(created.body.payload ?? {}).sort().join(',')
+  check('H-2 (harness fidelity, batch.rs:278-365 / 634-648): an off-allowlist op refuses at ITS INDEX as op-level 400 `invalid_envelope`; a stale `body.base_revision` as op-level 409 `conflict`; both `{failedOp, error, applied:false}` with no top-level `code` — and the preview success body is `{valid, results}` only',
+    offAllowlist.code === 400 && offAllowlist.body?.failedOp === 1 && offAllowlist.body?.error?.code === 'invalid_envelope' && offAllowlist.body?.applied === false && !('code' in offAllowlist.body)
+      && staleBase.code === 409 && staleBase.body?.failedOp === 0 && staleBase.body?.error?.code === 'conflict' && staleBase.body?.applied === false && !('code' in staleBase.body)
+      && created.code === 200 && created.body?.payload?.valid === true && Array.isArray(created.body.payload.results) && created.body.payload.results.length === 1
+      && previewKeys === 'results,valid',
+    short({ offAllowlist, staleBase, created, previewKeys }))
 }
 
 console.log(failures.length === 0

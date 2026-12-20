@@ -1351,6 +1351,31 @@ try {
         && bridgeDeeper.status === 404 && /bridge_path_refused/.test(bridgeDeeper.text),
       JSON.stringify({ merge: { status: bridgeMerge.status, body: bridgeMerge.text.slice(0, 140) }, deeper: { status: bridgeDeeper.status, body: bridgeDeeper.text.slice(0, 140) } }).slice(0, 460))
 
+    // ---- THE BATCH ROUTE, MEASURED AT THE HOST ITSELF (`SPEC-batched-commit` §1.1, unit `batch-preview-1`, S4) ------------
+    // The bridge is still alive here (the discrimination stub below takes port 3788), so these rows read the HOST's answer to
+    // `POST /batch` and nothing of the module's reading. Two claims, in the only order that can fail honestly:
+    //   · POSITIVE — `/batch` is FORWARDED, so the answer is the ENGINE's own F2 envelope (`schemaVersion`/`idFormat`/
+    //     `payload{valid, results}`). An empty preview is the wire's pinned no-op (§9: `results: []`, `valid: true`), which
+    //     makes this row cost nothing and write nothing;
+    //   · NEGATIVE — the arm is EXACT. `/batch/`, `/batches` and `/batch?probe=1` are the three shapes a PREFIX would
+    //     over-admit, and each must still answer the host's `bridge_path_refused`, never the engine.
+    const batchBody = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { operations: [], atomic: true, dryRun: true } })
+    const bridgeBatch = await bridgeProbe('/batch', batchBody)
+    let bridgeBatchEnvelope = null
+    try { bridgeBatchEnvelope = JSON.parse(bridgeBatch.text) } catch { bridgeBatchEnvelope = null }
+    check('batch-preview-1 live (bridge, POSITIVE): POST /batch reaches the ENGINE — the answer is the F2 envelope with `payload{valid:true, results:[]}` (the wire\'s empty preview), never a host refusal',
+      bridgeBatch.status === 200 && bridgeBatchEnvelope?.schemaVersion === 1 && bridgeBatchEnvelope?.idFormat === 'opaque-string-v1'
+        && bridgeBatchEnvelope?.payload?.valid === true && Array.isArray(bridgeBatchEnvelope?.payload?.results)
+        && bridgeBatchEnvelope.payload.results.length === 0 && !/bridge_path_refused/.test(bridgeBatch.text),
+      JSON.stringify({ status: bridgeBatch.status, body: bridgeBatch.text.slice(0, 200) }).slice(0, 420))
+    const bridgeBatchSlash = await bridgeProbe('/batch/', batchBody)
+    const bridgeBatches = await bridgeProbe('/batches', batchBody)
+    const bridgeBatchQuery = await bridgeProbe('/batch?probe=1', batchBody)
+    check('batch-preview-1 live (bridge, EXACTNESS): /batch/, /batches and /batch?probe=1 are REFUSED by the host (bridge_path_refused) — the `/batch` arm is an exact match, not a prefix',
+      [bridgeBatchSlash, bridgeBatches, bridgeBatchQuery].every((row) => row.status === 404 && /bridge_path_refused/.test(row.text))
+        && [bridgeBatchSlash, bridgeBatches, bridgeBatchQuery].every((row) => !/opaque-string-v1/.test(row.text)),
+      JSON.stringify({ slash: { status: bridgeBatchSlash.status, body: bridgeBatchSlash.text.slice(0, 100) }, batches: { status: bridgeBatches.status, body: bridgeBatches.text.slice(0, 100) }, query: { status: bridgeBatchQuery.status, body: bridgeBatchQuery.text.slice(0, 100) } }).slice(0, 460))
+
     // ---- C5 (`SPEC-impact-cascade` §5): THE CASCADE MARKERS IN THE ASSEMBLED APP --------------------------------------
     // The unit the node suites can only prove as DATA: the graph view marks the documents a cascade implicates, and here
     // the marks are read out of the ASSEMBLED renderer's DOM (RCA-12: a node-harness green is envelope-green, never

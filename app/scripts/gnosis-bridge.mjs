@@ -171,8 +171,14 @@ async function main() {
     // nothing in this deployment consumes), and any deeper or sibling path would ride a prefix too. A prefix on the fact
     // surface would also make the host, not the engine, decide which fact action is legal.
     const FACT_ACTION = /^\/graph\/facts\/[^/]+\/(?:update|delete)$/
+    // **THE BATCH ROUTE (`SPEC-batched-commit` §1.1, unit `batch-preview-1`): `POST /batch` is route 34, and a module's
+    // declared `ctx.service` cannot add a path of its own — so the transport host forwards it. EXACT MATCH on purpose: a
+    // PREFIX (`startsWith('/batch')`) would wave through `/batches`, `/batch/`, `/batch?…` and any sibling the engine may
+    // serve later, and the host would then be deciding which paths are legal instead of naming the one route it forwards.
+    // The live battery's negative controls measure exactly that (`verify-gnosis-live.mjs`).
     const allowed = path === '/engine/status' || path.startsWith('/rag/query') ||
       path.startsWith('/rag/stream') ||
+      path === '/batch' ||
       path === '/documents' || path.startsWith('/documents/') ||
       path === '/wikis' || path.startsWith('/wikis/') ||
       // **THE GRAPH WRITE (E1c)**: ER-01W's `POST /graph/facts` is the ONE fact write the engine serves, and a module's
@@ -184,7 +190,7 @@ async function main() {
       FACT_ACTION.test(path)
     if (!allowed) {
       response.writeHead(404, { 'content-type': 'application/json' })
-      response.end('{"code":"bridge_path_refused","message":"the bridge forwards /engine/status, /rag/query, /rag/stream, /documents, /wikis, /graph/facts and the exact fact action paths /graph/facts/<fact_key>/{update,delete}"}')
+      response.end('{"code":"bridge_path_refused","message":"the bridge forwards /engine/status, /rag/query, /rag/stream, /batch, /documents, /wikis, /graph/facts and the exact fact action paths /graph/facts/<fact_key>/{update,delete}"}')
       return
     }
     let body = ''

@@ -3878,19 +3878,21 @@ async function main() {
         && Array.isArray(gnosisServices[0]?.methods) && gnosisServices[0].methods.includes('GET') && gnosisServices[0].methods.includes('POST')
         && gnosisDeclarers.join(',') === 'astrographer-gnosis,astrographer-retrieval',
       JSON.stringify({ declared: gnosisServices, declarers: gnosisDeclarers }).slice(0, 320))
-    // **TWENTY-TWO**: the app's fifteen engine ids, C2-lite's two READ-ONLY graph reads (`gnosis_nodes`/`gnosis_edges`, which
+    // **TWENTY-THREE**: the app's fifteen engine ids, C2-lite's two READ-ONLY graph reads (`gnosis_nodes`/`gnosis_edges`, which
     // let C1's chunked sync be verified by reading back what it wrote), **E1a's two fact reads** (`gnosis_fact_list`/
     // `gnosis_fact_get`) over ER-01's served fact surface (`GET /wikis/:id/facts` + `/facts/:fact_key`), **E1c's ONE fact
-    // create** (`gnosis_fact_create` → `POST /graph/facts`, ER-01W's W1) and **ER2's two lifecycle writes**
+    // create** (`gnosis_fact_create` → `POST /graph/facts`, ER-01W's W1), **ER2's two lifecycle writes**
     // (`gnosis_fact_update`/`gnosis_fact_delete` → ER-02's `POST /graph/facts/:fact_key/{update,delete}`, the engine's
-    // `ed6362b`).
+    // `ed6362b`) and **`batch-preview-1`'s ONE preview** (`gnosis_batch_preview` → `POST /batch` under `dryRun:true`,
+    // `SPEC-batched-commit` §6 — preview only; it writes nothing and the approval op is deferred locally).
     const ENGINE_TOOLS = ['gnosis_document_archive', 'gnosis_document_create', 'gnosis_document_delete', 'gnosis_document_get',
       'gnosis_document_list', 'gnosis_document_publish', 'gnosis_document_unpublish', 'gnosis_document_update', 'gnosis_nodes',
       'gnosis_edges', 'gnosis_fact_list', 'gnosis_fact_get', 'gnosis_fact_create', 'gnosis_fact_update', 'gnosis_fact_delete',
+      'gnosis_batch_preview',
       'gnosis_query', 'gnosis_status',
       'gnosis_stream', 'gnosis_sync', 'gnosis_wiki_create', 'gnosis_wiki_get', 'gnosis_wiki_list'].sort()
     const gnosisToolIds = (gnosisRow?.capabilities?.tools ?? []).slice().sort()
-    check('the gnosis module answers the app\'s FIFTEEN engine tool ids plus C2-lite\'s two graph reads, E1a\'s two fact reads, E1c\'s one fact create and ER2\'s two lifecycle writes (twenty-two)',
+    check('the gnosis module answers the app\'s FIFTEEN engine tool ids plus C2-lite\'s two graph reads, E1a\'s two fact reads, E1c\'s one fact create, ER2\'s two lifecycle writes and the batch preview (twenty-three)',
       gnosisToolIds.join(',') === ENGINE_TOOLS.join(','), gnosisToolIds.join(', ').slice(0, 340))
     // ONE PUBLIC NAME HAS ONE OWNER: a duplicate leaf refuses the WHOLE module (`app-namespace-claimed`), so every leaf here is
     // NEW (`engine_*`). The proof is stronger than the module's own loaded row: NO leaf in the whole census is claimed twice.

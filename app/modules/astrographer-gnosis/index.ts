@@ -7,22 +7,24 @@
 //     retrieval module's declarations neither shadow nor are shadowed by this one; the census carries three rows and each
 //     module calls its own. GET is the SSE stream (`/rag/stream`) and the status probe (`/engine/status`); POST is the query
 //     and the whole wiki/document CRUD family.
-//   · `tools` — the TWENTY-TWO engine tools under the SAME ids the app answers (`gnosis_status`, `gnosis_query`,
+//   · `tools` — the TWENTY-THREE engine tools under the SAME ids the app answers (`gnosis_status`, `gnosis_query`,
 //     `gnosis_stream`, `gnosis_sync`, `gnosis_wiki_{list,get,create}`, `gnosis_document_{list,get,create,update,delete,
 //     publish,unpublish,archive}`) plus C2-lite's two READ-ONLY graph reads (`gnosis_nodes`, `gnosis_edges` —
 //     `SPEC-impact-cascade` §2: they read back what a chunked sync wrote), E1a's two READ-ONLY fact reads
 //     (`gnosis_fact_list`, `gnosis_fact_get` — ER-01's served fact surface, `engine-requests/ER-01-fact-read-surface.md`),
 //     E1c's ONE fact write (`gnosis_fact_create` — ER-01W's `POST /graph/facts`, which now also carries the fact's settable
-//     HOME node) and ER2's TWO lifecycle writes (`gnosis_fact_update`/`gnosis_fact_delete` — ER-02's
-//     `POST /graph/facts/:fact_key/{update,delete}`, `ed6362b`).
+//     HOME node), ER2's TWO lifecycle writes (`gnosis_fact_update`/`gnosis_fact_delete` — ER-02's
+//     `POST /graph/facts/:fact_key/{update,delete}`, `ed6362b`) and **`gnosis_batch_preview`** (`SPEC-batched-commit` §6,
+//     unit `batch-preview-1` — the engine's `POST /batch` under `dryRun:true`, preview-only: it writes nothing).
 //     A duplicate BARE tool id is a logged `declaration-duplicate` (D-44); the handlers, the MCP names
 //     (`module:astrographer-gnosis.<tool>`) and the public leaves are per-module, so nothing is shadowed.
 //   · `publicTools` — the FIFTEEN `engine_*` leaves plus the reference `gnosis.*` names this module answers, C2-lite's
 //     two graph leaves (`rag.gnosis_nodes`, `rag.gnosis_edges`), E1a's two fact leaves (`rag.gnosis_facts`,
-//     `rag.gnosis_fact`), E1c's one write leaf (`rag.gnosis_fact_create`) and ER2's two lifecycle leaves
-//     (`rag.gnosis_fact_update`, `rag.gnosis_fact_delete`), because one public name has ONE owner: a duplicate leaf refuses
-//     the WHOLE module (`app-namespace-claimed`), and the app already owns every `gnosis.*` public name (`rag.gnosis`,
-//     `rag.gnosis_status`, `rag.gnosis_documents`, …). Nothing here collides.
+//     `rag.gnosis_fact`), E1c's one write leaf (`rag.gnosis_fact_create`), ER2's two lifecycle leaves
+//     (`rag.gnosis_fact_update`, `rag.gnosis_fact_delete`) and the batch preview's ONE leaf
+//     (`rag.gnosis_batch_preview` — NOT `rag.batch`, which is the corpus's `edit_batch` alias), because one public name has
+//     ONE owner: a duplicate leaf refuses the WHOLE module (`app-namespace-claimed`), and the app already owns every
+//     `gnosis.*` public name (`rag.gnosis`, `rag.gnosis_status`, `rag.gnosis_documents`, …). Nothing here collides.
 //   · `panes` — the FOUR engine panes under **THE MODULE'S OWN pane ids**: `pane-gnosis-engine-query`,
 //     `pane-gnosis-engine-status`, `pane-gnosis-engine-documents`, `pane-gnosis-engine-wikis`. A same-id declaration
 //     (`pane-gnosis-query`, …) would be a DEAD HANDLE: `paneDeclarationsOf` keeps both, the composition seats the first
@@ -1658,7 +1660,7 @@ const entry = `function (ctx) {
     return { facts: facts, watermark: typeof citing.watermark === 'string' ? citing.watermark : '', reason: '' };
   }
   function replyChunkImpact(requestId, neighbours, watermark, reason, facts) {
-    var payload = { requestId: requestId, neighbours: neighbours, facts: facts === undefined || facts === null ? [] : facts };
+    var payload = { requestId: requestId, kind: 'chunk-impact', neighbours: neighbours, facts: facts === undefined || facts === null ? [] : facts };
     if (typeof watermark === 'string' && watermark !== '') payload.watermark = watermark;
     if (typeof reason === 'string' && reason !== '') payload.reason = reason;
     try { ctx.events.emit(CHUNK_REPLY, payload, { quiet: true }); } catch (error) {
@@ -1701,10 +1703,246 @@ const entry = `function (ctx) {
       replyChunkImpact(requestId, [], '', 'engine-unavailable', []);
     });
   }
+  // **THE \`kind\` DISCRIMINATOR (SPEC-batched-commit §3/§8, unit \`batch-preview-1\` S5).** The request/reply PAIR stays the
+  // chunk pair — no new event: a second pair would inherit D-58 and restate three rules (one ask per call, the consumer owns
+  // absence, the cache is keyed by \`(revision, watermark)\`). What the pair gains is a DISCRIMINATOR, exactly as the E1b
+  // precedent grew the reply's payload instead of forking the channel.
+  //
+  // **THE DEFAULT IS THE OLD WORD, AND IT IS READ BEFORE ANYTHING ELSE.** A \`kind\` member is new, so every request already in
+  // the field carries none: the listener therefore defaults an ABSENT kind to \`'chunk-impact'\` and only then branches. Reading
+  // it the other way round — treating an unknown/absent kind as "not mine" — would leave every existing chunk ask unanswered
+  // with a green fake peer in the suite (the silent-failure class D-95/D-96/D-97/D-98 all belong to).
+  var CHUNK_KIND = 'chunk-impact';
+  var BATCH_PREVIEW_KIND = 'batch-preview';
+  function answerBatchPreviewAsk(data) {
+    var requestId = typeof data.requestId === 'string' ? data.requestId : '';
+    if (requestId === '') return;
+    // THE ASK CARRIES THE TOOL'S OWN ARGUMENTS (\`operations\` + an optional \`dryRun\`), so the bus answer and the MCP answer are
+    // ONE mapping — the preview is never cached (a preview is a fact about NOW), and every local refusal (\`op-not-allowed\`,
+    // \`approval-deferred\`, \`not-implemented\`, \`cascade-too-large\`) rides the reply verbatim.
+    Promise.resolve(gnosisBatchPreview({ operations: data.operations, dryRun: data.dryRun })).then(function (answer) {
+      var payload = { requestId: requestId, kind: BATCH_PREVIEW_KIND, status: answer.status };
+      var key;
+      for (key in answer) {
+        if (!Object.prototype.hasOwnProperty.call(answer, key)) continue;
+        if (key === 'status') continue;
+        payload[key] = answer[key];
+      }
+      try { ctx.events.emit(CHUNK_REPLY, payload, { quiet: true }); } catch (error) {
+        ctx.log(MODULE, 'batch-preview-reply emit threw: ' + String(error));
+      }
+      return null;
+    });
+  }
   ctx.events.on(CHUNK_REQUEST, function (event) {
     var data = event && event.data ? event.data : null;
     if (data === null || typeof data !== 'object') return;
-    answerChunkImpact(data);
+    // THE DEFAULT, THEN THE BRANCH (never the reverse).
+    var kind = typeof data.kind === 'string' && data.kind !== '' ? data.kind : CHUNK_KIND;
+    if (kind === CHUNK_KIND) { answerChunkImpact(data); return; }
+    if (kind === BATCH_PREVIEW_KIND) { answerBatchPreviewAsk(data); return; }
+    // AN UNRECOGNISED KIND IS ANSWERED, NOT SWALLOWED (D-57: the consumer owns absence, and silence would leave it waiting for
+    // its own clock). The answer carries the discriminator it did not understand, so the peer can tell a stale listener from a
+    // refused ask.
+    var held = typeof data.requestId === 'string' ? data.requestId : '';
+    if (held === '') return;
+    try { ctx.events.emit(CHUNK_REPLY, { requestId: held, kind: kind, reason: 'unknown-kind' }, { quiet: true }); } catch (error) {
+      ctx.log(MODULE, 'unknown-kind reply emit threw: ' + String(error));
+    }
+  });
+
+  // ---- THE BATCH PREVIEW (\`SPEC-batched-commit\` §6, unit \`batch-preview-1\`) ------------------------------------------
+  // THE ENGINE'S \`POST /batch\`, PREVIEW ONLY. \`dryRun:true\` runs the engine's own executor and post-state pass and then
+  // ROLLS BACK (\`../Gnosis/docs/consumer-batch-guide.md\` §6), so this tool writes nothing anywhere: no engine row, no
+  // corpus record, no bundle. It is the mapping probe the deferred set needs, and it is deliberately NOT a commit path —
+  // \`dryRun:false\` is refused locally as \`not-implemented\` (P11), because a commit needs the authority decision (§4.4), the
+  // durable \`commitIntent\`/\`committing\` state (§4.1) and an idempotency story for a lost reply (§4.2) — none of which this
+  // unit decides.
+  //
+  // THE ENVELOPE IS THE WIRE'S (\`src/wire/batch.rs\`, \`decode_batch_request\`):
+  //   \`{schemaVersion:1, idFormat:'opaque-string-v1', payload:{operations:[{method,args}], atomic:true, dryRun:true}}\`
+  // **NO \`payload.method\`** — a batch body has none. The engine's dispatcher decodes the operation list, not a method, and a
+  // consumer that added one would be answering a shape the wire does not decode. **\`atomic\` IS ALWAYS \`true\`**: the wire
+  // accepts \`true\` or absent and refuses \`false\` with a request-level \`validation_error\` ("a batch is atomic by
+  // construction"), so there is no mode for this module to expose.
+  //
+  // **\`dryRun\` DEFAULTS TO \`true\` HERE, AND THE OMISSION IS NEVER FORWARDED.** The wire's default is the OPPOSITE (\`None =>
+  // false\`, batch.rs:224-233): a preview that dropped the flag whenever its caller omitted it would COMMIT everything it was
+  // asked to preview. The stamp is therefore the module's own (\`gnosisBatchEnvelope\`'s \`dryRun !== false\`), and an omitted
+  // argument still serializes \`true\`.
+  //
+  // **THE LOCAL OPS TABLE IS SEVEN OF THE WIRE'S EIGHT.** \`BATCH_METHODS\` (batch.rs:112-122) is closed at eight:
+  // \`createDocument\`, \`updateDocument\`, \`deleteDocument\`, \`createFact\`, \`updateFact\`, \`deleteFact\`,
+  // \`assignOntologyInstance\`, \`approveFact\`. The eighth — the fiat approval — is **deferred** (\`SPEC-batched-commit\` §4.4:
+  // who may approve is OPEN, the engine performs NO policy check, and an attestation is unrevocable), so \`approveFact\` is
+  // refused here by name (\`approval-deferred\`) rather than forwarded. Nothing else is filtered: a method outside the eight
+  // is \`op-not-allowed\` at its index, which is a claim about the WIRE's closed list, not about this unit's policy.
+  //
+  // **THE PRE-FLIGHT SERIALISES THE REAL REQUEST (SPEC §5).** The engine's limits are 100 operations and 1 MiB of UTF-8
+  // JSON (guide §9), and the second one binds on the NEW bytes this module's own caps (50 items / 64 KB of pre-images) never
+  // measure — so the check is the byte length of the body actually sent, never a sum of pre-images. Both refusals ride the
+  // \`cascade-too-large\` family that already exists in this module (\`index.ts\`'s 50-item / 64 KB rows): \`bound\` stays the
+  // NUMBER it always was, and \`boundKind\` names which bound it is (\`'ops'\` / \`'request-bytes'\`).
+  //
+  // **THE REFUSAL MAP, AND WHY THE BODY IS READ BEFORE THE STATUS (§1.10).** There are THREE bare refusal shapes on this
+  // route, not two: the engine's own request-level \`{code,message}\`; the transport HOST's \`bridge_path_refused\` (a path the
+  // bridge does not forward); and the host's \`bridge_unreachable\`. Only the first is the engine speaking. The host's body is
+  // a TOP-LEVEL \`{code}\` exactly like the engine's, and it can arrive at 400 — the very status the engine uses for its own
+  // request-level refusal — so a reader that branched on the STATUS first would call a host refusal \`batch-rejected\`. The
+  // discriminator is therefore the fact writer's own host guard (\`index.ts\`, the \`loose\` guard in \`gnosisFactWrite\`): the
+  // BODY decides, the status never does.
+  var BATCH_PATH = '/batch';
+  var BATCH_MAX_OPERATIONS = 100;
+  var BATCH_MAX_BYTES = 1024 * 1024;
+  // THE WIRE'S CLOSED EIGHT, MINUS THE DEFERRED APPROVAL.
+  var BATCH_LOCAL_METHODS = {
+    createDocument: true, updateDocument: true, deleteDocument: true,
+    createFact: true, updateFact: true, deleteFact: true,
+    assignOntologyInstance: true,
+  };
+  // THE TRANSPORT HOST'S OWN CODES (\`scripts/gnosis-bridge.mjs\`): the only bodies on this route that are NOT the engine's.
+  var BATCH_HOST_CODES = { bridge_path_refused: true, bridge_unreachable: true };
+  // THE ONE WRAPPER (P2): the preview and the future commit differ ONLY by \`dryRun\`, so both are built here and nothing else
+  // may differ between them.
+  function gnosisBatchEnvelope(operations, dryRun) {
+    return {
+      schemaVersion: 1,
+      idFormat: 'opaque-string-v1',
+      payload: { operations: operations, atomic: true, dryRun: dryRun !== false },
+    };
+  }
+  // THE UTF-8 BYTE LENGTH OF THE SERIALIZED BODY, measured exactly (\`TextEncoder\` is not guaranteed in a module's host
+  // realm, and the engine measures BYTES, not characters: a multi-byte title must not slip under the 1 MiB bound).
+  function gnosisBatchBytes(text) {
+    var bytes = 0;
+    for (var i = 0; i < text.length; i++) {
+      var code = text.charCodeAt(i);
+      if (code < 0x80) bytes += 1;
+      else if (code < 0x800) bytes += 2;
+      else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length
+        && text.charCodeAt(i + 1) >= 0xdc00 && text.charCodeAt(i + 1) <= 0xdfff) { bytes += 4; i += 1; }
+      else bytes += 3;
+    }
+    return bytes;
+  }
+  // **THE OP PROJECTION: THE MODULE SUPPLIES THE IDENTITY, THE CALLER NEVER DOES.** \`caller\` and \`authorship\` are the
+  // module's own (\`'astrographer'\`; \`{source:'Agent', authority:'Agent'}\` — the same default every fact write already
+  // carries), so a caller-supplied value is OVERWRITTEN rather than forwarded: this deployment has no caller table, and an
+  // op arg that chose its own authority is the exact hole §4.4 leaves open. A preview persists nothing, but the projection
+  // is the shape the commit unit will reuse, so it is fixed here rather than at the write path.
+  function gnosisBatchOps(operations) {
+    var out = [];
+    for (var i = 0; i < operations.length; i++) {
+      var held = operations[i];
+      if (held === null || typeof held !== 'object' || isList(held)) { out.push(held); continue; }
+      var copy = { method: held.method, args: held.args };
+      if (held.args !== null && typeof held.args === 'object' && !isList(held.args)) {
+        var args = {};
+        for (var key in held.args) if (Object.prototype.hasOwnProperty.call(held.args, key)) args[key] = held.args[key];
+        args.caller = 'astrographer';
+        if (copy.method === 'createFact' || copy.method === 'updateFact') args.authorship = { source: 'Agent', authority: 'Agent' };
+        else delete args.authorship;
+        copy.args = args;
+      }
+      out.push(copy);
+    }
+    return out;
+  }
+  // THE LOCAL PRE-FLIGHT. Answers \`{refusal}\` or \`{body}\` — the body being the SERIALIZED request, measured on its own bytes.
+  function gnosisBatchPreflight(operations, dryRun) {
+    if (dryRun !== undefined && typeof dryRun !== 'boolean') {
+      return { refusal: { status: 'refused', reason: 'value-invalid', message: 'dryRun is a boolean or absent: this tool previews (\`true\`), and an absent flag is stamped \`true\` by this module — never forwarded as a commit' } };
+    }
+    // P11: THIS UNIT IS PREVIEW-ONLY, AND THE REFUSAL IS LOCAL. A commit body is never serialized, so no caller can reach the
+    // engine's write path through this tool before the authority and idempotency decisions land.
+    if (dryRun === false) {
+      return { refusal: { status: 'refused', reason: 'not-implemented', message: 'this tool previews only: a commit (\`dryRun:false\`) needs the approval authority (§4.4), the durable commitIntent/committing state (§4.1) and a recovery story for a lost reply (§4.2), and none of them is decided yet' } };
+    }
+    if (isList(operations)) {
+      // THE REQUEST-LEVEL LIMITS, IN THE WIRE'S OWN ORDER (count, then the ops, then the bytes): a limit is a claim about the
+      // REQUEST, so it is answered before any per-op claim about the list's contents.
+      if (operations.length > BATCH_MAX_OPERATIONS) {
+        return { refusal: { status: 'refused', reason: 'cascade-too-large', boundKind: 'ops', bound: BATCH_MAX_OPERATIONS, operations: operations.length, message: 'a batch carries at most ' + String(BATCH_MAX_OPERATIONS) + ' operations; this one carries ' + String(operations.length) + ' (100 ops binds at 34 cascade items with two fact ops each, and at 50 with one)' } };
+      }
+      for (var i = 0; i < operations.length; i++) {
+        var op = operations[i];
+        var method = op !== null && typeof op === 'object' && !isList(op) && typeof op.method === 'string' ? op.method : '';
+        // §4.4: THE APPROVAL IS DEFERRED, NOT FORGOTTEN. Named at its index so a bundle that contains one can say which.
+        if (method === 'approveFact') {
+          return { refusal: { status: 'refused', reason: 'approval-deferred', failedOp: i, message: 'operation ' + String(i) + ': \`approveFact\` is deferred — the engine performs no policy check and an attestation cannot be revoked, so who may approve is undecided (§4.4) and this module has no approval surface until it is' } };
+        }
+        if (BATCH_LOCAL_METHODS[method] !== true) {
+          return { refusal: { status: 'refused', reason: 'op-not-allowed', failedOp: i, message: 'operation ' + String(i) + ': ' + (method === '' ? 'an operation is {method, args} with a string method' : JSON.stringify(method) + ' is not on the batch allowlist createDocument, updateDocument, deleteDocument, createFact, updateFact, deleteFact, assignOntologyInstance (approveFact is deferred; ontology declarations/migrations are not v1 batch operations)') } };
+        }
+      }
+    }
+    var body = JSON.stringify(gnosisBatchEnvelope(isList(operations) ? gnosisBatchOps(operations) : operations, dryRun));
+    var bytes = gnosisBatchBytes(body);
+    // THE ENGINE'S 1 MiB BOUND, MEASURED ON THE REAL BODY (SPEC §5): the pre-image cap never sees the document graph a
+    // cascade sends, so only the serialized request can find this one.
+    if (bytes > BATCH_MAX_BYTES) {
+      return { refusal: { status: 'refused', reason: 'cascade-too-large', boundKind: 'request-bytes', bound: BATCH_MAX_BYTES, bytes: bytes, message: 'a batch request carries at most ' + String(BATCH_MAX_BYTES) + ' bytes of JSON; this one carries ' + String(bytes) } };
+    }
+    return { body: body };
+  }
+  // THE ONE ANSWER MAP (P4/P8/P7). The BODY is read first: an op-level refusal is \`{failedOp, error:{code,message}, applied}\`
+  // (guide §5), a top-level \`{code}\` is the engine's REQUEST-level refusal unless the code is one of the transport host's,
+  // and a preview success is \`{valid:true, results}\` — whose \`valid\` is NOT forwarded (the answer's status carries validity,
+  // P12) and which carries no \`commitTokens\` and no \`cursor\` at all.
+  function gnosisBatchAnswer(answer) {
+    if (!answer || answer.status !== 'answered') {
+      var reason = answer && typeof answer.reason === 'string' ? answer.reason : '';
+      var lost = /timeout|timed-out|no-reply/i.test(reason);
+      return { status: 'refused', reason: lost ? 'batch-preview-timeout' : 'engine-unavailable', message: answer && answer.message ? String(answer.message) : 'the gnosis service did not answer the batch preview' };
+    }
+    var body = null;
+    try { body = JSON.parse(answer.body); } catch (error) { body = null; }
+    if (body === null || typeof body !== 'object' || isList(body)) return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a batch envelope' };
+    var applied = body.applied === true;
+    // AN OP-LEVEL REFUSAL: the index and the wire's code are the engine's own; \`conflict\` is the ONE arm this deployment names
+    // separately (\`batch-conflict\`, P7), because a stale \`base_revision\` is a precondition a consumer can repair and the rest
+    // are rejections.
+    if (body.failedOp !== undefined && body.failedOp !== null) {
+      var inner = body.error !== null && typeof body.error === 'object' ? body.error : {};
+      var innerCode = typeof inner.code === 'string' ? inner.code : '';
+      var innerMessage = typeof inner.message === 'string' ? inner.message : '';
+      var row = {
+        status: 'refused',
+        reason: innerCode === 'conflict' ? 'batch-conflict' : 'batch-rejected',
+        failedOp: typeof body.failedOp === 'number' ? body.failedOp : null,
+        applied: applied,
+        engineCode: innerCode,
+        message: innerMessage,
+      };
+      return row;
+    }
+    // A TOP-LEVEL \`{code}\`: the ENGINE's request-level refusal, or the HOST's body. The code decides — never the status.
+    if (typeof body.code === 'string') {
+      var message = typeof body.message === 'string' ? body.message : '';
+      if (BATCH_HOST_CODES[body.code] === true) {
+        return { status: 'refused', reason: 'engine-unavailable', message: 'the transport host refused the batch request (' + body.code + '): ' + (message !== '' ? message : body.code) };
+      }
+      return { status: 'refused', reason: 'batch-rejected', engineCode: body.code, message: message };
+    }
+    var payload = body.payload !== null && typeof body.payload === 'object' && !isList(body.payload) ? body.payload : null;
+    var results = payload !== null && isList(payload.results) ? payload.results : null;
+    if (results === null) return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a batch preview (no payload.results)' };
+    return { status: 'answered', results: results };
+  }
+  async function gnosisBatchPreview(args) {
+    var asked = args !== null && typeof args === 'object' && !isList(args) ? args : {};
+    var prepared = gnosisBatchPreflight(asked.operations, asked.dryRun);
+    if (prepared.refusal) return prepared.refusal;
+    var answer = null;
+    try {
+      answer = await ctx.service('gnosis').request({ method: 'POST', path: BATCH_PATH, body: prepared.body });
+    } catch (error) {
+      return { status: 'refused', reason: 'engine-unavailable', message: String(error) };
+    }
+    return gnosisBatchAnswer(answer);
+  }
+  ctx.tool('gnosis_batch_preview', async function (args) {
+    return gnosisBatchPreview(args);
   });
   ctx.tool('gnosis_status', async function () {
     return { status: 'answered', engine: await gnosisRefresh() };
@@ -1740,7 +1978,7 @@ const entry = `function (ctx) {
     if (options.maxHops !== undefined) normalised.maxHops = options.maxHops;
     return normalised;
   });
-  ctx.log(MODULE, 'gnosis main: 22 engine tools (fifteen query/CRUD + the two graph reads + the three fact reads/writes + the two fact lifecycle writes), the corpus mirror fed by module:astrographer-corpus.corpus-changed, the payload a CHUNK GRAPH (one Content per live chunk, tombstones as value:"" citation targets, one DocHead/DocEnd, Links skipped when unresolved), and the corpus chunk-impact request answered from /wikis/:id/edges AND the two engine-filtered fact reads (chunk-impact-reply: one hop, + facts <=60, reason when the engine cannot answer); queries reported as query-made (no audit write)');
+  ctx.log(MODULE, 'gnosis main: twenty-three engine tools (fifteen query/CRUD + the two graph reads + the three fact reads/writes + the two fact lifecycle writes + the batch preview), the corpus mirror fed by module:astrographer-corpus.corpus-changed, the payload a CHUNK GRAPH (one Content per live chunk, tombstones as value:"" citation targets, one DocHead/DocEnd, Links skipped when unresolved), the corpus chunk-impact request answered from /wikis/:id/edges AND the two engine-filtered fact reads (chunk-impact-reply: one hop, + facts <=60, reason when the engine cannot answer), the batch preview answered from POST /batch under dryRun:true (it writes nothing: approveFact is deferred locally, dryRun:false is not-implemented, and the 100-op / 1 MiB caps are measured on the real body), queries reported as query-made (no audit write)');
 }`
 
 // ---- the client half: the four panes the module OWNS, repainted from the module's own events ---------------------------
@@ -2058,7 +2296,16 @@ const client = `function (app) {
 
 const manifest: AppModuleManifest = {
   name: 'astrographer-gnosis',
-  version: '1.7.0',
+  version: '1.8.0',
+  // 1.8.0 — `batch-preview-1` (`2026-12-20`, `SPEC-batched-commit` §6/§8): the engine's `POST /batch` under `dryRun:true`.
+  // ONE tool (`gnosis_batch_preview` → `rag.gnosis_batch_preview`), 22 → 23 tools and 41 → 42 leaves. It writes nothing, so
+  // no pane, no `requests` entry, no event and no service declaration changes. The body is the wire's
+  // (`{schemaVersion, idFormat, payload:{operations, atomic:true, dryRun:true}}`, **no `payload.method`**), the `dryRun` stamp
+  // is the module's own (an omitted argument still serializes `true`, because the wire's default is the opposite), `approveFact`
+  // is refused in the LOCAL ops table (`approval-deferred` — §4.4 is undecided), `dryRun:false` is `not-implemented`, the 100-op
+  // and 1 MiB caps ride the existing `cascade-too-large` family (`boundKind` beside the numeric `bound`), and a refusal is
+  // `batch-rejected` ONLY when the BODY is the engine's own `{code,message}` — the host's `bridge_*` bodies are
+  // `engine-unavailable`, decided by the body before the status.
   // 1.7.0 — ER2 (`2026-12-17`): ER-02 landed on the engine's `origin/main` (`ed6362b`, PR #11) and the two lifecycle paths are
   // consumed — `gnosis_fact_update` (`POST /graph/facts/:fact_key/update`, `updateFact`) and `gnosis_fact_delete`
   // (`POST /graph/facts/:fact_key/delete`, `deleteFact`, whose `delete_fact` row grew the closed `kind` set **20 → 21**), and
@@ -2080,21 +2327,23 @@ const manifest: AppModuleManifest = {
       { paneId: paneNodeId('gnosis-engine-documents'), zone: 'right', head: paneHeadId('gnosis-engine-documents'), body: paneBodyId('gnosis-engine-documents') },
       { paneId: paneNodeId('gnosis-engine-wikis'), zone: 'right', head: paneHeadId('gnosis-engine-wikis'), body: paneBodyId('gnosis-engine-wikis') },
     ],
-    // THE TWENTY-TWO ENGINE TOOLS, under the ids the app also answers ('declaration-duplicate' is a log line, D-44; the
+    // THE TWENTY-THREE ENGINE TOOLS, under the ids the app also answers ('declaration-duplicate' is a log line, D-44; the
     // handlers, the MCP names and the public leaves are per-module, so nothing is shadowed). C2-lite adds the two READ-ONLY
     // graph reads (`gnosis_nodes`/`gnosis_edges`, `SPEC-impact-cascade` §2) so a chunked sync can be verified by reading back
     // what it wrote; **E1a adds the two READ-ONLY fact reads** (`gnosis_fact_list`/`gnosis_fact_get`) over ER-01's served fact
     // surface (`GET /wikis/:id/facts` + `/facts/:fact_key`); **E1c adds the ONE fact create** (`gnosis_fact_create` →
     // `POST /graph/facts`, ER-01W W1, with ER-02's settable home node); **ER2 adds the two lifecycle writes**
     // (`gnosis_fact_update`/`gnosis_fact_delete` → ER-02's `POST /graph/facts/:fact_key/{update,delete}`), which are what a
-    // cascade can ACT on — a re-point repairs a stale citation and a retire frees the document a fact homes in.
+    // cascade can ACT on — a re-point repairs a stale citation and a retire frees the document a fact homes in; and
+    // **`batch-preview-1` adds the ONE preview** (`gnosis_batch_preview` → `POST /batch` under `dryRun:true`,
+    // `SPEC-batched-commit` §6), which writes nothing and is the mapping probe a correct cascade engine leg needs.
     tools: [
       'gnosis_status', 'gnosis_query', 'gnosis_stream', 'gnosis_sync',
       'gnosis_wiki_list', 'gnosis_wiki_get', 'gnosis_wiki_create',
       'gnosis_document_list', 'gnosis_document_get', 'gnosis_document_create', 'gnosis_document_update',
       'gnosis_document_delete', 'gnosis_document_publish', 'gnosis_document_unpublish', 'gnosis_document_archive',
       'gnosis_nodes', 'gnosis_edges', 'gnosis_fact_list', 'gnosis_fact_get', 'gnosis_fact_create',
-      'gnosis_fact_update', 'gnosis_fact_delete',
+      'gnosis_fact_update', 'gnosis_fact_delete', 'gnosis_batch_preview',
     ],
     // THE 'engine_*' LEAVES: a duplicate leaf refuses the WHOLE module ('app-namespace-claimed'), so the agent's own
     // spelling of this surface is 'rag.engine_*'.
@@ -2155,6 +2404,11 @@ const manifest: AppModuleManifest = {
       { tool: 'gnosis_fact_create', name: 'gnosis_fact_create' },
       { tool: 'gnosis_fact_update', name: 'gnosis_fact_update' },
       { tool: 'gnosis_fact_delete', name: 'gnosis_fact_delete' },
+      // **THE BATCH PREVIEW'S ONE LEAF** (`SPEC-batched-commit` §8, last row): `rag.gnosis_batch_preview`. NOT
+      // `rag.batch` — that name is already taken by the corpus's `edit_batch` alias (`astrographer-corpus`, `name:'batch'`),
+      // and one public name has one owner. The `gnosis_` prefix is this module's own convention for the tools the app does
+      // not answer, and no name is claimed twice.
+      { tool: 'gnosis_batch_preview', name: 'gnosis_batch_preview' },
     ],
     // THE CLIENT HALF'S OWN-MODULE CALLS (the four panes). A request this list does not name is 'request-undeclared';
     // 'ctx.call' never leaves a module ('call-foreign'), so this is a declaration of the panes' surface, not a dependency.
