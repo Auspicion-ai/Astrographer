@@ -284,11 +284,43 @@ function createHarness(options = {}) {
   }
 
   const service = { request: (request) => Promise.resolve(engineRequest(request)) }
+  // ---- THE SESSION AND THE POLICY PEER (`SPEC-batched-commit` §10.1) ------------------------------------------------
+  // The module reads its own session's roles through `ctx.auth` (the host's own seam: `authFor`), and the runtime policy
+  // over the bus from the shell. The harness scripts BOTH: the roles decide the declarative ceiling, the peer decides what
+  // the shell answers (a policy object, a refusal body, or nothing at all — the `policy-unavailable` arm).
+  const roleScript = { roles: Array.isArray(options.roles) ? options.roles.slice() : ['guest'] }
+  const authListeners = []
+  const policyAsks = []
+  // 'none' = the shell never answers (the ask dies on the module's own clock — `policy-unavailable`, never permissive).
+  // An object = the answered policy (wrapped in the shell's own reply shape). A function = the scenario's hand on the answer.
+  let policyPeer = options.policyPeer === undefined ? 'none' : options.policyPeer
   const ctx = {
     tool(name, fn) { tools.set(name, fn) },
     service(name) { if (name !== 'gnosis') throw new Error('the harness declares only the gnosis service'); return service },
+    auth: {
+      roles: () => roleScript.roles.slice(),
+      has: (role) => roleScript.roles.indexOf(role) >= 0,
+      onChange: (fn) => {
+        authListeners.push(fn)
+        return () => { const at = authListeners.indexOf(fn); if (at >= 0) authListeners.splice(at, 1) }
+      },
+    },
     events: {
-      emit(name, data, meta) { events.push({ name, data, meta }); return undefined },
+      emit(name, data, meta) {
+        events.push({ name, data, meta })
+        if (name !== 'policy-request') return undefined
+        policyAsks.push(data)
+        if (policyPeer === 'none') return undefined
+        setTimeout(() => {
+          const requestId = data && typeof data.requestId === 'string' ? data.requestId : ''
+          const answeredPolicy = typeof policyPeer === 'function' ? policyPeer(data) : policyPeer
+          if (answeredPolicy === null || answeredPolicy === undefined) return
+          for (const fn of listeners.get('module:astrographer-shell.policy-reply') ?? []) {
+            try { fn({ name: 'module:astrographer-shell.policy-reply', data: Object.assign({ requestId }, answeredPolicy) }) } catch (error) { logs.push({ kind: 'listener', message: String(error?.message ?? error) }) }
+          }
+        }, 0)
+        return undefined
+      },
       on(name, fn) { const held = listeners.get(name) ?? []; held.push(fn); listeners.set(name, held) },
     },
     log(kind, message) { logs.push({ kind: String(kind), message: String(message == null ? '' : message) }) },
@@ -339,6 +371,15 @@ function createHarness(options = {}) {
     setReadRefused: (value) => { policy.readRefused = value === true },
     setUnreachable: (value) => { policy.unreachable = value === true },
     setAuthRefused: (value) => { policy.authRefused = value === true },
+    // THE SESSION'S ROLES (the ceiling) and the shell's policy answers (§10.1).
+    setRoles: (roles) => {
+      roleScript.roles = Array.isArray(roles) ? roles.slice() : ['guest']
+      for (const fn of authListeners.slice()) {
+        try { fn(roleScript.roles.slice()) } catch (error) { logs.push({ kind: 'listener', message: String(error?.message ?? error) }) }
+      }
+    },
+    setPolicyPeer: (peer) => { policyPeer = peer },
+    policyAsks: () => policyAsks.slice(),
     events: () => events.slice(),
   }
 }
@@ -349,6 +390,15 @@ function corpusDoc(id, title, body) {
   return { id, title, folder: 'Guides', summary: '', body, links: [], tags: [], chunks: [{ chunkId: id + '/c1', hash: 'h-' + body.length + '-' + body.slice(0, 8), start: 0, end: body.length, headingPath: [] }] }
 }
 
+const POLICY_DENY = { status: 'answered', policy: { approval: { requireSession: true, agentMayApprove: 'deny' } } }
+const POLICY_PROPOSE = { status: 'answered', policy: { approval: { requireSession: true, agentMayApprove: 'propose' } } }
+const POLICY_DIRECT_SESSION = { status: 'answered', policy: { approval: { requireSession: true, agentMayApprove: 'direct' } } }
+const POLICY_DIRECT_OPEN = { status: 'answered', policy: { approval: { requireSession: false, agentMayApprove: 'direct' } } }
+// The op the authority governs: a CLEAN approval (no caller, no authorship — the module supplies both).
+const APPROVAL_OP = {
+  method: 'approveFact',
+  args: { wikiId: 'w1', factKey: 'claim-1', reason: 'the cited node moved', replaces: { citation: { documentId: 'doc-9', nodeId: 'c1' } } },
+}
 // ---- 1. A 200 PATH SAYS SO: no conflicts, the document sent once, and the answer carries the bound ---------------------
 {
   const harness = createHarness()
@@ -680,21 +730,25 @@ const BATCH_OPS = [BATCH_OP_CREATE, BATCH_OP_FACT, BATCH_OP_ONTOLOGY]
     short({ answer, keys: seen.join(','), batches: harness.batches().length }))
 }
 
-// ---- P13: `approveFact` REFUSES IN THE LOCAL OPS TABLE, AND NO ATTESTATION IS EVER RETURNED ---------------
-// §8 row 4: there is NO `approveFact` surface in this module — the row refuses the OP in the local ops table and asserts that
-// no attestation member appears anywhere in the answer (the engine's own arm WOULD return one: the harness's batch arm
-// renders the seven-key block for a scripted `approveFact`, so this absence is a refusal, not an empty answer).
+// ---- P13 (SUPERSEDED `2026-12-20` BY §10.1): `approveFact` IS A DECIDABLE OP NOW — AND A REFUSED ONE NEVER PRODUCES AN
+// ATTESTATION ---------------------------------------------------------------------------------------------------------
+// §8 row 4 refused the op because who-may-approve was undecided; §10.1 decides it, so the row's SUBJECT moves from "there is
+// no approval surface" to "the surface refuses by policy and the engine is never asked". The claim it keeps is the one that
+// matters: the harness's own batch arm DOES render the engine's seven-key `attestation` block for a scripted `approveFact`, so
+// an absence in the refused answer is a REFUSAL, not an empty arm. Both halves are measured here — granted, then refused.
 {
-  const harness = createHarness()
-  const approval = {
-    method: 'approveFact',
-    args: { caller: 'operator:alice', authorship: { source: 'Agent', authority: 'HumanSenior' }, wikiId: 'w1', factKey: 'claim-1', reason: 'the cited node moved', replaces: { citation: { documentId: 'doc-9', nodeId: 'c1' } } },
-  }
+  const grantedHarness = createHarness({ roles: ['user'], policyPeer: POLICY_DIRECT_OPEN })
+  const granted = await grantedHarness.call('gnosis_batch_preview', { operations: [BATCH_OP_CREATE, APPROVAL_OP], dryRun: true })
+  const grantedKeys = keysAnywhere(granted)
+  check('P13a (superseded §8 row 4, decided by §10.1): a GRANTED approval reaches the engine in dryRun and its answer carries the engine\'s `attestation` block — the arm this row scans for is REAL',
+    granted.status === 'answered' && granted.dryRun === true && grantedKeys.indexOf('attestation') >= 0 && grantedHarness.batches().length === 1,
+    short({ status: granted.status, keys: grantedKeys.join(','), batches: grantedHarness.batches().length }))
+  const harness = createHarness({ roles: ['user'], policyPeer: POLICY_PROPOSE })
   const before = harness.requests().length
-  const answer = await harness.call('gnosis_batch_preview', { operations: [BATCH_OP_CREATE, approval], dryRun: true })
+  const answer = await harness.call('gnosis_batch_preview', { operations: [BATCH_OP_CREATE, APPROVAL_OP], dryRun: true })
   const seen = keysAnywhere(answer)
-  check('P13: `{method:\'approveFact\'}` refuses in the LOCAL ops table as `approval-deferred` (zero requests) and NO `attestation` member appears anywhere in the answer',
-    answer.status === 'refused' && answer.reason === 'approval-deferred'
+  check('P13 (superseded wording): the DEFAULT policy refuses the approval op as `approval-needs-human` at its index — zero requests, zero batches, and NO `attestation` member anywhere in the answer',
+    answer.status === 'refused' && answer.reason === 'approval-needs-human' && answer.failedOp === 1
       && harness.requests().length === before && harness.batches().length === 0 && seen.indexOf('attestation') < 0,
     short({ answer, keys: seen.join(','), requests: harness.requests().slice(before) }))
 }
@@ -833,6 +887,124 @@ const BATCH_OPS = [BATCH_OP_CREATE, BATCH_OP_FACT, BATCH_OP_ONTOLOGY]
       && created.code === 200 && created.body?.payload?.valid === true && Array.isArray(created.body.payload.results) && created.body.payload.results.length === 1
       && previewKeys === 'results,valid',
     short({ offAllowlist, staleBase, created, previewKeys }))
+}
+
+// ---- POL: THE APPROVAL AUTHORITY IS CONFIGURABLE (`SPEC-batched-commit` §10.1) --------------------------
+// THREE enforcement words, all LOCAL (the engine is never asked): `approval-denied` (the knob says no, or the declarative
+// ceiling holds), `approval-needs-human` (`propose`, and no human act), `approval-needs-session` (`requireSession` and no
+// operator session). Absent policy is `policy-unavailable`, NEVER a permissive default.
+const approvalCount = (answer) => {
+  let list = 0
+  for (const key of Object.keys(answer ?? {})) if (key === 'approval') list += 1
+  return list
+}
+
+// POL-0: THE DECLARATIVE CEILING IS IN THE ARTIFACT, NOT IN A RECORD.
+check('POL-0: the artifact DECLARES the approval surface\'s ceiling — `capabilities.auth.gates.tools.gnosis_batch_preview` is exactly `[\'user\',\'admin\']` (the static floor no runtime policy can raise)',
+  JSON.stringify(artifact.capabilities?.auth?.gates?.tools?.gnosis_batch_preview ?? null) === JSON.stringify(['user', 'admin']),
+  short({ gates: artifact.capabilities?.auth?.gates ?? null }))
+
+// POL-1: NO POLICY OVER THE BUS = REFUSAL BY NAME, NEVER A PERMISSIVE DEFAULT.
+{
+  const harness = createHarness({ policyPeer: 'none' })
+  const before = harness.requests().length
+  const answer = await harness.call('gnosis_batch_preview', { operations: [APPROVAL_OP], dryRun: true })
+  check('POL-1: with the shell answering nothing the approval refuses `policy-unavailable` AT ITS OP INDEX (zero engine requests, zero batches) — absence is never permission',
+    answer.status === 'refused' && answer.reason === 'policy-unavailable' && answer.failedOp === 0
+      && harness.requests().length === before && harness.batches().length === 0 && harness.policyAsks().length === 1,
+    short({ answer, asks: harness.policyAsks().length, requests: harness.requests().slice(before) }))
+}
+
+// POL-2 / POL-3: THE TWO NARROWING KNOB VALUES, EACH ITS OWN WORD.
+{
+  const denied = createHarness({ roles: ['user'], policyPeer: POLICY_DENY })
+  const deniedBefore = denied.requests().length
+  const denyAnswer = await denied.call('gnosis_batch_preview', { operations: [BATCH_OP_CREATE, APPROVAL_OP], dryRun: true })
+  check('POL-2: `agentMayApprove:\'deny\'` refuses the approval as `approval-denied` at ITS index (1, after a legal op) with zero requests — the whole batch is never asked',
+    denyAnswer.status === 'refused' && denyAnswer.reason === 'approval-denied' && denyAnswer.failedOp === 1
+      && denied.requests().length === deniedBefore && denied.batches().length === 0,
+    short({ answer: denyAnswer, batches: denied.batches().length }))
+  const proposed = createHarness({ roles: ['user'], policyPeer: POLICY_PROPOSE })
+  const proposeBefore = proposed.requests().length
+  const proposeAnswer = await proposed.call('gnosis_batch_preview', { operations: [APPROVAL_OP], dryRun: true })
+  check('POL-3: the DEFAULT `propose` refuses `approval-needs-human` at the index (an agent may stage one, the commit of that op needs a human act) — zero requests',
+    proposeAnswer.status === 'refused' && proposeAnswer.reason === 'approval-needs-human' && proposeAnswer.failedOp === 0
+      && proposed.requests().length === proposeBefore && proposed.batches().length === 0,
+    short({ answer: proposeAnswer, batches: proposed.batches().length }))
+}
+
+// POL-4 / POL-5: `requireSession` DECIDES WHETHER THE MODULE'S OWN IDENTITY SUFFICES.
+{
+  const noSession = createHarness({ roles: ['guest'], policyPeer: POLICY_DIRECT_SESSION })
+  const before = noSession.requests().length
+  const answer = await noSession.call('gnosis_batch_preview', { operations: [APPROVAL_OP], dryRun: true })
+  check('POL-4: `direct` with `requireSession:true` and no operator session refuses `approval-needs-session` at the index — zero requests',
+    answer.status === 'refused' && answer.reason === 'approval-needs-session' && answer.failedOp === 0
+      && noSession.requests().length === before && noSession.batches().length === 0,
+    short({ answer, batches: noSession.batches().length }))
+  const open = createHarness({ roles: ['user'], policyPeer: POLICY_DIRECT_OPEN })
+  const accepted = await open.call('gnosis_batch_preview', { operations: [APPROVAL_OP], dryRun: true })
+  let sent = null
+  try { sent = JSON.parse(open.batches()[0]?.body ?? 'null') } catch (error) { sent = null }
+  const projected = sent?.payload?.operations?.[0] ?? null
+  check('POL-5: `direct` + `requireSession:false` ACCEPTS the op — the preview is forwarded (dryRun stays true), the projected op carries the module\'s own identity and `authority:\'Agent\'` ONLY, and the answer names the decision',
+    accepted.status === 'answered' && accepted.dryRun === true
+      && projected?.method === 'approveFact' && projected?.args?.caller === 'astrographer'
+      && projected?.args?.authorship?.authority === 'Agent' && projected?.args?.authorship?.source === 'Agent'
+      && accepted.approval?.decision === 'granted' && accepted.approval?.authority === 'Agent',
+    short({ answer: accepted, projected }))
+}
+
+// POL-6: THE CEILING CANNOT BE WIDENED BY THE RECORD.
+{
+  const harness = createHarness({ roles: ['guest'], policyPeer: POLICY_DIRECT_OPEN })
+  const before = harness.requests().length
+  const answer = await harness.call('gnosis_batch_preview', { operations: [APPROVAL_OP], dryRun: true })
+  check('POL-6: a policy of `direct` + `requireSession:false` CANNOT widen the ceiling — a guest session still refuses `approval-denied`, the answer names `ceiling:\'user|admin\'`, and zero requests are made',
+    answer.status === 'refused' && answer.reason === 'approval-denied' && answer.failedOp === 0
+      && answer.ceiling === 'user|admin' && harness.requests().length === before && harness.batches().length === 0,
+    short({ answer, batches: harness.batches().length }))
+}
+
+// POL-7: A CALLER THAT NAMES ITS OWN IDENTITY IS REFUSED, NOT REWRITTEN.
+{
+  const harness = createHarness({ roles: ['admin'], policyPeer: POLICY_DIRECT_OPEN })
+  const before = harness.requests().length
+  const answer = await harness.call('gnosis_batch_preview', {
+    operations: [{ method: 'approveFact', args: { caller: 'operator:alice', authorship: { source: 'Agent', authority: 'HumanSenior' }, wikiId: 'w1', factKey: 'claim-1', reason: 'r' } }],
+    dryRun: true,
+  })
+  const seen = keysAnywhere(answer)
+  check('POL-7: an approval op that supplies `caller`/`authorship` refuses `value-invalid` at its index (the module supplies both; an op that chose its own authority is the hole §4.4 leaves open) — zero requests, no `attestation` anywhere',
+    answer.status === 'refused' && answer.reason === 'value-invalid' && answer.failedOp === 0
+      && /caller/.test(String(answer.message)) && /authorship/.test(String(answer.message))
+      && harness.requests().length === before && harness.batches().length === 0 && seen.indexOf('attestation') < 0,
+    short({ answer, keys: seen.join(','), batches: harness.batches().length }))
+}
+
+// POL-8: THE POLICY IS CACHED WITH THE SESSION IDENTITY, AND A CHANGED SESSION ASKS AGAIN.
+{
+  const harness = createHarness({ roles: ['user'], policyPeer: POLICY_PROPOSE })
+  await harness.call('gnosis_batch_preview', { operations: [APPROVAL_OP], dryRun: true })
+  const afterFirst = harness.policyAsks().length
+  await harness.call('gnosis_batch_preview', { operations: [APPROVAL_OP], dryRun: true })
+  const afterSecond = harness.policyAsks().length
+  harness.setRoles(['admin'])
+  await harness.call('gnosis_batch_preview', { operations: [APPROVAL_OP], dryRun: true })
+  const afterSession = harness.policyAsks().length
+  check('POL-8: the policy is read ONCE per session (a second ask in the same session reuses it), and a session change invalidates the cache — the ask is repeated exactly once',
+    afterFirst === 1 && afterSecond === 1 && afterSession === 2,
+    short({ afterFirst, afterSecond, afterSession, asks: harness.policyAsks().map((ask) => ask && ask.session) }))
+}
+
+// POL-9: A MALFORMED POLICY IS AN ABSENT ONE.
+{
+  const harness = createHarness({ roles: ['user'], policyPeer: { status: 'answered', policy: { approval: { requireSession: false, agentMayApprove: 'widen' } } } })
+  const before = harness.requests().length
+  const answer = await harness.call('gnosis_batch_preview', { operations: [APPROVAL_OP], dryRun: true })
+  check('POL-9: a policy whose knob value the family\'s shape would refuse (`agentMayApprove:\'widen\'`) is `policy-unavailable`, not a guess — zero requests',
+    answer.status === 'refused' && answer.reason === 'policy-unavailable' && harness.requests().length === before && harness.batches().length === 0,
+    short({ answer, batches: harness.batches().length }))
 }
 
 console.log(failures.length === 0

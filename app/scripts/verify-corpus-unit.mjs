@@ -1410,6 +1410,41 @@ function scenarioGnosisMirror() {
     normalize.slice(0, 300))
 }
 
+// ---- POL-AUDIT (`SPEC-batched-commit` §10.1 (3)): EVERY POLICY CHANGE IS A JOURNAL ROW -------------------------------
+// The shell owns the record and emits `module:astrographer-shell.policy-changed {who, knob, from, to}`; the journal is THIS
+// module's, so the row lands here. Two attributions are measured: the operator's press (`who:'operator'`) and the change
+// nobody pressed — an AGENT's own data-route write on the family (`who:'agent'`), because a policy you can change silently is
+// not a policy. A refused journal write is named, never swallowed.
+async function scenarioPolicyAudit() {
+  const harness = createHarness({ durableText: JSON.stringify({ version: 1, revision: 3, documents: DURABLE }) })
+  await tick()
+  const before = harness.journalWrites().length
+  harness.deliverEvent('module:astrographer-shell.policy-changed', { who: 'operator', knob: 'approval.agentMayApprove', from: 'propose', to: 'deny', at: 1 })
+  await tick()
+  const operatorRows = harness.journalWrites().slice(before)
+  const operatorText = JSON.stringify(operatorRows.map((row) => row.value))
+  const read = await harness.call('rag_journal', { limit: 5 })
+  const entries = Array.isArray(read?.entries) ? read.entries : []
+  const row = entries.find((held) => held?.action === 'policy-changed') ?? null
+  check('POL-AUDIT: a policy change writes ONE durable journal row naming who moved which knob from what to what (and the journal read shows it)',
+    operatorRows.length === 1 && /approval\.agentMayApprove/.test(operatorText) && /propose/.test(operatorText) && /deny/.test(operatorText)
+      && /operator/.test(operatorText) && row !== null && /agentMayApprove: propose → deny \(who: operator\)/.test(String(row.detail)),
+    short({ writes: operatorRows.length, row, entries: entries.slice(0, 2) }))
+  const beforeAgent = harness.journalWrites().length
+  harness.deliverEvent('module:astrographer-shell.policy-changed', { who: 'agent', knob: 'approval.requireSession', from: 'true', to: 'false', at: 2 })
+  await tick()
+  const agentRows = harness.journalWrites().slice(beforeAgent)
+  check('POL-AUDIT: a change the AGENT made through the data route is attributed to the agent (who: agent) — no silent policy change',
+    agentRows.length === 1 && /who: agent/.test(JSON.stringify(agentRows[0].value)) && /requireSession: true → false/.test(JSON.stringify(agentRows[0].value)),
+    short({ writes: agentRows.length, value: agentRows[0]?.value }))
+  // A MALFORMED EVENT IS NOT A ROW: an event naming no knob audits nothing (and writes nothing).
+  const beforeMalformed = harness.journalWrites().length
+  harness.deliverEvent('module:astrographer-shell.policy-changed', { who: 'operator', knob: '', from: '', to: '' })
+  await tick()
+  check('POL-AUDIT: an event that names no knob writes no row (a malformed audit ask is refused, not recorded)',
+    harness.journalWrites().length === beforeMalformed, short({ writes: harness.journalWrites().length - beforeMalformed }))
+}
+
 try {
   await scenarioCensus()
   await scenarioLoadingGate()
@@ -1433,6 +1468,7 @@ try {
   await scenarioChunkKindDiscriminator()
   await scenarioChunkCascadeEngineState()
   await scenarioFactsBasis()
+  await scenarioPolicyAudit()
   scenarioGnosisMirror()
 } catch (error) {
   failures.push('corpus-unit')

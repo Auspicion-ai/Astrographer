@@ -2387,6 +2387,85 @@ try {
       JSON.stringify({ html: s1Reopened?.html, htmlHeight: s1Reopened?.htmlHeight, mode: s1ReopenedRead?.mode ?? null, setting: s1ReopenedRead?.setting ?? null, value: s1Reopened?.value }).slice(0, 360))
   }
 
+  // ══ POL1 LIVE (`SPEC-batched-commit` §10.1): THE POLICY GROUP IS A REACHABLE CONTROL, AND A REAL PRESS MOVES THE RECORD ══
+  // RCA-12's rule for a UI unit: the ENVELOPE rows (verify.mjs) prove the authored shape and the dispatch; this block proves
+  // the operator can REACH and PRESS it — each of the eight authored nodes stands in the pane body's first viewport at
+  // `bodyScrollTop 0`, hit-tests to ITSELF, and a real mouse press on `settings-policy-agent-approval-deny` moves the durable
+  // record, the value row and the `is-selected` class. A control the operator cannot reach is not a control (G2's lesson).
+  {
+    const POL_IDS = ['settings-policy-require-session', 'settings-policy-require-session-on', 'settings-policy-require-session-off', 'settings-policy-agent-approval', 'settings-policy-agent-approval-deny', 'settings-policy-agent-approval-propose', 'settings-policy-agent-approval-direct', 'settings-policy-value']
+    const polState = () => evaluate(`(() => {
+      const right = document.getElementById('right')
+      const body = document.getElementById('body-slot-pane-settings')
+      const rect = (node) => { if (!node) return null; const r = node.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } }
+      const inside = (inner, outer) => inner !== null && outer !== null
+        && inner.y >= outer.y - 1 && inner.y + inner.h <= outer.y + outer.h + 1
+        && inner.x >= outer.x - 1 && inner.x + inner.w <= outer.x + outer.w + 1
+      const bodyBox = body ? rect(body) : null
+      const read = (id) => {
+        const el = document.getElementById(id)
+        if (!el) return { present: false }
+        const box = rect(el)
+        const at = box !== null && box.w > 0 && box.h > 0 ? document.elementFromPoint(box.x + Math.round(box.w / 2), box.y + Math.round(box.h / 2)) : null
+        return { present: true, box: box, hit: at ? (at.id || at.tagName) : null, text: String(el.textContent || '').trim(), classes: String(el.className || ''), inBody: inside(box, bodyBox), inWindow: box !== null && box.y >= 0 && box.y + box.h <= window.innerHeight }
+      }
+      const out = { railScrollTop: right ? right.scrollTop : null, bodyScrollTop: body ? body.scrollTop : null, bodyBox: bodyBox, nodes: {}, bodyKids: body ? [...body.querySelectorAll('[id]')].map((el) => el.id).slice(0, 40) : null }
+      for (const id of ${JSON.stringify(['settings-policy-require-session', 'settings-policy-require-session-on', 'settings-policy-require-session-off', 'settings-policy-agent-approval', 'settings-policy-agent-approval-deny', 'settings-policy-agent-approval-propose', 'settings-policy-agent-approval-direct', 'settings-policy-value'])}) out.nodes[id] = read(id)
+      return out
+    })()`)
+    const polRecord = async () => {
+      const held = await call('provident.data.read', { path: ['workspace'], tier: 'file' })
+      const leaf = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) && Object.prototype.hasOwnProperty.call(value, '_tier')
+        ? (Object.prototype.hasOwnProperty.call(value, 'value') ? value.value : value)
+        : value)
+      const policy = leaf(leaf(held?.value?.policy))
+      const approval = leaf(policy?.approval)
+      return { requireSession: leaf(approval?.requireSession), agentMayApprove: leaf(approval?.agentMayApprove), topK: leaf(held?.value?.topK), stageMode: leaf(held?.value?.stageMode) }
+    }
+    let pol = await polState()
+    for (let attempt = 0; attempt < 20 && !(pol?.nodes?.['settings-policy-value']?.present === true); attempt += 1) { await sleep(250); pol = await polState() }
+    check('POL1 live: the settings pane stands with the WHOLE policy group (the two knob rows, five options and the value row), each in the pane body\'s first viewport at bodyScrollTop 0',
+      pol?.bodyScrollTop === 0 && POL_IDS.every((id) => pol?.nodes?.[id]?.present === true && pol?.nodes?.[id]?.inBody === true && pol?.nodes?.[id]?.inWindow === true && (pol?.nodes?.[id]?.box?.w ?? 0) > 0),
+      JSON.stringify({ bodyScrollTop: pol?.bodyScrollTop, missing: POL_IDS.filter((id) => !(pol?.nodes?.[id]?.present === true && pol?.nodes?.[id]?.inBody === true && pol?.nodes?.[id]?.inWindow === true)), body: pol?.bodyBox, kids: pol?.bodyKids }).slice(0, 900))
+    const polOptions = ['settings-policy-require-session-on', 'settings-policy-require-session-off', 'settings-policy-agent-approval-deny', 'settings-policy-agent-approval-propose', 'settings-policy-agent-approval-direct']
+    check('POL1 live: every policy option is HIT-TESTABLE on screen — `elementFromPoint` at its own centre answers the option itself (no overlay, no clipped hit box)',
+      polOptions.every((id) => pol?.nodes?.[id]?.hit === id),
+      JSON.stringify(polOptions.map((id) => [id, pol?.nodes?.[id]?.hit ?? null])).slice(0, 420))
+    const polPressAt = async (id) => {
+      const held = await polState()
+      const box = held?.nodes?.[id]?.box
+      if (!box || box.w <= 0 || box.h <= 0) return null
+      const at = { x: box.x + Math.round(box.w / 2), y: box.y + Math.round(box.h / 2), railScrollTop: held?.railScrollTop, bodyScrollTop: held?.bodyScrollTop, hit: held?.nodes?.[id]?.hit }
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+      await sleep(60)
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+      await sleep(600)
+      return at
+    }
+    const polWaitRecord = async (predicate, timeoutMs = 10_000) => {
+      const deadline = Date.now() + timeoutMs
+      let last = await polRecord()
+      while (Date.now() < deadline && !predicate(last)) { await sleep(250); last = await polRecord() }
+      return last
+    }
+    const polBefore = await polRecord()
+    const polDenyPress = await polPressAt('settings-policy-agent-approval-deny')
+    const polDenyRecord = await polWaitRecord((held) => held?.agentMayApprove === 'deny')
+    const polAfterDeny = await polState()
+    check('POL1 live: a REAL press on `settings-policy-agent-approval-deny` moves the DURABLE record (tier:file agentMayApprove deny) with the rail at scrollTop 0 and the option as its own hit target',
+      polDenyPress !== null && polDenyPress.railScrollTop === 0 && polDenyPress.hit === 'settings-policy-agent-approval-deny' && polDenyRecord?.agentMayApprove === 'deny',
+      JSON.stringify({ pressed: polDenyPress, before: polBefore?.agentMayApprove ?? null, after: polDenyRecord?.agentMayApprove ?? null }).slice(0, 360))
+    check('POL1 live: the pane repaints from the record after the press — the value row says deny and `is-selected` moves onto that option',
+      /agent: deny/.test(String(polAfterDeny?.nodes?.['settings-policy-value']?.text ?? '')) && /is-selected/.test(String(polAfterDeny?.nodes?.['settings-policy-agent-approval-deny']?.classes ?? '')) && !/is-selected/.test(String(polAfterDeny?.nodes?.['settings-policy-agent-approval-propose']?.classes ?? '')),
+      JSON.stringify({ value: polAfterDeny?.nodes?.['settings-policy-value']?.text ?? null, deny: polAfterDeny?.nodes?.['settings-policy-agent-approval-deny']?.classes ?? null, propose: polAfterDeny?.nodes?.['settings-policy-agent-approval-propose']?.classes ?? null }).slice(0, 320))
+    // THE RESTORE: the battery leaves the decided default (propose) so the next run inherits it.
+    const polRestorePress = await polPressAt('settings-policy-agent-approval-propose')
+    const polRestored = await polWaitRecord((held) => held?.agentMayApprove === 'propose')
+    check('POL1 live: the pane restores the default (a real press on `propose` writes it back) — the battery leaves the record as it found it',
+      polRestorePress !== null && polRestored?.agentMayApprove === 'propose' && polRestored?.topK === polBefore.topK && polRestored?.stageMode === polBefore.stageMode,
+      JSON.stringify({ before: polBefore, after: polRestored }).slice(0, 320))
+  }
+
   // ══ D-95 LIVE: A MODE SWITCH AFTER A SURFACE ROUND TRIP MUST NOT EMPTY THE OPEN DOCUMENT ═════════════════════════
   // THE OPERATOR'S SEQUENCE, ON THE ASSEMBLED APP (the blind pass that found it): open a markdown document → type one
   // character into the rendered surface → toggle to Source → toggle back to WYSIWYG → press the settings pane's HTML

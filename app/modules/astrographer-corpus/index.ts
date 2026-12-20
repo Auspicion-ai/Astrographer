@@ -273,8 +273,30 @@ const entry = `function (ctx) {
       if (!answer.ok) ctx.log('journal', 'entry refused: ' + answer.message);
     }
   }
-  function all() { return Object.keys(byId).map(function (id) { return byId[id]; }); }
-  function emitChanged(delta) {
+  // **THE POLICY'S AUDIT ROW (§10.1 (3): "a policy you can change silently is not a policy").** The shell owns the
+  // \`workspace\` family and emits \`module:astrographer-shell.policy-changed {who, knob, from, to}\` on every write it makes and
+  // on every change its record delivery sees (so an AGENT's own \`provident.data.write\` is attributed to the agent). The journal
+  // is THIS module's (its address, its guard, its pane), so the row is written here — durable, one per change, naming who moved
+  // which knob and from what to what. It is written IMMEDIATELY (\`appendJournal\`, not the queued \`journalAdd\`): an audit entry
+  // owes no corpus write, and a refused journal write is logged by name rather than swallowed.
+  function policyAudit(knob, who, from, to) {
+    var detail = String(knob) + ': ' + String(from) + ' → ' + String(to) + ' (who: ' + String(who) + ')';
+    var answer = appendJournal(journalEntryOf('policy-changed', null, detail));
+    if (!answer.ok) { ctx.log('journal', 'policy audit entry refused: ' + answer.message); return { status: 'refused', reason: 'journal-write-failed', message: answer.message }; }
+    // The History pane paints the newest rows from the event's own \`journal\` member; an empty delta keeps the paint O(1).
+    emitChanged({ changed: [] });
+    return { status: 'audited', knob: String(knob), who: String(who), from: String(from), to: String(to), detail: detail };
+  }
+  try {
+    ctx.events.on('module:astrographer-shell.policy-changed', function (event) {
+      var data = event && event.data ? event.data : null;
+      if (data === null || typeof data !== 'object') return;
+      var knob = typeof data.knob === 'string' ? data.knob : '';
+      if (knob === '') { ctx.log('journal', 'a policy-changed event named no knob — nothing to audit'); return; }
+      policyAudit(knob, typeof data.who === 'string' && data.who !== '' ? data.who : 'unknown', typeof data.from === 'string' ? data.from : '', typeof data.to === 'string' ? data.to : '');
+    });
+  } catch (error) { ctx.log('journal', 'policy-changed subscription refused: ' + String(error)); }
+  function all() { return Object.keys(byId).map(function (id) { return byId[id]; }); }  function emitChanged(delta) {
     try {
       // The event is a DELTA where a tool changed one record (changed/removed) and the whole
       // corpus only for the initial load. The client merges, so a mutation is O(change) on the wire.

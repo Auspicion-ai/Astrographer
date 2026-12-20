@@ -169,18 +169,31 @@ const settingsPane = pane({
     // only the authored container holds the pane's first rows (the painted `settings-list` is its declared body and stands
     // after them); (b) a static row is never re-minted, so the mode control's ids, handlers and hit boxes survive every
     // repaint — the state is painted INTO them (`paintStageModeGroup`).
-    // **MEASURED FIT, AT THE RESTORED SIZE (A1, `provident-electron@0.1.11`)**: the pane DECLARES `height: 160`, so the body
-    // is 132 px at 980×720 (the head row takes 28) and holds the whole group authored at 0.8rem — label 29 px (it wraps in
-    // the 60 px-wide body), each option 18 px, the value row 29 px: 118 px, all of it inside the body's first viewport at
-    // `bodyScrollTop 0`, with the value row no longer a scroll below the fold. **0.8rem IS THE WIDTH'S CEILING, NOT A STYLE
-    // CHOICE**: the rail body is 60 px wide at the 90 px right zone, and "Markdown" measures 59 px at 12.8 px (it measured 74
-    // at the inherited 16 px, which clipped). The height was the OTHER half of the old 0.7rem compaction — that figure is gone
-    // with the 100 px pane it existed for. The live rows pin all of it (`verify:rich`'s S1 block).
+    // **MEASURED FIT, AT THE SIZE THIS UNIT SETS (§10.1 grew the pane to 300, so the body is 272 px at 980×720)**: the mode
+    // group is authored at 0.8rem — label 29 px (it wraps in the 60 px-wide body), each option 18 px, the value row 29 px:
+    // 118 px — and it stands FIRST in the body, so it is inside the body's first viewport at `bodyScrollTop 0` with the value
+    // row no longer a scroll below the fold. **0.8rem IS THE WIDTH'S CEILING, NOT A STYLE CHOICE**: the rail body is 60 px
+    // wide at the 90 px right zone, and "Markdown" measures 59 px at 12.8 px (it measured 74 at the inherited 16 px, which
+    // clipped). The live rows pin all of it (`verify:rich`'s S1 block).
     { type: 'div', css: { id: 'settings-stage-mode-label', classes: ['hint', 'settings-mode-head'] }, props: { id: 'settings-stage-mode-label' }, content: 'Stage mode' },
     button('settings-stage-mode-markdown', 'Markdown', 'settings-stage-mode-markdown', 'click', ['btn', 'settings-mode-option']),
     button('settings-stage-mode-html', 'HTML', 'settings-stage-mode-html', 'click', ['btn', 'settings-mode-option']),
     button('settings-stage-mode-read', 'Read', 'settings-stage-mode-read', 'click', ['btn', 'settings-mode-option', 'is-selected']),
     { type: 'div', css: { id: 'settings-stage-mode-value', classes: ['hint', 'settings-mode-value'] }, props: { id: 'settings-stage-mode-value', 'data-mode': 'read' }, content: 'mode: read' },
+    // **THE APPROVAL POLICY (§10.1) — TWO AUTHORED CONTROLS, THE PANE'S OWN IDIOM.** The policy is a `workspace` member and
+    // the shell is that family's one writer, so its controls live here (the S1 precedent: a per-app preference belongs in the
+    // settings pane, not on a document page). Each knob is a labelled row plus its options as BUTTONS (`is-selected` marks the
+    // standing value, painted in place — the group is authored, never re-minted) and the value row states both knobs. Static
+    // authored nodes for the same two measured reasons the mode group gives: the rows must stand inside the body's first
+    // viewport, and a re-mounted forest would re-mint the ids `list_targets` names.
+    { type: 'div', css: { id: 'settings-policy-require-session', classes: ['hint', 'settings-mode-head'] }, props: { id: 'settings-policy-require-session', 'data-knob': 'approval.requireSession', 'data-value': 'true' }, content: 'Approval · session' },
+    button('settings-policy-require-session-on', 'Require', 'settings-policy-require-session-on', 'click', ['btn', 'settings-policy-option']),
+    button('settings-policy-require-session-off', 'Any', 'settings-policy-require-session-off', 'click', ['btn', 'settings-policy-option']),
+    { type: 'div', css: { id: 'settings-policy-agent-approval', classes: ['hint', 'settings-mode-head'] }, props: { id: 'settings-policy-agent-approval', 'data-knob': 'approval.agentMayApprove', 'data-value': 'propose' }, content: 'Approval · agent' },
+    button('settings-policy-agent-approval-deny', 'Deny', 'settings-policy-agent-approval-deny', 'click', ['btn', 'settings-policy-option']),
+    button('settings-policy-agent-approval-propose', 'Propose', 'settings-policy-agent-approval-propose', 'click', ['btn', 'settings-policy-option', 'is-selected']),
+    button('settings-policy-agent-approval-direct', 'Direct', 'settings-policy-agent-approval-direct', 'click', ['btn', 'settings-policy-option']),
+    { type: 'div', css: { id: 'settings-policy-value', classes: ['hint', 'settings-mode-value'] }, props: { id: 'settings-policy-value' }, content: 'session: required · agent: propose' },
     { type: 'div', css: { classes: ['hint'] }, content: 'Search top-K (1-50)' },
     input('settings-pane-topk', 'settings-pane-topk-edit', 'input', { placeholder: '10' }),
     button('settings-pane-topk-apply', 'Apply', 'settings-pane-topk-apply'),
@@ -226,8 +239,11 @@ const client = `function (app) {
   var DEFAULT_TOP_K = 10;
   var topK = DEFAULT_TOP_K;
   // The persisted operator settings (the workspace family): the search top-K, the default document the
-  // stage shows with nothing open, and the editing mode a fresh stage starts in.
-  var workspaceSettings = { topK: DEFAULT_TOP_K, defaultDocumentId: '', stageMode: 'read' };
+  // stage shows with nothing open, the editing mode a fresh stage starts in, and — §10.1 — the APPROVAL POLICY.
+  // THE POLICY'S DEFAULT IS THE DECIDED ONE: an approval needs an operator session, and an agent may PROPOSE one (never land
+  // it). The value is the RECORD's; the defaults here are what a record that carries no policy reads as.
+  var DEFAULT_POLICY = { requireSession: true, agentMayApprove: 'propose' };
+  var workspaceSettings = { topK: DEFAULT_TOP_K, defaultDocumentId: '', stageMode: 'read', policy: { requireSession: true, agentMayApprove: 'propose' } };
   // **THE SETTINGS STATUS PAINT'S SPACE IS AN AUTHORED DESCENDANT OF THE DECLARED BODY** (FR-23 §3, provident-electron 0.2.1,
   // D-69): every status paint below (the record row, the two write refusals, the probe report) mounts into this group, which
   // the pane authors INSIDE its declared body. A repaint replaces the group's rows; the group, the pane's authored controls and
@@ -458,6 +474,24 @@ const client = `function (app) {
     }
     return true;
   }
+  // **THE APPROVAL POLICY'S SHAPE (§10.1, the S1 lesson applied to a LOAD-BEARING preference).** The family admits the agent's
+  // write (\`module+agent\`), so a policy the module cannot act on must be REFUSED BY NAME at the shape — never accepted into
+  // the record and then either guessed at or ignored by the reader. \`policy-invalid\` names the offending member and the two
+  // lawful value sets; the standing policy survives the attempt.
+  function policyRefusal(why) { return { message: 'policy-invalid: ' + why }; }
+  function checkPolicy(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return policyRefusal("'policy' must be an object {approval:{requireSession, agentMayApprove}}");
+    var approval = value.approval;
+    if (approval === null || typeof approval !== 'object' || Array.isArray(approval)) return policyRefusal("'policy.approval' must be an object {requireSession, agentMayApprove}");
+    if (typeof approval.requireSession !== 'boolean') return policyRefusal("'policy.approval.requireSession' must be true or false");
+    if (approval.agentMayApprove !== 'deny' && approval.agentMayApprove !== 'propose' && approval.agentMayApprove !== 'direct') return policyRefusal("'policy.approval.agentMayApprove' must be 'deny', 'propose' or 'direct'");
+    var keys = [];
+    for (var key in approval) if (Object.prototype.hasOwnProperty.call(approval, key)) keys.push(key);
+    for (var k = 0; k < keys.length; k++) {
+      if (keys[k] !== 'requireSession' && keys[k] !== 'agentMayApprove') return policyRefusal("'policy.approval." + keys[k] + "' is not a knob (the two are requireSession and agentMayApprove)");
+    }
+    return true;
+  }
   function repairWrite(context, address, value) {
     var write = context && typeof context.write === 'function' ? context.write : null;
     if (write === null) return { ok: false, message: 'workspace: the repair reached no write route' };
@@ -490,10 +524,17 @@ const client = `function (app) {
         var modeHeld = checkStageMode(value.stageMode);
         if (modeHeld !== true) return modeHeld;
       }
+      // THE APPROVAL POLICY, WHEN THE RECORD CARRIES ONE (an absent member is lawful: every reader falls back to the decided
+      // default, and the module refuses \`policy-unavailable\` rather than guess when the record itself is silent).
+      if (value.policy !== undefined) {
+        var policyHeld = checkPolicy(value.policy);
+        if (policyHeld !== true) return policyHeld;
+      }
       return checkTopK(value.topK);
     }
     if (address.length === 2 && address[1] === 'topK') return checkTopK(value);
     if (address.length === 2 && address[1] === 'stageMode') return checkStageMode(value);
+    if (address.length === 2 && address[1] === 'policy') return checkPolicy(value);
     return true;
   }
   function installWorkspaceConstraint() {
@@ -517,6 +558,11 @@ const client = `function (app) {
           var held = readWorkspaceSettings(node);
           topK = held.topK;
           workspaceSettings = held;
+          // **THE POLICY IS OBSERVED ON EVERY DELIVERY, WHOEVER WROTE IT (§10.1's audit hook).** A change the shell did not make
+          // (an AGENT's own \`provident.data.write\` on the family) is attributed to that writer here, so no policy change is
+          // silent; a change the shell DID make is attributed to the operator and emits nothing extra (the apply emits its own
+          // row on the write's victory, and \`policySeen\` is already current).
+          observePolicy(held.policy);
           paintSettings();
           // A DEFAULT DOCUMENT WRITTEN AFTER THE BOOT IS STILL AN OPEN (D-70's own scenario: the record arrives when the realm
           // read answers, seconds after the window is up), so the boot assessment is re-run by THIS READ'S COMPLETION — the
@@ -641,18 +687,40 @@ const client = `function (app) {
     var limited = held && typeof held === 'object' ? held.value : held;
     return typeof limited === 'number' && isFinite(limited) ? limited : null;
   }
+  // **THE STORE'S TWO WRAPPERS, BOTH UNWRAPPED HERE.** A read answers a BRANCH wrapper at every object address
+  // (\`{_tier, ...members}\`) and a LEAF wrapper at every scalar (\`{_tier, value}\`); a reader that unwraps only the leaf reads a
+  // BRANCH as if it were the value and quietly falls back to a default. That is exactly how the first cut of §10.1's policy read
+  // answered the DEFAULTS over a record that held \`deny\` (measured live): the fix is one pair of helpers used by every member.
+  function leafMember(held) {
+    return held !== null && typeof held === 'object' && !Array.isArray(held) && Object.prototype.hasOwnProperty.call(held, '_tier')
+      ? (Object.prototype.hasOwnProperty.call(held, 'value') ? held.value : held)
+      : held;
+  }
   function workspaceMember(node, member) {
     var held = node && typeof node === 'object' ? node[member] : undefined;
-    return held && typeof held === 'object' && 'value' in held ? held.value : held;
+    return leafMember(held);
   }
   function readWorkspaceSettings(node) {
     var limited = readWorkspaceTopK(node);
     var defaultDocumentId = workspaceMember(node, 'defaultDocumentId');
     var stageMode = workspaceMember(node, 'stageMode');
+    var policyBranch = leafMember(workspaceMember(node, 'policy'));
+    // A member write leaves a LEAF at \`policy\`; a root write leaves the record's own object. Both are read the same way.
+    var policyBody = policyBranch !== null && typeof policyBranch === 'object' && !Array.isArray(policyBranch) && Object.prototype.hasOwnProperty.call(policyBranch, 'approval')
+      ? policyBranch
+      : leafMember(policyBranch);
+    var approval = policyBody !== null && typeof policyBody === 'object' && !Array.isArray(policyBody) ? leafMember(policyBody.approval) : null;
+    var heldKnobs = approval !== null && typeof approval === 'object' && !Array.isArray(approval) ? approval : null;
     return {
       topK: limited === null ? DEFAULT_TOP_K : limited,
       defaultDocumentId: typeof defaultDocumentId === 'string' ? defaultDocumentId : '',
       stageMode: stageMode === 'markdown' || stageMode === 'rich' ? stageMode : 'read',
+      // A MALFORMED POLICY READS AS THE DEFAULT (the shape refuses one by name, so this is the record-before-the-shape arm
+      // and nothing else; the module's own read refuses rather than default — a writer's silence is not a reader's licence).
+      policy: {
+        requireSession: typeof leafMember(heldKnobs === null ? undefined : heldKnobs.requireSession) === 'boolean' ? leafMember(heldKnobs.requireSession) : DEFAULT_POLICY.requireSession,
+        agentMayApprove: ['deny', 'propose', 'direct'].indexOf(String(leafMember(heldKnobs === null ? undefined : heldKnobs.agentMayApprove))) >= 0 ? String(leafMember(heldKnobs.agentMayApprove)) : DEFAULT_POLICY.agentMayApprove,
+      },
     };
   }
   // ---- THE STAGE MODE GROUP (S1): the pane's three authored options, ONE writer behind them ---------------------------
@@ -697,6 +765,50 @@ const client = `function (app) {
     }
     return { status: painted ? 'painted' : 'deferred' };
   }
+  // ---- THE POLICY GROUP (§10.1): the two knobs, authored once, painted in place ------------------------------------
+  // THE STATE IS THE RECORD'S. The two head rows state their knob and its value (\`data-value\`, so an agent reading the graph
+  // sees the same words the value row shows), each option carries \`is-selected\` when its value stands, and the value row
+  // names both knobs. A press writes the family (this module is its one writer) and the SAME paint follows.
+  var POLICY_KNOBS = [
+    { knob: 'requireSession', row: 'settings-policy-require-session', values: ['true', 'false'], labels: { true: 'on', false: 'off' } },
+    { knob: 'agentMayApprove', row: 'settings-policy-agent-approval', values: ['deny', 'propose', 'direct'], labels: { deny: 'deny', propose: 'propose', direct: 'direct' } },
+  ];
+  function policyOptionId(knob, value) {
+    if (knob === 'requireSession') return 'settings-policy-require-session-' + (value === true || value === 'true' ? 'on' : 'off');
+    return 'settings-policy-agent-approval-' + String(value);
+  }
+  function paintPolicyGroup(tree, api) {
+    var held = tree && api ? { tree: tree, api: api } : null;
+    if (held === null) {
+      try {
+        var paneHandle = app.node({ kind: 'pane', module: 'astrographer-shell', template: 'pane-settings', nodeId: 'settings-list' });
+        if (paneHandle !== null && paneHandle !== undefined) held = { tree: paneHandle.tree, api: paneHandle.clientAPI };
+      } catch (error) { held = null; }
+    }
+    if (held === null && runtime) held = { tree: runtime.tree, api: runtime.api };
+    if (held === null) return { status: 'deferred' };
+    var context = held;
+    function applyAuthored(id, prop, value) {
+      var node = byId(context.tree, id);
+      if (!node) return false;
+      try { context.api.apply(node.id, [{ targetProp: prop, mode: 'replace', value: value }]); return true; } catch (error) { return false; }
+    }
+    var painted = false;
+    var policy = workspaceSettings.policy;
+    for (var i = 0; i < POLICY_KNOBS.length; i++) {
+      var spec = POLICY_KNOBS[i];
+      var standing = spec.knob === 'requireSession' ? (policy.requireSession === true ? 'true' : 'false') : String(policy.agentMayApprove);
+      if (applyAuthored(spec.row, 'props.data-value', standing)) painted = true;
+      for (var v = 0; v < spec.values.length; v++) {
+        var classes = spec.values[v] === standing
+          ? ['btn', 'settings-policy-option', 'is-selected']
+          : ['btn', 'settings-policy-option'];
+        if (applyAuthored(policyOptionId(spec.knob, spec.values[v]), 'css.classes', classes)) painted = true;
+      }
+    }
+    if (applyAuthored('settings-policy-value', 'content', 'session: ' + (policy.requireSession ? 'required' : 'optional') + ' · agent: ' + String(policy.agentMayApprove))) painted = true;
+    return { status: painted ? 'painted' : 'deferred' };
+  }
   function paintSettings(tree, api) {
     var answer = renderForest(SETTINGS_STATUS_SPACE, [
       { type: 'div', css: { id: 'settings-pane-status', classes: ['hint'], style: { whiteSpace: 'pre-wrap' } }, props: { id: 'settings-pane-status' }, content: 'topK ' + String(workspaceSettings.topK) + ' · default ' + (workspaceSettings.defaultDocumentId === '' ? 'none' : workspaceSettings.defaultDocumentId) + ' · mode ' + workspaceSettings.stageMode },
@@ -714,6 +826,8 @@ const client = `function (app) {
     // a mode change (from this pane, from the stage's request, or from the agent's write) can never leave the pane naming a
     // value the family does not hold.
     paintStageModeGroup(tree, api);
+    // §10.1's group paints on the same rule: the two knobs' \`is-selected\` and the value row follow the RECORD, whoever wrote it.
+    paintPolicyGroup(tree, api);
   }
   function writeWorkspaceSettings(done) {
     try {
@@ -721,6 +835,7 @@ const client = `function (app) {
         topK: workspaceSettings.topK,
         defaultDocumentId: workspaceSettings.defaultDocumentId,
         stageMode: workspaceSettings.stageMode,
+        policy: { approval: { requireSession: workspaceSettings.policy.requireSession, agentMayApprove: workspaceSettings.policy.agentMayApprove } },
       }).then(function (answer) {
         if (answer && answer.status === 'refused') { done(false, answer.message || answer.reason || 'refused'); return; }
         done(true, '');
@@ -752,7 +867,15 @@ const client = `function (app) {
   }
   function writeWorkspace(limited, done) {
     try {
-      app.store.write(['workspace'], 'file', { topK: limited }).then(function (answer) {
+      // **A TOP-K WRITE CARRIES THE RECORD'S OTHER MEMBERS** (§10.1): the family root is written WHOLE, so a write that named
+      // only 'topK' would drop the mode and the policy — and a dropped policy is a policy the approval module cannot read
+      // (\`policy-unavailable\`). The members come from the record this module holds, which the delivery keeps current.
+      app.store.write(['workspace'], 'file', {
+        topK: limited,
+        defaultDocumentId: workspaceSettings.defaultDocumentId,
+        stageMode: workspaceSettings.stageMode,
+        policy: { approval: { requireSession: workspaceSettings.policy.requireSession, agentMayApprove: workspaceSettings.policy.agentMayApprove } },
+      }).then(function (answer) {
         if (answer && answer.status === 'refused') { done(false, answer.message || answer.reason || 'refused'); return; }
         done(true, '');
       }).catch(function (error) { done(false, error && error.message ? error.message : String(error)); });
@@ -1182,7 +1305,7 @@ const client = `function (app) {
       var held = readWorkspaceSettings(node);
       workspaceSettings = held;
       topK = held.topK;
-      return app.store.write(['workspace'], 'file', { topK: held.topK, defaultDocumentId: held.defaultDocumentId, stageMode: asked });
+      return app.store.write(['workspace'], 'file', { topK: held.topK, defaultDocumentId: held.defaultDocumentId, stageMode: asked, policy: { approval: { requireSession: held.policy.requireSession, agentMayApprove: held.policy.agentMayApprove } } });
     }).then(function (write) {
       if (write && write.status === 'refused') {
         // THE STORE'S OWN MESSAGE, VERBATIM: the requester names a refusal it can act on, not a summary of one.
@@ -1205,6 +1328,81 @@ const client = `function (app) {
     // '' is the CONTROL'S CYCLE for a requester; the family's owner is the ONE validator, so an out-of-vocabulary ask is
     // forwarded AS ASKED and refused by name (it is never repaired into a legal mode here).
     applyStageMode(data && typeof data.mode === 'string' ? data.mode : '', null);
+  });
+
+  // ---- THE APPROVAL POLICY'S TWO DOORS (§10.1): the pane's controls WRITE, the module READS ---------------------------
+  // ONE writer, no second route: the pane's option handlers call \`applyPolicy\` directly (this module owns the family, so no bus
+  // hop is owed), and an approval-capable module ASKS over the bus (\`module:astrographer-gnosis.policy-request\`) and is answered
+  // here from the record. **AN AUDIT ROW ON EVERY CHANGE** is the third hook §10.1 names: the shell emits
+  // \`module:astrographer-shell.policy-changed {who, knob, from, to}\` and the CORPUS module (the journal's owner) writes it, so a
+  // change cannot be made silently — including the one nobody pressed, an AGENT's own \`provident.data.write\` on the family,
+  // which the store listener sees and attributes as \`who:'agent'\`.
+  var POLICY_REQUEST = 'module:astrographer-gnosis.policy-request';
+  var POLICY_REPLY = 'policy-reply';
+  // The change the shell itself is making right now (so its own write is audited as the OPERATOR's, not the agent's), and the
+  // policy the shell last SAW — the difference between the two is what an audit row is made of.
+  var policyAttribution = null;
+  var policySeen = { requireSession: true, agentMayApprove: 'propose' };
+  function policyWords(policy) { return 'requireSession:' + (policy.requireSession ? 'true' : 'false') + ' agentMayApprove:' + String(policy.agentMayApprove); }
+  function auditPolicyChange(who, knob, from, to) {
+    try { app.events.emit('policy-changed', { who: String(who), knob: String(knob), from: String(from), to: String(to), at: Date.now() }, { quiet: true }); }
+    catch (error) { app.log('policy', 'audit emit threw: ' + String(error)); }
+  }
+  // THE DIFFERENCE THE RECORD'S OWN DELIVERY SHOWS: one row per knob that MOVED, attributed to the operator when this module is
+  // the writer and to the agent otherwise. Nothing is emitted when the record's policy equals what was last seen, so a repaint
+  // of an unchanged record never invents history.
+  // **THE ONE AUDIT DOOR IS THE RECORD'S OWN DELIVERY** (a measured correction: an emit from the write path raced the delivery
+  // and produced TWO rows for one press, the first of them naming the wrong \`from\` because the in-memory record had already been
+  // advanced). So the apply only MARKS its intent (\`policyAttribution\`), and the row is emitted here, from what the record
+  // actually holds, with the previous OBSERVED value as \`from\`. \`policySeen\` advances only when a row is emitted, so a stale
+  // read of the old value is a no-op rather than a phantom change.
+  function observePolicy(next) {
+    var moved = [];
+    if (next.requireSession !== policySeen.requireSession) moved.push({ knob: 'approval.requireSession', from: policySeen.requireSession ? 'true' : 'false', to: next.requireSession ? 'true' : 'false' });
+    if (next.agentMayApprove !== policySeen.agentMayApprove) moved.push({ knob: 'approval.agentMayApprove', from: String(policySeen.agentMayApprove), to: String(next.agentMayApprove) });
+    if (moved.length === 0) return;
+    var who = policyAttribution === null ? 'agent' : 'operator';
+    policySeen = { requireSession: next.requireSession, agentMayApprove: next.agentMayApprove };
+    for (var i = 0; i < moved.length; i++) auditPolicyChange(who, moved[i].knob, moved[i].from, moved[i].to);
+    policyAttribution = null;
+  }
+  function applyPolicy(knob, asked) {
+    if (knob !== 'requireSession' && knob !== 'agentMayApprove') return { status: 'refused', reason: 'policy-invalid: unknown knob ' + JSON.stringify(knob) };
+    if (knob === 'requireSession' && typeof asked !== 'boolean') return { status: 'refused', reason: "policy-invalid: 'requireSession' must be true or false" };
+    if (knob === 'agentMayApprove' && asked !== 'deny' && asked !== 'propose' && asked !== 'direct') return { status: 'refused', reason: "policy-invalid: 'agentMayApprove' must be 'deny', 'propose' or 'direct'" };
+    Promise.resolve().then(function () { return app.store.readTiered(['workspace']); }).then(function (node) {
+      var held = readWorkspaceSettings(node);
+      workspaceSettings = held;
+      topK = held.topK;
+      var next = { requireSession: held.policy.requireSession, agentMayApprove: held.policy.agentMayApprove };
+      next[knob] = asked;
+      policyAttribution = knob;
+      return app.store.write(['workspace'], 'file', { topK: held.topK, defaultDocumentId: held.defaultDocumentId, stageMode: held.stageMode, policy: { approval: next } }).then(function (write) {
+        if (write && write.status === 'refused') {
+          policyAttribution = null;
+          app.log('policy', 'write refused: ' + String(write.message || write.reason || 'refused'));
+          try { renderForest(SETTINGS_STATUS_SPACE, [{ type: 'div', css: { id: 'settings-pane-status', classes: ['hint'] }, props: { id: 'settings-pane-status' }, content: 'policy write refused: ' + String(write.message || write.reason || 'refused') }]); } catch (error) { /* best effort */ }
+          return;
+        }
+        // **THE AUDIT ROW IS THE DELIVERY'S** (\`observePolicy\`, above): this write only says WHO is writing, so the row names
+        // the operator and the from/to come from the record's own before/after rather than from a captured copy. A refused write
+        // clears the mark and appends no history (the F4 rule the journal already keeps: durable first, entry after).
+        workspaceSettings.policy = next;
+        try { paintSettings(); } catch (error) { app.log('policy', 'settings paint threw: ' + String(error)); }
+      });
+    }).catch(function (error) {
+      policyAttribution = null;
+      app.log('policy', 'write failed: ' + (error && error.message ? error.message : String(error)));
+    });
+    return { status: 'applied', knob: knob, value: asked };
+  }
+  app.events.on(POLICY_REQUEST, function (event) {
+    var data = event && event.data ? event.data : null;
+    var requestId = data && typeof data.requestId === 'string' ? data.requestId : '';
+    if (requestId === '') return;
+    try {
+      app.events.emit(POLICY_REPLY, { requestId: requestId, status: 'answered', policy: { approval: { requireSession: workspaceSettings.policy.requireSession, agentMayApprove: workspaceSettings.policy.agentMayApprove } }, session: data.session }, { quiet: true });
+    } catch (error) { app.log('policy', 'reply emit threw: ' + String(error)); }
   });
 
 
@@ -1393,6 +1591,23 @@ const client = `function (app) {
   app.action('settings-stage-mode-markdown', settingsModeOption('markdown'));
   app.action('settings-stage-mode-html', settingsModeOption('rich'));
   app.action('settings-stage-mode-read', settingsModeOption('read'));
+
+  // ---- THE POLICY OPTIONS (§10.1): five buttons, five actions, one writer -----------------------------
+  // Same rule as the mode group: each handler is named exactly as its authored row, and it calls \`applyPolicy\` — the family's
+  // one apply. The press is the OPERATOR's, so the audit row is emitted with \`who:'operator'\` once the write's own victory is
+  // known (never before: a refused write appends no history).
+  function policyOption(knob, value) {
+    return function (ctx) {
+      begin(ctx);
+      var answer = applyPolicy(knob, value);
+      return { status: answer.status === 'applied' ? 'requested' : 'refused', knob: knob, value: value, reason: answer.reason };
+    };
+  }
+  app.action('settings-policy-require-session-on', policyOption('requireSession', true));
+  app.action('settings-policy-require-session-off', policyOption('requireSession', false));
+  app.action('settings-policy-agent-approval-deny', policyOption('agentMayApprove', 'deny'));
+  app.action('settings-policy-agent-approval-propose', policyOption('agentMayApprove', 'propose'));
+  app.action('settings-policy-agent-approval-direct', policyOption('agentMayApprove', 'direct'));
 
   app.action('search-run', function (ctx, value) {
     begin(ctx);
@@ -1660,7 +1875,7 @@ const manifest: AppModuleManifest = {
   // 1.4.0 — D-95 (`2026-12-18`): the html editor's report carries `adopted`, and an ADOPTION (a set the STAGE handed the
   // surface) requests NO record write — a mode switch is a routing change, not a write. The display record still follows the
   // report's position. No family, tool, event or answer shape changed.
-  version: '1.4.0',
+  version: '1.5.0',
   capabilities: {
     // THE THREE FAMILIES THE APP DECLARED, moved whole: the settings record (the agent may write it — 'module+agent'),
     // the module-only family on the same omitted-host route (the agent's write must answer 'read-only'), and the session
@@ -1684,7 +1899,7 @@ const manifest: AppModuleManifest = {
       // AUTHORED BY THIS MODULE (the search pane's result rows and the search page's result rows) and reused by the corpus
       // module's tree and the gnosis module's lists, so they are the app's row typography, not a retired pane's rule.
       // `.astro-doc` was the shell's document-page container and its page is gone — an orphan rule is removed, not left.
-      text: '.astro-row { padding: 0.15rem 0; color: var(--provident-ink, var(--fg)); }\n.astro-row.is-current { font-weight: 700; color: var(--provident-ink, var(--fg)); }\n.astro-folder { margin-top: 0.5rem; font-weight: 700; }\n.settings-mode-head { display: block; margin: 0; font-size: 0.8rem; line-height: 1.15; }\n.settings-mode-value { display: block; margin: 0.1rem 0 0 0; font-size: 0.8rem; line-height: 1.15; }\n.settings-mode-option { display: block; width: 100%; margin: 0.08rem 0 0 0; padding: 0; font-size: 0.8rem; line-height: 1.1; text-align: left; }\n.settings-mode-option.is-selected { font-weight: 700; outline: 1px solid var(--provident-ink, var(--fg)); }',
+      text: '.astro-row { padding: 0.15rem 0; color: var(--provident-ink, var(--fg)); }\n.astro-row.is-current { font-weight: 700; color: var(--provident-ink, var(--fg)); }\n.astro-folder { margin-top: 0.5rem; font-weight: 700; }\n.settings-mode-head { display: block; margin: 0; font-size: 0.8rem; line-height: 1.15; }\n.settings-mode-value { display: block; margin: 0.1rem 0 0 0; font-size: 0.8rem; line-height: 1.15; }\n.settings-mode-option { display: block; width: 100%; margin: 0.08rem 0 0 0; padding: 0; font-size: 0.8rem; line-height: 1.1; text-align: left; }\n.settings-mode-option.is-selected { font-weight: 700; outline: 1px solid var(--provident-ink, var(--fg)); }\n.settings-policy-option { display: block; width: 100%; margin: 0.08rem 0 0 0; padding: 0; font-size: 0.8rem; line-height: 1.1; text-align: left; }\n.settings-policy-option.is-selected { font-weight: 700; outline: 1px solid var(--provident-ink, var(--fg)); }',
     }],
     // THE OPERATOR SECTION: the frame is the host's, the fill is the module's ('settings-astrographer-shell-search').
     settings: [{ id: 'search', label: 'Search' }],
@@ -1717,11 +1932,15 @@ const manifest: AppModuleManifest = {
       // in this module reads or rewrites the record). Order 0/1 puts the settings pane FIRST in the right rail and the search
       // pane second, so the stage-mode control (S1) is reachable at the rail's `scrollTop 0` instead of at the rail's whole
       // 244 px of scroll (the pre-A1 measurement: 6th of 7 panes, y=690 in a 456 px viewport).
-      // **THE HEIGHT IS 160 BECAUSE THE GROUP NEEDS IT**: the pane's head row takes 28 px, so the body is 132 px, which holds
-      // the mode group at the size the sheet authors (label 29 + three options 18 each + value 29 = 118 px, measured live).
-      // At the family's 100 px the body is 72 px and the group cannot fit — which is why the sheet was compacted to 0.7rem.
+    // **THE HEIGHT IS 380 BECAUSE THE TWO GROUPS NEED IT (§10.1 grew the pane)**: the pane's head row takes 28 px, so the body
+    // is 352 px. The mode group measures 118 px (label 29 + three options 18 each + value 29); the policy group adds two
+    // labelled rows, five options and a value row at the same 0.8rem (measured live: 29 + 36 + 29 + 54 + 59 = 207 px, the value row wrapping to three lines in the 60 px-wide body). 352 px holds both
+    // groups inside the body's FIRST viewport at `bodyScrollTop 0` — the S1 lesson's rule (a control the operator cannot reach
+    // is not a control) is what makes this a height change rather than a scrolling story. At the family's 100 px the body was
+    // 72 px, which is why the sheet was compacted to 0.7rem before this unit; the mode group's `verify:rich` rows re-measure
+    // both groups at this figure.
       { paneId: paneNodeId('search'), zone: 'right', order: 1, head: paneHeadId('search'), body: paneBodyId('search') },
-      { paneId: paneNodeId('settings'), zone: 'right', order: 0, height: 160, head: paneHeadId('settings'), body: paneBodyId('settings') },
+      { paneId: paneNodeId('settings'), zone: 'right', order: 0, height: 380, head: paneHeadId('settings'), body: paneBodyId('settings') },
       // NO 'editor' PANE (U7a): its body was the retired document surface's controls.
       // NO corpus-content PANE (U7b): the tree, the cross-links and the history are the corpus module's three.
     ],

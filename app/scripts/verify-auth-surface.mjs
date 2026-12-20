@@ -123,11 +123,15 @@ try {
   check('the guest list has no provident.data.write', !guestList.includes('provident.data.write'), guestList.filter((name) => name.startsWith('provident.data.')).slice(0, 6).join(', '))
   check('the guest list has no provident.broker.journal', !guestList.includes('provident.broker.journal'), guestList.filter((name) => name.includes('broker')).join(', '))
   check('the guest list has no provident.code.*', guestList.every((name) => !name.startsWith('provident.code.')), guestList.filter((name) => name.startsWith('provident.code.')).join(', '))
-  // FR-24 C1, PARKED: this is an OBSERVATION, never a row — a row would freeze the gap as an expectation and then have to
-  // be deleted by the pass that gates the mutating module tools. Our modules declare no `capabilities.auth`, so the release
-  // registers their tools for a guest unchanged; the fix is C1's, in this repo, not the release's.
+  // FR-24 C1 IS NO LONGER A BLANKET: `astrographer-gnosis` declares `capabilities.auth.gates.tools.gnosis_batch_preview`
+  // (`['user','admin']`) — the DECLARATIVE CEILING `SPEC-batched-commit` §10.1 puts under the approval surface — so that ONE
+  // leaf is withheld from a guest while every other module tool stays reachable (the rest of C1 remains parked: the mutating
+  // tools are still published to a guest, which is `docs/pending.md`'s item, not this row's).
   const moduleTools = guestList.filter((name) => name.startsWith('module:'))
-  console.log(`[verify-auth] note (FR-24 C1, parked): ${moduleTools.length} module tool(s) are published to the guest — ${moduleTools.slice(0, 3).join(', ')}${moduleTools.length > 3 ? ', …' : ''}`)
+  check('the DECLARATIVE CEILING (10.1): a guest is NOT admitted to the batch preview - module:astrographer-gnosis.gnosis_batch_preview is absent from the guest list while the module other leaves stand',
+    !guestList.includes('module:astrographer-gnosis.gnosis_batch_preview') && guestList.includes('module:astrographer-gnosis.gnosis_status'),
+    JSON.stringify({ gated: guestList.includes('module:astrographer-gnosis.gnosis_batch_preview'), other: guestList.includes('module:astrographer-gnosis.gnosis_status'), count: moduleTools.length }))
+  console.log(`[verify-auth] note (FR-24 C1, parked in part): ${moduleTools.length} module tool(s) are published to the guest (the batch preview is gated \`user|admin\` and is NOT among them) — ${moduleTools.slice(0, 3).join(', ')}${moduleTools.length > 3 ? ', …' : ''}`)
 } catch (error) {
   fail('the guest half ran to completion', String(error?.message ?? error))
 } finally {

@@ -957,8 +957,11 @@ async function main() {
     check('A1 (D-67): the shell DECLARES the place of both its panes (pane-settings order 0, pane-search order 1 — the rail\'s front two, stated rather than inherited)',
       settingsDeclared.order === 0 && searchDeclared.order === 1,
       JSON.stringify({ settings: settingsDeclared.order, search: searchDeclared.order }))
-    check('A1 (D-66): the shell DECLARES pane-settings\' height (160 px: the settings group at its restored size plus the pane head)',
-      settingsDeclared.height === 160,
+    // **THE HEIGHT IS 380 FROM `SPEC-batched-commit` §10.1** (the policy group joined the mode group in this pane): 352 px of
+    // body holds the mode group (118 px) and the policy group (207 px measured) inside the body's FIRST viewport. The figure is
+    // re-pinned HERE because the pane's authored rows are what the two groups need, not a preference.
+    check('A1 (D-66): the shell DECLARES pane-settings\' height (380 px: the mode group + the policy group at their authored size plus the pane head)',
+      settingsDeclared.height === 380,
       JSON.stringify({ height: settingsDeclared.height, width: settingsDeclared.width }))
     // THE RECORD THE MINT WROTE — a fresh profile (this suite deletes it), so `index`/`height` are the CREATION figures.
     const readPanes = async () => {
@@ -978,8 +981,8 @@ async function main() {
     check('A1 (D-67): the mint writes the DECLARED order as the record\'s index (pane-settings 0, pane-search 1) — the stored index stays the operator\'s after creation',
       figure('pane-settings', 'index') === 0 && figure('pane-search', 'index') === 1,
       JSON.stringify({ settings: figure('pane-settings', 'index'), search: figure('pane-search', 'index') }))
-    check('A1 (D-66): the mint applies the DECLARED height at creation (160, not the family\'s 100)',
-      figure('pane-settings', 'height') === 160 && figure('pane-settings', 'width') === 100,
+    check('A1 (D-66): the mint applies the DECLARED height at creation (380, not the family\'s 100)',
+      figure('pane-settings', 'height') === 380 && figure('pane-settings', 'width') === 100,
       JSON.stringify({ height: figure('pane-settings', 'height'), width: figure('pane-settings', 'width') }))
     // **THE RECORDS ARE NOT REWRITTEN** — the change is two declarations, not a re-figuring of the operator's panes: every
     // other pane keeps the family's figure, and the set is still the eleven panes the composition stands.
@@ -3100,6 +3103,114 @@ async function main() {
     const s1Shown = (await view()).renderedHtml
     const s1GroupBytes = s1PaneIds.reduce((total, id) => total + ((new RegExp(`<[^>]*id="${id}"[^>]*>[^<]*`).exec(s1Shown) ?? [''])[0].length), 0)
     console.log(`[verify] S1 settings mode group: ${s1GroupBytes} B of authored markup (5 rows) in the ALWAYS-MOUNTED settings pane · boot renderedHtml=${bootRendered} ssrHtml=${bootSsr} payload=${bootPayload}`)
+
+    // ---- POL1: THE APPROVAL POLICY IS A SETTINGS PANE CONTROL, AND ITS RECORD IS AUDITED (§10.1) -------------------------
+    // WHAT THIS BLOCK PROVES (the ASSEMBLED layer — the module rows are `verify-gnosis-unit`'s, the journal row is
+    // `verify-corpus-unit`'s): the two knobs are AUTHORED controls in the settings pane (each a `list_targets` row, each option
+    // carrying its own handler — the S1 idiom), a REAL press writes `workspace.policy` through the family's one writer and the
+    // pane repaints from the record, an unactionable policy is REFUSED BY NAME at the family's shape, and EVERY change lands in
+    // the corpus journal with who/knob/from→to — including the one an AGENT makes through its own data route.
+    // The store's read answers a BRANCH wrapper per level (`{_tier, ...members}`) and a LEAF wrapper per scalar
+    // (`{_tier, value}`): both are unwrapped here, so the record's own members are what the rows read.
+    const polUnwrap = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) && Object.prototype.hasOwnProperty.call(value, '_tier')
+      ? (Object.prototype.hasOwnProperty.call(value, 'value') ? value.value : value)
+      : value)
+    let polRawRead = null
+    const polWorkspace = async () => {
+      const held = textOf(await client.callTool({ name: 'provident.data.read', arguments: { path: ['workspace'] } }))
+      polRawRead = held
+      const value = polUnwrap(held?.value ?? held?.node ?? held)
+      const policy = polUnwrap(value?.policy)
+      const approval = polUnwrap(policy?.approval)
+      return {
+        topK: polUnwrap(value?.topK),
+        defaultDocumentId: polUnwrap(value?.defaultDocumentId),
+        stageMode: polUnwrap(value?.stageMode),
+        requireSession: polUnwrap(approval?.requireSession),
+        agentMayApprove: polUnwrap(approval?.agentMayApprove),
+      }
+    }
+    const polTargets = textOf(await client.callTool({ name: 'provident.list_targets', arguments: {} }))
+    const polRows = polTargets.nodes ?? []
+    const polIds = polRows.map((node) => node.cssId ?? node.propsId).filter(Boolean)
+    const polKnobRows = ['settings-policy-require-session', 'settings-policy-agent-approval', 'settings-policy-value']
+    const polOptionIds = ['settings-policy-require-session-on', 'settings-policy-require-session-off', 'settings-policy-agent-approval-deny', 'settings-policy-agent-approval-propose', 'settings-policy-agent-approval-direct']
+    check('POL1: the settings pane AUTHORS the policy group — the two knob rows and the value row, PLUS five option buttons, each a `list_targets` row (no hand-written DOM)',
+      polKnobRows.concat(polOptionIds).every((id) => polIds.includes(id)),
+      JSON.stringify(polKnobRows.concat(polOptionIds).map((id) => [id, polIds.includes(id)])).slice(0, 420))
+    const polHandlers = polOptionIds.map((id) => ({ id, names: (polRows.find((node) => (node.cssId ?? node.propsId) === id)?.handlers ?? []).map((handler) => handler.name) }))
+    check('POL1: each policy option is a list_targets row carrying its OWN authored handler (the row and the action are one name)',
+      polHandlers.every((row) => row.names.length === 1 && row.names[0] === row.id),
+      JSON.stringify(polHandlers).slice(0, 420))
+    // THE AUDIT ROW'S SHAPE, read from the journal (the corpus module's own tool) — captured BEFORE any press so the row this
+    // block asserts is the row this block made.
+    const polJournal = async () => {
+      const read = await s0Call('rag_journal', { limit: 50 })
+      return Array.isArray(read?.entries) ? read.entries : []
+    }
+    const polJournalBefore = (await polJournal()).filter((entry) => entry?.action === 'policy-changed').length
+    const polPress = async (id, expect) => {
+      const answer = await dispatchRow(id, 'click').catch((error) => ({ status: 'unresolved', reason: String(error?.message ?? error) }))
+      // the write is queued off the action's own turn; the RECORD is the authority, so poll it (bounded) rather than guess a delay
+      const deadline = Date.now() + 6_000
+      let held = await polWorkspace()
+      while (Date.now() < deadline && !(typeof expect === 'function' && expect(held) === true)) { await sleep(150); held = await polWorkspace() }
+      return { answer, record: held }
+    }
+    const polDefaults = await polWorkspace()
+    check('POL1: the record stands at the DECIDED defaults before any press (requireSession true, agentMayApprove propose) and the pane\'s value row and `is-selected` agree',
+      polDefaults.requireSession === true && polDefaults.agentMayApprove === 'propose'
+        && /session: required/.test((await view()).renderedHtml) && /agent: propose/.test((await view()).renderedHtml)
+        && /is-selected/.test(tag((await view()).renderedHtml, 'settings-policy-agent-approval-propose')),
+      JSON.stringify({ record: polDefaults, raw: polRawRead }).slice(0, 500))
+    const polDeny = await polPress('settings-policy-agent-approval-deny', (held) => held?.agentMayApprove === 'deny')
+    await sleep(600)
+    const polDenyJournal = await polJournal()
+    const polDenyRows = polDenyJournal.filter((entry) => entry?.action === 'policy-changed')
+    const polDenyRow = polDenyRows.find((entry) => /approval\.agentMayApprove: propose → deny/.test(String(entry?.detail))) ?? null
+    check('POL1: a REAL press on `settings-policy-agent-approval-deny` writes workspace.policy through the family\'s one writer, and the pane repaints from the record (`is-selected` moves, the value row says deny)',
+      polDeny.answer?.status !== 'unresolved' && polDeny.record?.agentMayApprove === 'deny'
+        && /agent: deny/.test((await view()).renderedHtml)
+        && /is-selected/.test(tag((await view()).renderedHtml, 'settings-policy-agent-approval-deny'))
+        && !/is-selected/.test(tag((await view()).renderedHtml, 'settings-policy-agent-approval-propose')),
+      JSON.stringify({ answer: polDeny.answer, record: polDeny.record }).slice(0, 300))
+    check('POL1: the change landed an AUDIT ROW in the corpus journal naming who moved which knob from what to what (who: operator, propose → deny) — one new row, no more',
+      polDenyRow !== null && /who: operator/.test(String(polDenyRow.detail)) && polDenyRows.length === polJournalBefore + 1,
+      JSON.stringify({ row: polDenyRow, before: polJournalBefore, after: polDenyRows.map((entry) => entry?.detail) }).slice(0, 500))
+    // THE OTHER KNOB, AND THE RESTORE: the battery leaves the record at the decided defaults so a later run is not surprised.
+    const polAnySession = await polPress('settings-policy-require-session-off', (held) => held?.requireSession === false)
+    await sleep(400)
+    const polAnyJournal = await polJournal()
+    check('POL1: the second knob moves independently (`settings-policy-require-session-off` writes requireSession:false) and is audited on its own line',
+      polAnySession.record?.requireSession === false && polAnySession.record?.agentMayApprove === 'deny'
+        && polAnyJournal.some((entry) => entry?.action === 'policy-changed' && /approval\.requireSession: true → false/.test(String(entry?.detail))),
+      JSON.stringify({ record: polAnySession.record }).slice(0, 240))
+    // AN AGENT'S OWN WRITE IS A CHANGE TOO: `workspace` is `module+agent`, so the data route can rewrite the policy; the shell's
+    // store delivery SEES it and attributes it to the agent, so the row cannot be made silently. (The CEILING still holds: a
+    // widened record cannot admit a session the manifest gate refuses — that is `verify-gnosis-unit`'s POL-6.)
+    const polAgentWrite = textOf(await client.callTool({ name: 'provident.data.write', arguments: { path: ['workspace', 'policy'], value: { approval: { requireSession: false, agentMayApprove: 'direct' } }, tier: 'file' } }))
+    await sleep(600)
+    const polAgentRecord = await polWorkspace()
+    const polAgentRow = (await polJournal()).find((entry) => entry?.action === 'policy-changed' && /who: agent/.test(String(entry?.detail)) && /agentMayApprove: deny → direct/.test(String(entry?.detail))) ?? null
+    check('POL1 (adversarial): an AGENT\'s data-route write of the policy is ACCEPTED by the family (it is `module+agent`) and lands an audit row attributed to the agent — the change cannot be silent',
+      polAgentWrite?.status !== 'refused' && polAgentRecord?.agentMayApprove === 'direct' && polAgentRow !== null,
+      JSON.stringify({ write: polAgentWrite, record: polAgentRecord, row: polAgentRow }).slice(0, 360))
+    // AN UNACTIONABLE POLICY IS REFUSED BY NAME AT THE SHAPE, and the standing policy survives (the S1 lesson).
+    const polBadRoot = textOf(await client.callTool({ name: 'provident.data.write', arguments: { path: ['workspace'], value: { topK: polAgentRecord.topK, defaultDocumentId: polAgentRecord.defaultDocumentId, stageMode: polAgentRecord.stageMode, policy: { approval: { requireSession: 'yes', agentMayApprove: 'direct' } } }, tier: 'file' } }))
+    const polBadMember = textOf(await client.callTool({ name: 'provident.data.write', arguments: { path: ['workspace', 'policy'], value: { approval: { requireSession: false, agentMayApprove: 'widen' } }, tier: 'file' } }))
+    await sleep(300)
+    const polAfterBad = await polWorkspace()
+    check('POL1 (adversarial): a policy the module could not act on is REFUSED BY NAME (`policy-invalid`, the member named) at BOTH addresses, and the standing policy survives',
+      polBadRoot?.status === 'refused' && /policy-invalid/.test(String(polBadRoot?.message ?? polBadRoot?.reason ?? ''))
+        && polBadMember?.status === 'refused' && /policy-invalid/.test(String(polBadMember?.message ?? polBadMember?.reason ?? ''))
+        && polAfterBad.agentMayApprove === 'direct' && polAfterBad.requireSession === false,
+      JSON.stringify({ root: polBadRoot, member: polBadMember, record: polAfterBad }).slice(0, 420))
+    // THE RESTORE, THROUGH THE PANE (so the record the next battery inherits is the decided default).
+    await polPress('settings-policy-agent-approval-propose', (held) => held?.agentMayApprove === 'propose')
+    const polRestore = await polPress('settings-policy-require-session-on', (held) => held?.requireSession === true)
+    check('POL1: the pane restores both knobs to the decided defaults (propose / required) — the battery leaves the record where it found it',
+      polRestore.record?.agentMayApprove === 'propose' && polRestore.record?.requireSession === true,
+      JSON.stringify({ record: polRestore.record }).slice(0, 240))
 
     // ---- W1: THE MARKDOWN EDITOR EDITS ITS RENDERED DOCUMENT (inline WYSIWYG, no separate text area) -----------------
     // WHAT THIS BLOCK PROVES, and why it belongs here as well as in the live battery: the stage's markdown surface is an

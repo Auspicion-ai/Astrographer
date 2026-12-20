@@ -158,6 +158,9 @@ const wikisPane = pane({
 const entry = `function (ctx) {
   var MODULE = 'astrographer-gnosis';
   var SEED = ${DOC_JSON};
+  // **THIS ACTIVATION'S OWN TOKEN** (§10.1's ask correlation, and the corpus's own convention): minted once per activation so
+  // two processes' \`policy-\`/reply ids can never collide, and so a late reply from a previous activation is ignorable.
+  var EPOCH = String(Date.now()) + '-' + String(Math.floor(Math.random() * 1e6));
 
   // ---- THE CORPUS MIRROR: the authored seed, then the corpus module's OWN delta ------------------------------------
   // THIS MODULE OWNS NO CORPUS (spec §1: the corpus is the corpus module's). The engine store is fed from this mirror; the
@@ -1819,6 +1822,141 @@ const entry = `function (ctx) {
   // body that is not a preview, so no loopback client reaches the engine's COMMIT path around the module (the path the
   // deferred \`approval-deferred\` op exists to keep closed is not left open at the transport either).
   var BATCH_HOST_CODES = { bridge_path_refused: true, bridge_unreachable: true, bridge_commit_refused: true, bridge_method_refused: true };
+  // ---- THE APPROVAL AUTHORITY (\`SPEC-batched-commit\` §10.1, decided \`2026-12-20\`) --------------------------------
+  // THE ENGINE RECORDS, THE SHELL ENFORCES. \`approveFact\` is the ONE op whose record cannot be revoked and cannot be
+  // attributed after the fact, so WHO MAY APPROVE is a rule of the deployment, not of the wire — and the decision makes it
+  // CONFIGURABLE rather than constant:
+  //   · the CEILING is declarative (\`capabilities.auth.gates.tools.gnosis_batch_preview: ['user','admin']\`): the host
+  //     withholds this tool from a session that fails it, and this half re-checks the SAME floor at the op, because the
+  //     policy record is a store value and a value cannot raise a declaration;
+  //   · the POLICY is the shell's \`workspace.policy\` record (\`{approval:{requireSession, agentMayApprove}}\`), read HERE over
+  //     the bus and CACHED WITH THE SESSION IDENTITY. An absent or malformed answer is \`policy-unavailable\`: the module never
+  //     falls back to a permissive default, because a policy that cannot be read is not a policy;
+  //   · the three refusals are LOCAL and at the OP INDEX (\`approval-denied\` / \`approval-needs-human\` /
+  //     \`approval-needs-session\`): the engine is never asked, so a refusal costs zero requests and leaves no attestation
+  //     anywhere for a later reader to mistake for an act.
+  // The runtime policy may only NARROW the ceiling: the guest case is \`approval-denied\` whatever the record says.
+  var POLICY_REQUEST = 'policy-request';
+  var POLICY_REPLY = 'module:astrographer-shell.policy-reply';
+  // THE ASK'S OWN CLOCK (D-57: the consumer owns absence). Short, because the shell is in this same app and a policy that
+  // takes longer than this is a policy this act will not wait for — and refusing is free.
+  var POLICY_ASK_TIMEOUT_MS = 1500;
+  var APPROVAL_CEILING = ['user', 'admin'];
+  var APPROVE_FACT = 'approveFact';
+  function sessionRoles() {
+    try {
+      var held = ctx.auth && typeof ctx.auth.roles === 'function' ? ctx.auth.roles() : [];
+      return isList(held) ? held.slice() : [];
+    } catch (error) { return []; }
+  }
+  // THE SESSION IDENTITY THE CACHE IS KEYED BY: the sorted role set. A role set that changes (a sign-in, a sign-out, a token
+  // swap) IS a different session, and a policy read under one identity is not evidence under another.
+  function sessionSignature() { return sessionRoles().slice().sort().join('|'); }
+  function sessionPassesCeiling() {
+    var roles = sessionRoles();
+    for (var i = 0; i < APPROVAL_CEILING.length; i++) if (roles.indexOf(APPROVAL_CEILING[i]) >= 0) return true;
+    return false;
+  }
+  // THE POLICY'S VALUE SHAPE, AS THE FAMILY DECLARES IT. A record that does not name both knobs with a lawful value is not a
+  // policy this module will act on (\`policy-unavailable\`): guessing a default here would be the permissive fallback §10.1
+  // forbids, and a permissive guess is the worse side of the coin.
+  function policyShapeOf(value) {
+    if (value === null || typeof value !== 'object' || isList(value)) return null;
+    var approval = value.approval;
+    if (approval === null || typeof approval !== 'object' || isList(approval)) return null;
+    if (typeof approval.requireSession !== 'boolean') return null;
+    var knob = approval.agentMayApprove;
+    if (knob !== 'deny' && knob !== 'propose' && knob !== 'direct') return null;
+    return { requireSession: approval.requireSession, agentMayApprove: knob };
+  }
+  var policyCache = null;
+  var policySeq = 0;
+  var policyPending = {};
+  function policyAsk() {
+    policySeq += 1;
+    var requestId = 'policy-' + String(policySeq) + '-' + EPOCH;
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        delete policyPending[requestId];
+        ctx.log(MODULE, 'no policy answer to ' + requestId + ' inside ' + String(POLICY_ASK_TIMEOUT_MS) + 'ms — answering policy-unavailable');
+        resolve({ ok: false, reason: 'policy-unavailable' });
+      }, POLICY_ASK_TIMEOUT_MS);
+      policyPending[requestId] = function (value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        delete policyPending[requestId];
+        resolve(value);
+      };
+      try {
+        // ONE ask per act (P14's rule for this pair): the session identity rides the ask so the shell's answer can name the
+        // session it answered for, and nothing else about the caller is asked for or sent.
+        ctx.events.emit(POLICY_REQUEST, { requestId: requestId, session: sessionRoles() }, { quiet: true });
+      } catch (error) {
+        policyPending[requestId]({ ok: false, reason: 'policy-unavailable' });
+      }
+    });
+  }
+  try {
+    ctx.events.on(POLICY_REPLY, function (event) {
+      var data = event && event.data ? event.data : null;
+      if (data === null || typeof data !== 'object') return;
+      var requestId = typeof data.requestId === 'string' ? data.requestId : '';
+      var pending = policyPending[requestId];
+      if (pending === undefined) return;
+      if (data.status !== 'answered') { pending({ ok: false, reason: 'policy-unavailable' }); return; }
+      var shaped = policyShapeOf(data.policy);
+      if (shaped === null) {
+        ctx.log(MODULE, 'the shell answered a policy this module cannot act on — answering policy-unavailable');
+        pending({ ok: false, reason: 'policy-unavailable' });
+        return;
+      }
+      policyCache = { policy: shaped, session: sessionSignature(), at: Date.now() };
+      pending({ ok: true, policy: shaped });
+    });
+  } catch (error) { ctx.log(MODULE, 'policy-reply subscription refused: ' + String(error)); }
+  // A SESSION CHANGE DROPS THE CACHE (the host's own seam: \`ctx.auth.onChange\`), so the next approval reads the policy under
+  // the identity it is actually acting as.
+  try {
+    if (ctx.auth && typeof ctx.auth.onChange === 'function') ctx.auth.onChange(function () { policyCache = null; });
+  } catch (error) { ctx.log(MODULE, 'auth subscription refused: ' + String(error)); }
+  function approvalPolicy() {
+    var signature = sessionSignature();
+    if (policyCache !== null && policyCache.session === signature) return Promise.resolve({ ok: true, policy: policyCache.policy });
+    return policyAsk();
+  }
+  // THE DECISION, IN ONE PLACE, IN THIS ORDER: the knob's words first (they are the admin's narrowing), then the ceiling (the
+  // floor the record cannot move). \`requireSession\` is the only knob that can be satisfied by the module's own identity, so
+  // it is asked in its own arm; with it false, the ceiling alone decides.
+  function approvalDecision(decisionPolicy) {
+    if (decisionPolicy === null) return { reason: 'policy-unavailable' };
+    if (decisionPolicy.agentMayApprove === 'deny') return { reason: 'approval-denied', knob: 'agentMayApprove' };
+    if (decisionPolicy.agentMayApprove === 'propose') return { reason: 'approval-needs-human', knob: 'agentMayApprove' };
+    if (decisionPolicy.requireSession === true && !sessionPassesCeiling()) return { reason: 'approval-needs-session', knob: 'requireSession' };
+    if (!sessionPassesCeiling()) return { reason: 'approval-denied', ceiling: APPROVAL_CEILING.join('|') };
+    return { granted: true, authority: 'Agent', ceiling: APPROVAL_CEILING.join('|') };
+  }
+  // THE REFUSAL'S OWN WORDS, one per word, so a caller can tell a policy that says no from a session that may not ask.
+  function approvalRefusal(index, decision) {
+    var refusal = { status: 'refused', reason: decision.reason, failedOp: index, ceiling: APPROVAL_CEILING.join('|') };
+    if (typeof decision.knob === 'string') refusal.knob = decision.knob;
+    var where = 'operation ' + String(index) + ': ';
+    if (decision.reason === 'approval-needs-human') {
+      refusal.message = where + '\`approval.agentMayApprove\` is \\'propose\\': an agent may stage an approval, but the operation that LANDS it needs a human act, and none has been recorded';
+    } else if (decision.reason === 'approval-needs-session') {
+      refusal.message = where + '\`approval.requireSession\` is true and this request carries no authenticated operator session (a \`user\` or \`admin\` one): the policy narrowed the approval shut';
+    } else if (decision.reason === 'approval-denied') {
+      refusal.message = where + (decision.knob === undefined
+        ? 'the approval surface requires a \`' + APPROVAL_CEILING.join('\` or \`') + '\` session (its declarative ceiling), and this session does not pass it — a runtime policy may narrow that floor, never widen it'
+        : '\`approval.agentMayApprove\` is \\'deny\\': no approval is issued from this app at all');
+    } else {
+      refusal.message = where + 'the shell answered no usable \`workspace.policy\` (\`policy-unavailable\`): who may approve is the shell\\'s rule, and this module will not invent one';
+    }
+    return refusal;
+  }
   // THE ONE WRAPPER (P2): the preview and the future commit differ ONLY by \`dryRun\`, so both are built here and nothing else
   // may differ between them.
   function gnosisBatchEnvelope(operations, dryRun) {
@@ -1865,7 +2003,9 @@ const entry = `function (ctx) {
         for (var key in held.args) if (Object.prototype.hasOwnProperty.call(held.args, key)) args[key] = held.args[key];
         args.caller = 'astrographer';
         if (BATCH_WIKI_METHODS[method] === true && (typeof args.wikiId !== 'string' || args.wikiId === '') && typeof wikiId === 'string' && wikiId !== '') args.wikiId = wikiId;
-        if (method === 'createFact' || method === 'updateFact') args.authorship = { source: 'Agent', authority: 'Agent' };
+        // THE APPROVAL'S OWN IDENTITY IS THE MODULE'S, AND IT IS CAPPED AT \`Agent\` (§10.1): a policy may grant the act, and
+        // nothing in the record can raise the authority the act is recorded under.
+        if (method === 'createFact' || method === 'updateFact' || method === APPROVE_FACT) args.authorship = { source: 'Agent', authority: 'Agent' };
         else delete args.authorship;
         copy.args = args;
       }
@@ -1874,7 +2014,8 @@ const entry = `function (ctx) {
     return out;
   }
   // THE LOCAL PRE-FLIGHT. Answers \`{refusal}\` or \`{body}\` — the body being the SERIALIZED request, measured on its own bytes.
-  function gnosisBatchPreflight(operations, dryRun, wikiId) {
+  // \`approval\` is the decision the caller already read (\`null\` when the batch carries no approval at all).
+  function gnosisBatchPreflight(operations, dryRun, wikiId, approval) {
     if (dryRun !== undefined && typeof dryRun !== 'boolean') {
       return { refusal: { status: 'refused', reason: 'value-invalid', message: 'dryRun is a boolean or absent: this tool previews (\`true\`), and an absent flag is stamped \`true\` by this module — never forwarded as a commit' } };
     }
@@ -1894,9 +2035,22 @@ const entry = `function (ctx) {
       for (var i = 0; i < operations.length; i++) {
         var op = operations[i];
         var method = op !== null && typeof op === 'object' && !isList(op) && typeof op.method === 'string' ? op.method : '';
-        // §4.4: THE APPROVAL IS DEFERRED, NOT FORGOTTEN. Named at its index so a bundle that contains one can say which.
-        if (method === 'approveFact') {
-          return { refusal: { status: 'refused', reason: 'approval-deferred', failedOp: i, message: 'operation ' + String(i) + ': \`approveFact\` is deferred — the engine performs no policy check and an attestation cannot be revoked, so who may approve is undecided (§4.4) and this module has no approval surface until it is' } };
+        // **THE APPROVAL IS AN AUTHORIZED OP NOW (§10.1), AND ITS REFUSALS ARE LOCAL AT ITS INDEX.** Two checks, in this
+        // order: the op may not name its OWN identity (the module supplies \`caller\`/\`authorship\`, and an op that chose its own
+        // authority is the exact hole the deferred word existed to keep shut), then the policy's decision. A \`null\` decision
+        // means the policy could not be read at all — never permissive.
+        if (method === APPROVE_FACT) {
+          var approvalArgs = op.args !== null && typeof op.args === 'object' && !isList(op.args) ? op.args : null;
+          if (approvalArgs !== null) {
+            var named = [];
+            if (Object.prototype.hasOwnProperty.call(approvalArgs, 'caller')) named.push('caller');
+            if (Object.prototype.hasOwnProperty.call(approvalArgs, 'authorship')) named.push('authorship');
+            if (named.length > 0) {
+              return { refusal: { status: 'refused', reason: 'value-invalid', failedOp: i, ceiling: APPROVAL_CEILING.join('|'), message: 'operation ' + String(i) + ': an approval op does not carry \`' + named.join('\`/\`') + '\` — the module supplies both from the session, and the authority it records is capped at \`Agent\`' } };
+            }
+          }
+          if (approval === null || approval === undefined || approval.granted !== true) return { refusal: approvalRefusal(i, approval === null || approval === undefined ? { reason: 'policy-unavailable' } : approval) };
+          continue;
         }
         if (BATCH_LOCAL_METHODS[method] !== true) {
           return { refusal: { status: 'refused', reason: 'op-not-allowed', failedOp: i, message: 'operation ' + String(i) + ': ' + (method === '' ? 'an operation is {method, args} with a string method' : JSON.stringify(method) + ' is not on the batch allowlist createDocument, updateDocument, deleteDocument, createFact, updateFact, deleteFact, assignOntologyInstance (approveFact is deferred; ontology declarations/migrations are not v1 batch operations)') } };
@@ -1980,7 +2134,20 @@ const entry = `function (ctx) {
       return { status: 'refused', reason: 'value-invalid', message: 'this tool takes \`operations\` (the wire\\'s word for the batch\\'s {method, args} list), not \`ops\` — \`ops\` is the corpus edit_batch argument and the two leaves are different tools' };
     }
     var wikiId = typeof asked.wikiId === 'string' && asked.wikiId !== '' ? asked.wikiId : gnosisMirror.wiki;
-    var prepared = gnosisBatchPreflight(asked.operations, asked.dryRun, wikiId);
+    // **THE POLICY IS READ ONLY WHEN THE BATCH CARRIES AN APPROVAL** (\`SPEC-batched-commit\` §10.1): a preview of documents and
+    // facts asks the shell nothing, so the ordinary path keeps its request count. A \`dryRun:false\` ask is refused by the
+    // preflight before any ask could matter, and the read is skipped for it so P11's zero-requests claim covers the bus too.
+    var approval = null;
+    if (isList(asked.operations) && asked.dryRun !== false) {
+      for (var a = 0; a < asked.operations.length; a++) {
+        var heldOp = asked.operations[a];
+        if (heldOp === null || typeof heldOp !== 'object' || isList(heldOp) || heldOp.method !== APPROVE_FACT) continue;
+        var read = await approvalPolicy();
+        approval = read.ok === true ? approvalDecision(read.policy) : { reason: 'policy-unavailable' };
+        break;
+      }
+    }
+    var prepared = gnosisBatchPreflight(asked.operations, asked.dryRun, wikiId, approval);
     if (prepared.refusal) return prepared.refusal;
     var answer = null;
     try {
@@ -1988,7 +2155,13 @@ const entry = `function (ctx) {
     } catch (error) {
       return { status: 'refused', reason: 'engine-unavailable', message: String(error) };
     }
-    return gnosisBatchAnswer(answer);
+    var mapped = gnosisBatchAnswer(answer);
+    // THE DECISION RIDES A GRANTED ANSWER: a caller can tell a preview that carried an approval from one that did not, and the
+    // authority it names is the cap the op was recorded under (never the caller's, never the policy's).
+    if (approval !== null && approval !== undefined && approval.granted === true && mapped && mapped.status === 'answered') {
+      mapped.approval = { decision: 'granted', authority: approval.authority, ceiling: approval.ceiling };
+    }
+    return mapped;
   }
   ctx.tool('gnosis_batch_preview', async function (args) {
     return gnosisBatchPreview(args);
@@ -2367,6 +2540,14 @@ const manifest: AppModuleManifest = {
   // `e<edge>:facts-<commit>`, so a FACT CREATE moves it and the corpus's cache MISSES. No tool, pane, event or `requests`
   // change: the same ONE request, a wider answer.
   capabilities: {
+    // **THE DECLARATIVE CEILING (`SPEC-batched-commit` §10.1 (1), `2026-12-20`)**: the approval SURFACE is this module's
+    // batch tool (`gnosis_batch_preview` — the only leaf whose operation list can carry `approveFact`), and it is gated
+    // `user|admin` in the MANIFEST. This is the static floor: the host refuses to admit the tool to a session whose roles do
+    // not pass, and the module re-checks the same floor at the op (a record can narrow it, never widen it). The auth block
+    // is deliberately ONE gate and nothing else — no default, no roles, no providers, so no other surface moves.
+    auth: {
+      gates: { tools: { gnosis_batch_preview: ['user', 'admin'] } },
+    },
     // THE FOUR ENGINE PANES, UNDER THE MODULE'S OWN IDS (D-47: a same-id declaration is resolved by census order and the
     // later declarer would hold four DEAD handles). The visible cost of the strangler is exactly these four beside the app's
     // four until U6 deletes the app.

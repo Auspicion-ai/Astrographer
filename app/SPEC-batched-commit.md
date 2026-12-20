@@ -279,3 +279,83 @@ this pass, the FR-24 request file's 108→109, and the stale `1.7.0 / 22 / 41` p
 **What the unit does NOT claim (RCA-12).** No app-green: no UI element moved (the four engine panes, the ten `requests` entries and the one
 service declaration are unchanged), so the assembled-app claim has no subject. The commit half — an operator action that writes through the
 batch with `commitIntent`/`committing` — is a later unit, and nothing in this one can write.
+
+---
+
+## 10. DECISIONS `2026-12-20` (owner) — the three open questions, answered
+
+### 10.1 Authority is CONFIGURABLE, not a constant
+
+Two knobs, admin-controlled, with the **engine recording and the shell enforcing** unchanged:
+
+| knob | values | default | effect |
+|---|---|---|---|
+| `approval.requireSession` | `true` / `false` | **`true`** | when `true`, an `approveFact` op is refused unless the request carries an authenticated operator session; when `false`, the module's own identity is sufficient |
+| `approval.agentMayApprove` | `'deny'` / `'propose'` / `'direct'` | **`'propose'`** | `deny` → no approval from the app at all; `propose` → an agent may stage an approval but the commit of that op needs a human act; `direct` → an agent may approve as itself, with `authority` capped at `Agent` |
+
+**Where the policy lives.** The shell is the authenticated session's owner and the sole writer of the `workspace` family, so the policy is a **`policy` member on `workspace`** (persisted, one writer), surfaced as two authored controls in the **settings pane** (the S1 precedent: a per-app preference belongs there, not on a document page). The approval-issuing module reads it over the bus and **caches it with the session identity**, refusing by name when it is absent (`policy-unavailable`), never falling back to a permissive default.
+
+**The hook shape** (what "expose hooks" means concretely):
+
+1. a **declarative ceiling** in each approval-capable module's manifest (`capabilities.auth` gate: approval surfaces require `user|admin`) — the static floor no record can raise;
+2. a **runtime policy read** from `workspace.policy` — the admin's variable setting, which may only *narrow* the ceiling, never widen it;
+3. an **audit row on change** (who changed which knob, from what to what), because a policy you can change silently is not a policy.
+
+**Enforcement points, each a refusal by name:** `approval-denied` (knob `deny`), `approval-needs-human` (`propose` and no human act), `approval-needs-session` (`requireSession` and no session). All three are **local** refusals at the op index — the engine is never asked.
+
+### 10.2 `gnosis_sync` runs AUTOMATICALLY before a commit — as a named pre-phase
+
+The owner's challenge is correct: refusing a bundle because the engine has not caught up teaches the operator to run a command we can run ourselves. The rule becomes:
+
+1. **Phase 0 — prepare.** Before `commitIntent` is written, the corpus asks the mirror owner for the bundle's coordinates; if any item is not mirrored, it runs a **bounded sync** (bounded by document count and by a stated deadline) and re-asks **once**.
+2. **The sync's effects are pre-commit and idempotent** — that is what makes it safe to do automatically: it writes only the projection the corpus already holds, it is receipted (D-98's `conflicts[]`), and a failure there aborts **before** anything is committed, answering `cascade-prepare-failed` with the document and the reason.
+3. **What still refuses:** an item that is *still* unmirrored after the sync, and any item whose `links[]` carry a **broken target** (corpus-knowable — the engine would answer `422 unresolved_reference` on publish). That is `cascade-deferred` with the item list, unchanged in shape from option B — now reached only when automatic preparation could not make the bundle expressible.
+4. **Cost, stated:** up to two engine calls per unmirrored document, serial, before the commit's clock starts. The pre-phase therefore reports its own duration and document count, and a commit's total budget is *prepare + batch*, not one number.
+
+**Why not hide it inside the batch:** the eight ops cannot mirror a target (measured: `createDocument` mints its own id, yields 0 nodes/0 edges, and a later op in the same batch 404s), so the preparation physically cannot be part of the transaction. Naming it a phase is the honest version.
+
+### 10.3 `commitIntent` + `committing` — option **A** (decided)
+
+A `commitIntent` **object** member on the bundle (`{operations, corpusRevision, engineBases, deferred, prepared:{documents, durationMs, conflicts}, at}`), with `state:'committing'` written and **receipted before either leg**, one writer (`persistCascades`), one receipt. Then corpus → engine → `'committed'`. A relaunch finds a `committing` bundle, and `cascade_get` says **"started, unconfirmed"**; the probe compares against `commitIntent` in both directions. A commit over a `committing` bundle **refuses** (`cascade-committing`) rather than re-snapshotting. Name it `commitIntent` — `intent` is already a string on the record.
+
+
+---
+
+## 11. AS BUILT — Part 1: configurable authority (§10.1), `2026-12-20`
+
+### 11.1 The red→green set (envelope layer first)
+
+| row | red (measured) | green (measured) |
+|---|---|---|
+| **POL-0** the artifact's declarative ceiling: `capabilities.auth.gates.tools.gnosis_batch_preview === ['user','admin']` | red — `capabilities.auth` absent | green |
+| **POL-1** no policy over the bus → `policy-unavailable` at the op index, zero requests | red — `approval-deferred` (the pre-unit word) | green |
+| **POL-2** `agentMayApprove:'deny'` → `approval-denied` at its index, zero requests | red | green |
+| **POL-3** the DEFAULT `propose` → `approval-needs-human`, zero requests | red | green |
+| **POL-4** `direct` + `requireSession:true` + no operator session → `approval-needs-session` | red | green |
+| **POL-5** `direct` + `requireSession:false` + an operator session → the op is ACCEPTED, the preview forwarded with `dryRun:true`, the projected op carries `caller:'astrographer'` and `authorship:{source:'Agent',authority:'Agent'}` (the cap), and the answer names `approval:{decision:'granted',authority:'Agent'}` | red | green |
+| **POL-6** the ceiling cannot be WIDENED by the record: `direct`+`requireSession:false` + a guest session → `approval-denied` naming `ceiling:'user|admin'` | red | green |
+| **POL-7** an approval op that supplies its own `caller`/`authorship` → `value-invalid` at its index, zero requests, no `attestation` anywhere | red | green |
+| **POL-8** the policy is cached WITH the session identity (one ask per session) and a session change asks again (exactly once) | red | green |
+| **POL-9** a malformed policy answer is `policy-unavailable`, never a guess | red | green |
+| **P13 (superseded wording)** §8 row 4's "no approval surface" becomes two measured halves: a GRANTED approval's preview DOES carry the engine's `attestation` block (so the arm is real) and the default policy's refusal carries none | red (the old row expected `approval-deferred`) | green |
+| **POL-AUDIT** (corpus-unit) a policy change writes ONE durable journal row naming who/knob/from→to; an agent-authored change is `who: agent`; an event naming no knob writes nothing | red (no listener) | green |
+| **POL1** (verify, assembled) the settings pane AUTHORS the two knob rows, the value row and five option buttons, each a `list_targets` row with its own handler; a real press writes `workspace.policy` and the pane repaints (`is-selected` + value row); the change lands an audit row `propose → deny (who: operator)`; the second knob moves independently; an AGENT's data-route write is audited as `who: agent`; an unactionable policy is `policy-invalid` at BOTH addresses and the standing policy survives; the pane restores the defaults | red (no authored rows) | green (9 rows) |
+| **POL1 live** (verify:rich) the whole group stands in the pane body's FIRST viewport at `bodyScrollTop 0`, every option is hit-testable to itself, and a REAL mouse press moves the durable record (`deny`) and the paint | red | green (5 rows) |
+
+**Measured figures.** `verify-gnosis-unit` **31 → 42** rows; `verify-corpus-unit` **114 → 117**; `verify` gains **9** POL1 rows; `verify:rich` gains **5** POL1-live rows (**217 → 222**); `verify:auth` gains **1** ceiling row (**20 → 21**) and its census note moves **109 → 108** module tools for a guest. The gnosis module is **1.8.0 → 1.9.0**, the shell **1.4.0 → 1.5.0**.
+
+### 11.2 Where each hook landed
+
+1. **The ceiling** is the manifest (`capabilities.auth.gates.tools.gnosis_batch_preview`) **and** a re-check in the module (`ctx.auth.roles()`), because the policy is a store value and a value cannot raise a declaration.
+2. **The policy** is `workspace.policy` — `{approval:{requireSession:boolean, agentMayApprove:'deny'|'propose'|'direct'}}`, defaults `{true,'propose'}` — validated by the family's shape (`policy-invalid: …`, both addresses, the member named). The shell writes it (two authored controls); the gnosis module reads it over the bus (`module:astrographer-gnosis.policy-request` → `module:astrographer-shell.policy-reply`), caches it with the session signature, drops the cache on `ctx.auth.onChange`, and refuses `policy-unavailable` on absence or a malformed answer.
+3. **The audit row** is the corpus's: the shell emits `module:astrographer-shell.policy-changed {who,knob,from,to}` and the corpus appends `policy-changed` to its journal immediately (`appendJournal`, not the queued `journalAdd`). The ONE audit door is the record's own delivery (`observePolicy`), so a press and an agent's `provident.data.write` are attributed by the same code and the `from` is the previous OBSERVED value.
+
+### 11.3 Adversarial pass (read-only, after the greens) — findings and their fixes
+
+1. **The reader unwrapped the LEAF and read the BRANCH as the value** — measured live: over a record holding `deny` the shell answered the DEFAULTS (`propose`), so the pane never repainted, the audit emitted nothing, and the NEXT knob's read-then-write wrote `propose` back over `deny`. **Fixed:** one pair of helpers (`leafMember`) applied at every level; POL1's "second knob" row is the regression test.
+2. **Two audit rows for one press, one of them naming the wrong `from`** — the write path emitted its own row from a captured copy while the store delivery emitted another from the record; the in-memory record had already advanced, so the operator row read `deny → deny`. **Fixed:** the write path only MARKS who is writing (`policyAttribution`); the delivery emits, and `policySeen` advances only when a row is emitted (so a stale read is a no-op).
+3. **A top-K write could DROP the policy** — the family root is written whole, and `writeWorkspace`/`writeWorkspaceSettings`/`applyStageMode` each named a subset. **Fixed:** every writer carries `policy`, so a stale top-K write cannot leave the approval module answering `policy-unavailable`.
+4. **The policy record is `module+agent`, so an AGENT can write it.** Recorded, **not** a package defect and **not** an escalation: the module checks BOTH the ceiling and the policy, so a widened record cannot admit a session the manifest gate refuses (POL-6), and the change is audited as `who: agent` (POL-AUDIT). Left as the family's declared authority; noted in `docs/pending.md`.
+5. **The settings pane had to grow** (160 → 380 px, i.e. a 352 px body) for the two groups to sit in the body's first viewport: a control below the fold is the G2 failure. Re-measured live (mode group 118 px, policy group 207 px, the value row wrapping to three lines in the 60 px-wide body) and the pins in `verify` A1 and `verify:rich` were re-stated.
+
+**No package defect was found** (`provident-electron@0.3.0`) — the `ctx.auth` seam (`roles`/`has`/`onChange`) is exactly what this rule needed, and a role gate on one tool removes it from the guest's list without touching any other surface.
