@@ -247,7 +247,8 @@ arm. **FIXED in the same pass (host-side):**
 9. **The bridge forwarded `/batch` unexamined**, so ANY loopback client could reach the engine's COMMIT path — including `approveFact`, the op
    §4.4 defers — around the module. **Fixed (with a recorded decision):** the host now requires `POST` and a body whose `payload.dryRun` **is
    `true`**, answering `bridge_method_refused` (405) / `bridge_commit_refused` (403). This is the ONE arm of the bridge that inspects a body, it
-   is the transport enforcing the contract's own preview-only rule, and **the unit that lands the commit path deletes it**.
+   is the transport enforcing the contract's own preview-only rule, and **the unit that lands the commit path deletes it** — §13
+   REPLACED it with the opt-in admission (the same refusal word, the env named, one pure function behind it).
 10. **`{ops: [...]}`** (the corpus `edit_batch` argument, one letter away) cost a round trip that blamed the engine. **Fixed:** a local
     `value-invalid` naming `operations`.
 11. **`wikiId` was documented and unread.** **Fixed:** it fills an op that names no wiki of its own (a batch is asked about ONE wiki; a fact op
@@ -411,7 +412,13 @@ by `persistCascades` and receipted (`intentWrite`) before the corpus leg. `opera
 mirror's coordinates keyed by CORPUS id (`{<corpusId>:{documentId, revision}}`), `deferred` present and empty (a bundle that carries
 a deferred item is refused at PREPARE, before the intent), `prepared` the pre-phase's receipt.
 
-**The engine's batch COMMIT is NOT shipped.** The bridge still refuses a `/batch` body whose `payload.dryRun` is not `true`
+> **SUPERSEDED `2026-12-20` by §13** (kept as filed — dated records are not renumbered). The engine's batch COMMIT is SHIPPED:
+> §13 replaces the preview-only bridge guard with a DELIBERATE, OPT-IN admission (`PROVIDENT_ALLOW_BATCH_COMMIT=1`), sends the batch
+> over the bus (`kind:'batch-commit'`), and inherits exactly what this paragraph promised — `batch-commit-timeout` with a NO-RETRY
+> rule (`createDocument` mints its own id, so a retry after a lost reply creates a second document silently: the rule is `rederive`).
+
+**The engine's batch COMMIT was NOT shipped in THIS unit.** The bridge still refuses a `/batch` body whose `payload.dryRun` is not
+`true`
 (§9.2 finding 9), so the corpus → engine leg of option A has no transport: the bundle reaches `committed` when the CORPUS leg lands
 (and the engine leg is the prepare's own projection, pre-commit). **The unit that lands the batch commit deletes that bridge guard
 and adds its own deliberate arm** — a commit sent over this app's bus inherits `batch-commit-timeout` and a NO-RETRY rule
@@ -432,3 +439,190 @@ and adds its own deliberate arm** — a commit sent over this app's bus inherits
    refused (`unavailable`), recorded in §12.2.
 6. **`commitIntent` could be adopted from a malformed record** — `adoptCascades` validates it when present (an object with a
    numeric `at` and an `operations` array) and refuses the record by name otherwise; the bundle's `intent` STRING is untouched.
+
+---
+
+## 13. AS BUILT — the ENGINE COMMIT ARM (§10.3's second leg), `2026-12-20`
+
+§12.3 ended with a promise: "the unit that lands the batch commit deletes that bridge guard and adds its own deliberate arm". This
+is that unit, and it is the LAST piece of option A. It adds **no tool, no leaf, no pane, no family, no `requests` entry and no
+service declaration** — the census is unmoved, and the module versions move instead (`astrographer-gnosis` **2.0.0 → 2.1.0**,
+`astrographer-corpus` **1.10.0 → 1.11.0**).
+
+### 13.1 The red→green set (every row RUN, in this order)
+
+| part | red (measured) | green (measured) |
+|---|---|---|
+| **BRIDGE** (`scripts/bridge-admission.mjs`, the admission extracted from the proxy) | `BRIDGE-1`/`BRIDGE-2` FAIL — the module does not exist, so no decision can be driven engine-free | `verify-gnosis-unit` **BRIDGE-1/2** PASS (the default refusal, the 405, an admitted preview, the opt-in positive, the opt-in's ONE spelling, the omitted-`dryRun` arm and the GET on an opted-in deployment) |
+| **GCOMMIT** (the module's commit door) | `GCOMMIT-1..7` FAIL — every ask answered `{reason:'unknown-kind'}`: the listener has no `batch-commit` arm | `verify-gnosis-unit` **57/57** (47 → 57: BRIDGE×2 + GCOMMIT×8 rows — GCOMMIT-1, -2, -2b, -3, -4, -5, -6, -7) |
+| **COMMIT** (the corpus leg) | `COMMIT-1..4` FAIL (no ask at all: `commitAsks()` is empty and the receipt is absent) | `verify-corpus-unit` **COMMIT-1, -1b, -1c, -2, -2b, -2c, -3, -4** PASS |
+| **DEFER** (the per-item set) | `DEFER-1..3` FAIL (no `deferred` member is written, no `cascade-item-deferred`, the pane filter knows two words) | `verify-corpus-unit` **151/151** (131 → 151: COMMIT×16 + DEFER×4) |
+| **live** (`verify:gnosis`) | the OPT-IN row was authored before the implementation and first run against a bridge that still refused it | `batch-commit-1 live` PASS: the second real bridge (env set) forwards an explicit `dryRun:false` and the ENGINE answers its own COMMIT envelope `{results, commitTokens, cursor, valid}` — and **the live run CORRECTED the row's first claim**: the wire's commit body DOES carry `valid` (batch.rs:608-629); what a preview cannot carry is the RECEIPT |
+| **live, COMPOSED** (`verify:gnosis`, three rows) | authored after the adversarial pass found the joined path unmeasured (its finding 16) | the whole chain, once per deployment: DEFAULT → `cascade-failed` naming the host, the corpus restored, the intent DROPPED and the SAME bundle accepted for another attempt; OPTED IN (a second bridge on the same ports, same engine store) → `committed` with `engineReceipt {commitTokens:['327'], cursor:'327'}`, the bundle `committed`, the ENGINE's revision `1 → 2` and its Content node holding `# C6 opted leaf\nTHE ENGINE MUST HOLD THIS` |
+
+**Measured counts.** `verify-gnosis-unit` **47 → 57**; `verify-corpus-unit` **131 → 151**; `verify:gnosis` **141 → 145** rows
+(exit 0). `verify`'s assembled rows are unchanged in count (the corpus's engine leg is the ABSENT arm there — no bridge, so the
+prepare answers `unavailable` and no ask is made), and `verify:auth`'s census note is unmoved (no tool was added).
+
+**One row re-stated deliberately.** `PREPARE-5` used to claim `cascade-deferred` leaves "the corpus, the journal and the bundle
+untouched". The bundle is no longer untouched — the ITEM now carries `state:'deferred'` — so the row says what is true: the corpus,
+the revision and the journal are untouched and the bundle stays `open` with the deferred mark on the item.
+
+**One row re-stated by measurement.** `COMMIT-2` first claimed the restore leaves the revision unchanged. It does not: a restore is
+a WRITE (the record genuinely changes back), and a revision is never reused for different content (the chunk cache is keyed by it),
+so the corpus's revision advances by two across a refused commit (the leg, then the restore). The row now asserts the snapshot's
+CONTENT byte for byte plus the monotonic counter.
+
+### 13.2 The bridge arm — deliberate, and off by default
+
+The `batch-preview-1` guard (a `/batch` body must say `dryRun:true`) was ONE arm of the host that inspected a body. §9.2 finding 9
+said the unit landing the commit deletes it; **it is replaced, not deleted**, because the hole it closed (a loopback client
+speaking to the proxy directly, around the module's local refusals) is still there:
+
+| deployment | method | body | answer |
+|---|---|---|---|
+| default (no opt-in) | POST | `payload.dryRun: true` | **forwarded** (a preview writes nothing) |
+| default (no opt-in) | POST | `payload.dryRun: false` **or absent** (the wire's default is a COMMIT) | **403 `bridge_commit_refused`**, the sentence naming `PROVIDENT_ALLOW_BATCH_COMMIT=1` |
+| default (no opt-in) | GET | anything | **405 `bridge_method_refused`** |
+| `PROVIDENT_ALLOW_BATCH_COMMIT=1` | POST | `payload.dryRun: false` **explicitly** | **forwarded** — the engine's own commit envelope comes back |
+| `PROVIDENT_ALLOW_BATCH_COMMIT=1` | POST | `payload.dryRun` **absent** | still **403**: the opt-in admits an explicit commit, never an omission |
+| `PROVIDENT_ALLOW_BATCH_COMMIT=true` (any other spelling) | POST | `payload.dryRun: false` | still **403**: one switch, one value |
+
+The decision is ONE pure function (`scripts/bridge-admission.mjs`, `batchAdmission({env, method, body})`) so it is measurable
+twice: exhaustively, engine-free, in `verify-gnosis-unit` (BRIDGE-1/2), and END TO END in `verify-gnosis-live`
+(`batch-preview-1 live (bridge, PREVIEW-ONLY)` = the default refusal; `batch-commit-1 live (bridge, OPT-IN POSITIVE)` = a SECOND
+real bridge, spawned with the env set on its own ports, forwarding an explicit commit whose body is the wire's pinned empty batch —
+`operations: []`, which writes nothing). The proxy parses the SAME bytes it forwards: the admission takes the body as the STRING
+that arrived, never a re-serialized object.
+
+### 13.3 The module's commit door (the mirror owner's half)
+
+`kind:'batch-commit'` on the EXISTING pair (a second pair would inherit D-58 and restate three rules). The ask carries what the
+engine leg needs and nothing else:
+
+- `documents`: the CORPUS records the commit wrote, so the projection can never read a stale mirror (the corpus's own text travels
+  with the ask — the mirror's copy is updated by a `corpus-changed` delta that this leg must not race);
+- `engineBases`: the `commitIntent`'s own bases (`{<corpusId>:{documentId, revision}}`), so the base the engine is asked to accept
+  is the base the RECORD names. A document the bases do not cover is `value-invalid` naming it, with ZERO requests: a commit never
+  invents a base revision;
+- one `updateDocument` per document, at the engine id the intent recorded, with the graph this module projects from the record
+  (`gnosisGraph`/`gnosisWireGraph`) — the same projection the sync sends, in ONE batch.
+
+The mapping is the wire's own, and the answer says which arm it took:
+
+| engine | the module's answer |
+|---|---|
+| `{results, commitTokens, cursor, valid}` | `{status:'answered', dryRun:false, results, commitTokens, cursor}` — `valid` is NOT forwarded (the status carries validity); a body with `results` but NO receipt is `engine-unavailable` ("not a batch COMMIT") |
+| `{failedOp, failedItem?, error, applied:false}` | `{status:'refused', reason: applied? 'batch-partial' : (error.code==='conflict' ? 'batch-conflict' : 'batch-rejected'), failedOp, failedItem?, error:{code,message}, applied}` — the wire's shape, kept |
+| `{failedOp, …, applied:true}` | **`batch-partial`**: the graph LANDED and a post-commit side effect failed — never retried, because there is nothing left to commit |
+| the engine's bare `{code,message}` | `batch-rejected` + `engineCode` (the request-level arm) |
+| the transport host's `bridge_path_refused`/`bridge_unreachable`/`bridge_commit_refused`/`bridge_method_refused` | `engine-unavailable`, naming the host body |
+| `401 {code:'unauthenticated'}` | `engine-unavailable` (the auth tier refused before the dispatcher read the batch) |
+| no answer (`timeout`/`no-reply`/a throw) | **`batch-commit-timeout`** — the commit's OWN word — with the rule in the sentence: `rederive`, never `retry` |
+
+**The clock is stated ONCE, at the asking side**: `COMMIT_TIMEOUT_MS = 12000` in the corpus (longer than the prepare's 6000, because
+a commit is a batch of up to 100 ops over documents preparation has already mirrored). The module's own arm names the same word
+when the TRANSPORT loses the reply, because the service door's bound can expire first — one word, one number, no second clock.
+
+**`gnosis_batch_preview` is unchanged.** The commit never travels through the MCP tool: `dryRun:false` THERE is still
+`not-implemented`, with ZERO requests, and its message now says why (a commit arrives on the bus from the corpus, after its intent).
+
+### 13.4 The corpus leg — and the four outcomes that decide the record
+
+After `commitIntent` + `committing` and the corpus leg (order unchanged, §10.3's "corpus → engine → `'committed'`"):
+
+1. **clean** → `commitFinish`: the bundle is `committed`, `engineReceipt {commitTokens, cursor, appliedAt}` is written ON the
+   record and on the answer, ONE journal row (`cascade-committed`), ONE delta, ONE revision bump. The journal row is queued AFTER
+   the engine's answer (it used to be queued before the corpus write) so history can never claim an act the engine refused.
+2. **`applied:false`** → `commitRestore`: the corpus goes back to the snapshot **byte for byte** (a durable write, its delta naming
+   the documents that went back), the bundle is re-marked `open`, `preImages`/`commitRevision` are cleared, the INTENT STANDS, and
+   the answer is `cascade-failed` with `{failedOp, engineCode, applied:false}` + `restored`. NO journal row.
+3. **`applied:true`** → `cascade-partial`: the corpus leg AND the graph landed, so the bundle IS `committed` and
+   `enginePartial {appliedAt, applied:true, failedOp?, failedItem?, error?, message?}` names the side effect that failed; the
+   answer is `{status:'committed', partial:true, reason:'cascade-partial', enginePartial}`. Never retried.
+4. **no answer** → the bundle STAYS `committing` (the engine may have applied it), the corpus leg stands, and the answer is
+   `batch-commit-timeout` naming `rederive`. Nothing is retried anywhere on this path.
+5. **an absent mirror owner** (`prepared.unavailable`, §12.2's boundary) → NO ask at all: the corpus leg commits, the answer keeps
+   `prepared.unavailable:true` and carries no receipt. D-79's engine-less deployment is unchanged, and it stays FAST: the engine
+   leg is skipped, never waited for.
+
+**A standing intent refuses a re-commit whatever the state word says.** `cascade_commit` refuses `cascade-committing` when the bundle
+is `committing` **or** when it is `open` and still carries a `commitIntent` (the `applied:false` aftermath): an act that has an
+intent is never re-snapshotted. S0-a22 (two overlapping commits → `cascade-committing`) is unchanged.
+
+### 13.5 The deferred set, PER ITEM (§8 (d))
+
+§10.2's option B refused the BUNDLE. The per-item half is what makes the refusal enforceable later:
+
+| rule | where |
+|---|---|
+| an item preparation could not make expressible carries **`state:'deferred'`** on its EXISTING member (one writer, `persistCascades`, the same record), written BEFORE the `cascade-deferred` refusal goes out; a record already carrying the mark is not rewritten | `cascadePrepare` |
+| a written item the prepare answer **did not place** (absent from `unmirrored` AND from the coordinates) is deferred too — the engine leg is built from those coordinates, and an unplaced item is a base that would have to be invented | `cascadePrepare` |
+| `cascade_commit` **refuses** a write naming a deferred item, BY NAME at its index (`cascade-item-deferred`), LOCALLY — zero asks — and the rest of the bundle is untouched (a write naming an expressible item still commits) | `cascadeCommit` |
+| the pane's Commit filter **skips** `deferred` (it skipped only `skipped`/`external`) | the corpus client half |
+
+Re-deriving is the recovery: a new bundle takes fresh items, and `cascade_add`/`cascade_remove` write `pending`/absent.
+
+### 13.6 What this unit does NOT claim (RCA-12)
+
+No UI element was added, moved or resized: the four engine panes, the ten `requests` entries and the one service declaration are
+unchanged. The **envelope layer** is what the 151 + 57 rows prove; the **pane layer** gains one paint arm (`PARTIAL`, on the
+history status line) proved by SOURCE rows (COMMIT-3b and DEFER-3) rather than by a live press, because no battery's app runs
+an engine during a cascade commit — `verify:gnosis` runs the engine but exercises the PREVIEW, not the operator's commit control.
+The assembled-app claim therefore has no new subject; the live evidence is the bridge's (opt-in positive + default refusal measured
+through real proxies).
+
+### 13.7 The unit's ADVERSARIAL pass (read-only, after the greens) — findings and their fixes
+
+The pass attacked the bus door's authorization, malformed asks and answers, the state machine across a failed commit, the
+accounting, and the bridge's admission byte-for-byte. **FIXED in the same pass (host-side)** — each with its row:
+
+1. **The prepare window was a second door (HIGH).** `commitIntent`/`committing` are written AFTER the prepare ask, so for up to
+   `PREPARE_TIMEOUT_MS` a bundle still reads `open` with no intent — and a double press, a retrying agent or two concurrent calls
+   would both prepare, both apply, both write an intent (the second overwriting the first) and both send a batch at the same base
+   revision, leaving the first write un-undoable (`cascade-stale`). **Fixed:** an in-flight registry keyed by bundle id, set BEFORE
+   the prepare await and released on every exit; a second commit answers `corpus-busy` naming the bundle. Rows: **COMMIT-6**,
+   **COMMIT-6b** (the mark is released when the first attempt times out — a third commit is admitted).
+2. **A transport refusal retired a bundle for a reason that never reached the engine (HIGH).** Every refusal was recorded as an
+   engine refusal: the corpus was restored, the bundle re-marked `open` … with the intent KEPT, i.e. permanently
+   `cascade-committing`. On the SHIPPED DEFAULT deployment (the bridge refuses commits) every cascade commit therefore dead-ended.
+   **Fixed:** the two facts are named apart (§12.2's rule, applied to this leg) — an op-level `applied:false` keeps the intent (the
+   engine judged the act), a transport/auth class (`engine-unavailable`) DROPS it, so the bundle is committable again once the
+   deployment or the transport is fixed. The reason rides the answer as **`engineReason`**. Measured live, COMPOSED, on the default
+   deployment (`batch-commit live (DEFAULT deployment, COMPOSED)` ×2) and at the envelope layer (COMMIT-7/7b/7c).
+3. **A reply that is not a commit receipt was believed (MEDIUM).** `commitSettle` accepted any `status:'answered'`, so the
+   PREVIEW's own answer (`{dryRun:true, results}`, no receipt) would have recorded an empty `engineReceipt` and marked the bundle
+   `committed` for a batch nobody wrote. **Fixed:** a commit reply must carry `dryRun:false` AND both `commitTokens` and `cursor`, or
+   it is `engine-unavailable` (nothing recorded). Row: COMMIT-7.
+4. **`open` + a standing intent was silent, and the pane offered a press the tool always refuses (MEDIUM).** `cascade_get` annotated
+   only `committing`. **Fixed:** the aftermath is named (`stateNote:'refused, intent kept'`, with the re-derive rule in its message).
+   Row: COMMIT-2d. *(A tool that ABANDONS a standing intent is a NEW TOOL and therefore out of this unit's contract — recorded as an
+   open item in the trackers, not silently invented.)*
+5. **An invented base revision (LOW).** `gnosisCommitOperations` defaulted a missing/non-finite `revision` to `0`, contradicting this
+   unit's own "never invents a base". **Fixed:** `value-invalid` naming the document. The corpus's own coordinate/bases maps now also
+   refuse a `__proto__` key. Rows: GCOMMIT-7 (the missing-base arm) and the prepare's "a written item the answer did not place is
+   deferred" arm.
+6. **A refused RECORD write left durable history claiming a committed act (LOW).** `commitFinish` flushed the journal row BEFORE
+   `persistCascades`. **Fixed:** the record first, the row only when the record landed — and the ONE delta a commit owes is emitted
+   after both, carrying the documents it wrote AND the state it ended in (which also fixes the paint: a commit used to publish
+   `committing` and never publish `committed`, caught by `verify`'s assembled press row and fixed here).
+7. **The bridge decoded each chunk independently (MEDIUM).** `body += chunk` on a Buffer decodes per chunk, so a multi-byte character
+   straddling the 64 KiB boundary became U+FFFD in both the admission's parse and the forwarded body — and the commit body is this
+   app's largest. **Fixed:** `request.setEncoding('utf8')`.
+8. **`PROVIDENT_ENGINE_STORE` was documented and unread (MEDIUM, a real defect — D-101).** The bridge's comment promised the alias and
+   the code only checked the engine's own `GNOSIS_SERVER_STORE_PATH`, so a caller reusing a store got a fresh random one. Found by
+   the COMPOSED live row, which needs a second bridge over the same engine state. **Fixed in the bridge** (the alias wins when the
+   engine's name is absent).
+9. **A body that is not a batch envelope was refused with the COMMIT sentence (NIT).** An empty/truncated/non-object body now says so
+   by name (still 403, still nothing forwarded).
+
+**Recorded, NOT fixed (each a decision or a pre-existing class, parked in the trackers):** the bus door has **no `ctx.auth` check**
+(its authority is the corpus's `cascade_commit`, which is not gated either — a per-tool ceiling there is a §4.4 authority question, and
+the manifest ceiling cannot reach a bus door); the bridge forwards the OTHER write routes (`/documents`, `/wikis/*`, `/graph/facts`)
+without an `Origin`/content-type test, so a local page could CSRF them (pre-existing, and now the same port also commits when opted
+in); the bridge buffers a request body before any bound and has no `error`/`aborted` handling; and the broker bounds no event payload
+size, so the corpus's full document records cross IPC on every commit ask.
+
+**No package defect was found** in `provident-electron@0.3.0` — and one **load-bearing property** was confirmed and is now recorded:
+the package's emit-namespace rule (`emittedEventName` returns `null` for an event naming another module) is what makes the bus door
+unspoofable by a foreign module, and it is the ONLY thing standing behind "the commit ask can only come from the corpus".

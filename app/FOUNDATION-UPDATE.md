@@ -1,3 +1,70 @@
+## HUNDRED-AND-FIFTY-FOURTH UPDATE — **the ENGINE COMMIT ARM lands: the corpus → engine leg EXISTS, the bridge's commit is OFF unless opted in, and a deferred item is refused by name** (2026-12-20)
+
+**The unit.** `SPEC-batched-commit` §10.3's SECOND LEG — the last piece of option A (`SPEC-batched-commit` §13 AS BUILT).
+`astrographer-gnosis` **2.0.0 → 2.1.0** (the commit door on the bus), `astrographer-corpus` **1.10.0 → 1.11.0** (the engine leg, the
+`applied:false` restore, the `timeout` arm, the per-item deferred set), `scripts/bridge-admission.mjs` (NEW: the `/batch` admission
+as one pure function). **No tool, leaf, pane, family or `requests` entry was added**: the census is unmoved (109 module
+registrations / 189 `publicTools`), and the guest's list stays at 108.
+
+**1 — THE ROWS, RED FIRST (each part run and recorded).**
+
+- **`verify-gnosis-unit` read 10 FAIL / 47 PASS** before the code — `BRIDGE-1`/`BRIDGE-2` FAIL because `scripts/bridge-admission.mjs`
+  did not exist (the admission could be driven by nothing but a live engine), and `GCOMMIT-1..7` FAIL with every ask answered
+  `{reason:'unknown-kind'}`: the listener had no `batch-commit` arm at all. Green: **57/57**.
+- **`verify-corpus-unit` read 10 FAIL / 134 PASS**: `COMMIT-1..4` (no ask is made, no receipt is written), `COMMIT-2b/2c`,
+  `DEFER-1..3` (no `deferred` member, no `cascade-item-deferred`, a two-word pane filter). `COMMIT-5` was green BEFORE the code — it
+  is the regression guard that an engine-less deployment still commits. Green: **145/145** (134 → 145 with `COMMIT-3b`, a source
+  row for the pane's PARTIAL paint).
+- **`verify:gnosis`** — the OPT-IN row was authored before the implementation; its first run against the real engine **corrected
+  the row's own claim** (the wire's commit body DOES carry `valid`, batch.rs:608-629: what a preview cannot carry is the RECEIPT).
+  Green: **142/142**, exit 0.
+
+**2 — WHAT THE GATE SAID (each battery named, one instance at a time, all shut down).** `npm run typecheck` clean · `verify:paths`
+**24/24** · `verify:corpus-unit` **151/151** · `verify:gnosis-unit` **57/57** · `verify` **881/881** (the FRESH-profile leg of the same
+gate read **876 PASS / 5 FAIL** — four search-count rows of D-92's profile-history class plus one retryable `realm-timeout`, none
+reproducing on the next run and none in this unit's subject) · `verify:auth` **21** (its boot C still PRINTS the guest's 108 module
+tools: no tool moved) · `verify:release` **44** (two boots) · `verify:cascade-persist` **10** · `verify:event` **15** · `verify:panes`
+**4** · `verify:display` **11** · `verify:rich` **222** · `verify:gnosis` **145** (exit 0) · `verify:template` **14** ·
+**`rm -rf profile && npm run check` = 904 PASS / 1 FAIL** of 905 checks (exit 1; the one red the retryable `realm-timeout` class of
+D-92/D-85, so — exactly as `SPEC-batched-commit` §8 records — the `&&` chain stopped at `verify` and did NOT reach
+corpus-unit/gnosis-unit/event: every battery above was invoked DIRECTLY and named).
+
+**3 — THE THREE DECIDED ITEMS, AS BUILT.** (a) **The bridge arm is deliberate and OFF by default**: `PROVIDENT_ALLOW_BATCH_COMMIT=1`
+(one value, one spelling) admits an EXPLICIT `payload.dryRun:false` on POST `/batch`; a default deployment refuses both `false` and
+the wire's silent omission with `bridge_commit_refused` (403) naming the env, and a GET stays `bridge_method_refused` (405). The
+decision is a PURE function so it is measured engine-free (BRIDGE-1/2) AND end to end through a second real bridge
+(`batch-commit-1 live`: the engine's own commit envelope comes back). (b) **The module's commit door** sends the SAME envelope with
+`dryRun:false` under its own `kind` (`batch-commit`), one `updateDocument` per document at the intent's own base revision (a base is
+never invented: a document the bases do not cover is `value-invalid` with zero requests), maps the wire's shapes verbatim
+(`{results, commitTokens, cursor}` / `{failedOp, failedItem?, error, applied}`), names `applied:true` `batch-partial`, keeps the
+three-shape discriminator for request-level bare bodies and the engine-unavailable class for a 401, and answers a lost reply
+`batch-commit-timeout` with `rederive` in the sentence — **never `retry`**, because a retried `createDocument` mints a second
+document silently. (c) **The corpus leg**: clean → `committed` + `engineReceipt {commitTokens, cursor, appliedAt}`, ONE journal row,
+ONE delta, ONE revision bump; `applied:false` → the corpus RESTORED from the snapshot byte for byte, the bundle re-marked `open` with
+the INTENT KEPT (`cascade-committing` refuses a re-commit) and `cascade-failed`; `applied:true` → `cascade-partial` on a bundle that
+IS committed; no answer → the bundle STAYS `committing`, named by its own word; an absent mirror owner → NO ask at all
+(`prepared.unavailable`, D-79's engine-less deployment). **The deferred set is per ITEM**: `state:'deferred'` on the item's existing
+member, `cascade-item-deferred` by name, and the pane's Commit filter skips it.
+
+**4 — THE TWO REVIEW GATES (after the greens, findings fixed in the same pass).** *Adversarial* (read-only): nine findings fixed —
+the PREPARE WINDOW was a second door (a double press could prepare, apply and commit twice: an in-flight registry now answers
+`corpus-busy`, rows COMMIT-6/6b); a transport refusal RETIRED a bundle for a reason that never reached the engine (now named apart
+from an engine refusal: `engineReason` rides the answer and the intent is dropped, so the SAME bundle may be attempted again —
+measured live, COMPOSED, on the default deployment); a reply that was not a commit receipt was believed (COMMIT-7); `open` + a
+standing intent was silent (COMMIT-2d); a base revision could be INVENTED (GCOMMIT-7); the journal row preceded the record write;
+the bridge decoded each chunk independently (U+FFFD on a multi-byte boundary); **`PROVIDENT_ENGINE_STORE` was documented and unread
+(D-101, found by the COMPOSED row and fixed)**; and a non-batch body was refused with the commit's sentence. Recorded and parked:
+the bus door carries no `ctx.auth` (its authority is the corpus tool's), the bridge relays the other write routes without an
+`Origin` test (D-102), and no tool abandons a standing intent. The full record is
+`archive/reviews/2026-12-20-commit-arm-adversarial.md`. *Documentation review* (read-only): the counts above are re-measured
+(`verify-corpus-unit` 131 → 151, `verify-gnosis-unit` 47 → 57, `verify:gnosis` 141 → 145), §13 was written AS BUILT with its three
+re-stated rows, and the four trackers + the README were reconciled against the build;
+`archive/reviews/2026-12-20-commit-arm-doc-review.md`.
+
+**5 — NOTHING WAS OWED TO THE FOUNDATION BY THIS UNIT.** No package defect was found: `ctx.service(...).request` answers the
+envelope the commit needs, and the host's own body bound is the one already recorded (`SERVICE_BODY_LIMIT` = the batch cap, §9.2's
+host-package observation). The commit arm is a CONSUMER of the contract the foundation already publishes.
+
 ## HUNDRED-AND-FIFTY-THIRD UPDATE — **`POL1` LANDS: the authority is a RECORD, the commit PREPARES itself, and the act is RECEIPTED before either leg** (2026-12-20)
 
 **The unit.** `SPEC-batched-commit` §10.1/§10.2/§10.3 — the owner's three decisions, each implemented as its own red→green set.

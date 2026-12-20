@@ -1086,6 +1086,163 @@ check('POL-0: the artifact DECLARES the approval surface\'s ceiling — `capabil
     short({ answer, batches: harness.batches().length }))
 }
 
+// ---- BRIDGE: THE `/batch` ADMISSION (`SPEC-batched-commit` §13) — MEASURED WITHOUT THE ENGINE ------------
+// The bridge is a SCRIPT (`scripts/gnosis-bridge.mjs`), so its admission decision is ONE PURE function
+// (`scripts/bridge-admission.mjs`) that this battery drives directly; `verify-gnosis-live.mjs` drives the same rule END TO END
+// through the real proxy (the default refusal and the opt-in positive are both measured at the host there).
+//
+// THE CLAIM: the COMMIT arm is DELIBERATE AND OFF BY DEFAULT. A loopback client must not be able to commit around the module
+// on a deployment that never opted in — and the opt-in is ONE env value with ONE spelling, admitting ONE body shape (an
+// EXPLICIT `payload.dryRun === false`), never the wire's silent default.
+let bridgeAdmission = null
+try { bridgeAdmission = await import('./bridge-admission.mjs') } catch (error) { bridgeAdmission = null }
+const COMMIT_ENV = 'PROVIDENT_ALLOW_BATCH_COMMIT'
+const admissionOf = (env, method, payload) => (bridgeAdmission === null
+  ? null
+  : bridgeAdmission.batchAdmission({ env, method, body: payload === undefined ? '' : JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload }) }))
+const COMMITTING = { operations: [{ method: 'createDocument', args: { body: { title: 'a loopback commit' } } }], atomic: true, dryRun: false }
+const PREVIEWING = { operations: [], atomic: true, dryRun: true }
+{
+  const commit = admissionOf({}, 'POST', COMMITTING)
+  const absent = admissionOf({}, 'POST', { operations: [], atomic: true })
+  const get = admissionOf({}, 'GET', COMMITTING)
+  const preview = admissionOf({}, 'POST', PREVIEWING)
+  check('BRIDGE-1: on a DEFAULT deployment a POST whose `payload.dryRun` is `false` (and one that OMITS it — the wire\'s own default is a commit) is REFUSED `bridge_commit_refused` (403) with the opt-in env NAMED in the sentence, a GET is `bridge_method_refused` (405), and a preview is admitted',
+    commit !== null && commit.allow === false && commit.status === 403 && commit.code === 'bridge_commit_refused'
+      && /PROVIDENT_ALLOW_BATCH_COMMIT/.test(String(commit.message))
+      && absent !== null && absent.allow === false && absent.status === 403 && absent.code === 'bridge_commit_refused'
+      && get !== null && get.allow === false && get.status === 405 && get.code === 'bridge_method_refused'
+      && preview !== null && preview.allow === true,
+    short({ commit, absent, get, preview, module: bridgeAdmission !== null }, 600))
+  const optedCommit = admissionOf({ [COMMIT_ENV]: '1' }, 'POST', COMMITTING)
+  const optedAbsent = admissionOf({ [COMMIT_ENV]: '1' }, 'POST', { operations: [], atomic: true })
+  const optedTruthy = admissionOf({ [COMMIT_ENV]: 'true' }, 'POST', COMMITTING)
+  const optedGet = admissionOf({ [COMMIT_ENV]: '1' }, 'GET', COMMITTING)
+  check('BRIDGE-2: the opt-in is ONE env value with ONE spelling — `PROVIDENT_ALLOW_BATCH_COMMIT=1` admits an EXPLICIT `payload.dryRun === false` and nothing else (`true` as a value, a body that OMITS the flag, and a GET all stay refused)',
+    optedCommit !== null && optedCommit.allow === true
+      && optedAbsent !== null && optedAbsent.allow === false && optedAbsent.code === 'bridge_commit_refused'
+      && optedTruthy !== null && optedTruthy.allow === false && optedTruthy.code === 'bridge_commit_refused'
+      && optedGet !== null && optedGet.allow === false && optedGet.code === 'bridge_method_refused',
+    short({ optedCommit, optedAbsent, optedTruthy, optedGet }, 600))
+}
+
+// ---- GCOMMIT: THE COMMIT DOOR (`SPEC-batched-commit` §10.3's second leg, §13 AS BUILT) --------------------
+// The corpus issues the batch over the bus; THIS half owns the wire. The ask names the documents the commit writes and the
+// `engineBases` the intent was made with, and the answer is the wire's own COMMIT body — `{results, commitTokens, cursor}`,
+// which a preview never carries. Four rules are rows below:
+//   · ONE request, and NEVER a retry (a retried `createDocument` mints a SECOND document silently);
+//   · an op-level refusal keeps the wire's `{failedOp, error, applied}`;
+//   · `applied:true` is `batch-partial` — the graph landed and a post-commit side effect failed;
+//   · the request-level bare bodies go through the SAME three-shape discriminator the preview uses (body before status).
+const commitReplyOf = (harness) => {
+  const rows = harness.events().filter((row) => row.name === 'module:astrographer-gnosis.chunk-impact-reply' && row.data && row.data.kind === 'batch-commit')
+  return rows.length === 0 ? null : rows[rows.length - 1].data
+}
+const commitAsk = (requestId, documents, engineBases) => ({ kind: 'batch-commit', requestId, documents, engineBases })
+async function commitDoor() {
+  const harness = createHarness()
+  harness.seedCorpus([corpusDoc('d1', 'Commit One', 'commit body one')])
+  await harness.call('gnosis_sync', {})
+  const engineId = harness.engineDocId('Commit One')
+  return { harness, engineId, documents: [corpusDoc('d1', 'Commit One', 'commit body two')] }
+}
+{
+  // THE SUCCESS ARM: the same envelope, `dryRun:false`, the ask's bases, and the wire's commit receipt.
+  const { harness, engineId, documents } = await commitDoor()
+  const before = harness.batches().length
+  harness.emit(commitAsk('commit-1', documents, { d1: { documentId: engineId, revision: 1 } }))
+  await tick(14)
+  const reply = commitReplyOf(harness)
+  const sent = harness.batches()[before] ?? null
+  let body = null
+  try { body = JSON.parse(sent?.body ?? 'null') } catch (error) { body = null }
+  check('GCOMMIT-1: a `batch-commit` ask sends ONE `POST /batch` with the SAME wrapper and `dryRun:false` — one `updateDocument` per asked document carrying the ask\'s `engineBases` base revision — and answers `{results, commitTokens, cursor}` with `dryRun:false` (the receipt a preview never carries)',
+    reply !== null && reply.status === 'answered' && reply.dryRun === false && Array.isArray(reply.results) && reply.results.length === 1
+      && Array.isArray(reply.commitTokens) && reply.commitTokens.length === 1 && typeof reply.cursor === 'string'
+      && reply.requestId === 'commit-1'
+      && body !== null && body.payload.dryRun === false && body.payload.atomic === true
+      && Object.keys(body).sort().join(',') === 'idFormat,payload,schemaVersion' && !('method' in body.payload)
+      && body.payload.operations.length === 1 && body.payload.operations[0].method === 'updateDocument'
+      && body.payload.operations[0].args.documentId === engineId
+      && body.payload.operations[0].args.body.base_revision === 1,
+    short({ reply, body }, 700))
+  // AN OP-LEVEL REFUSAL, `applied:false`: the wire's own shape, and the ONE repairable code keeps its own name.
+  harness.scriptBatch({ status: 'answered', code: 409, body: JSON.stringify({ failedOp: 0, error: { code: 'conflict', message: 'optimistic-concurrency conflict: stale base revision' }, applied: false }) })
+  harness.emit(commitAsk('commit-2', documents, { d1: { documentId: engineId, revision: 1 } }))
+  await tick(14)
+  const conflicted = commitReplyOf(harness)
+  check('GCOMMIT-2: an op-level refusal `applied:false` answers `batch-conflict` (a stale base is the ONE repairable code) carrying the wire\'s own `{failedOp, error:{code,message}, applied:false}` — the graph did NOT land',
+    conflicted !== null && conflicted.status === 'refused' && conflicted.reason === 'batch-conflict'
+      && conflicted.failedOp === 0 && conflicted.applied === false
+      && conflicted.error?.code === 'conflict' && typeof conflicted.error?.message === 'string'
+      && conflicted.commitTokens === undefined && conflicted.cursor === undefined,
+    short({ conflicted }, 500))
+  // AN OP-LEVEL REFUSAL THE CONSUMER CANNOT REPAIR: `batch-rejected`, same shape.
+  harness.scriptBatch({ status: 'answered', code: 400, body: JSON.stringify({ failedOp: 0, error: { code: 'invalid_envelope', message: 'operation 0: missing "args"' }, applied: false }) })
+  harness.emit(commitAsk('commit-3', documents, { d1: { documentId: engineId, revision: 1 } }))
+  await tick(14)
+  const rejected = commitReplyOf(harness)
+  check('GCOMMIT-2b: a non-conflict op-level refusal is `batch-rejected` with the same `{failedOp, error, applied:false}` body — the wire\'s code rides `error.code`, never a phantom member',
+    rejected !== null && rejected.status === 'refused' && rejected.reason === 'batch-rejected'
+      && rejected.failedOp === 0 && rejected.applied === false && rejected.error?.code === 'invalid_envelope',
+    short({ rejected }, 400))
+  // `applied:true`: THE GRAPH LANDED and a post-commit side effect failed. NEVER retried.
+  const beforePartial = harness.batches().length
+  harness.scriptBatch({ status: 'answered', code: 500, body: JSON.stringify({ failedOp: 0, error: { code: 'internal', message: 'the post-commit projection failed' }, applied: true }) })
+  harness.emit(commitAsk('commit-4', documents, { d1: { documentId: engineId, revision: 1 } }))
+  await tick(14)
+  const partial = commitReplyOf(harness)
+  check('GCOMMIT-3: `applied:true` answers `batch-partial` — the graph LANDED and a post-commit side effect failed — and it is NEVER retried (exactly ONE request went out)',
+    partial !== null && partial.status === 'refused' && partial.reason === 'batch-partial'
+      && partial.applied === true && partial.error?.code === 'internal'
+      && harness.batches().length === beforePartial + 1,
+    short({ partial, sent: harness.batches().length - beforePartial }, 400))
+  // THE REQUEST-LEVEL BARE BODIES: the SAME three-shape discriminator (the BODY decides, never the status).
+  harness.scriptBatch({ status: 'answered', code: 400, body: JSON.stringify({ code: 'validation_error', message: 'a batch is atomic by construction' }) })
+  harness.emit(commitAsk('commit-5', documents, { d1: { documentId: engineId, revision: 1 } }))
+  await tick(14)
+  const requestLevel = commitReplyOf(harness)
+  harness.scriptBatch({ status: 'answered', code: 403, body: JSON.stringify({ code: 'bridge_commit_refused', message: 'a deployment that did not opt in' }) })
+  harness.emit(commitAsk('commit-6', documents, { d1: { documentId: engineId, revision: 1 } }))
+  await tick(14)
+  const hostRefused = commitReplyOf(harness)
+  check('GCOMMIT-4: request-level bare bodies keep the ONE three-shape discriminator — the engine\'s `{code,message}` is `batch-rejected` (with `engineCode`), the HOST\'s `bridge_commit_refused` is `engine-unavailable` (a request the engine never judged is not a rejected batch)',
+    requestLevel !== null && requestLevel.status === 'refused' && requestLevel.reason === 'batch-rejected'
+      && requestLevel.engineCode === 'validation_error' && requestLevel.failedOp === undefined
+      && hostRefused !== null && hostRefused.status === 'refused' && hostRefused.reason === 'engine-unavailable'
+      && /bridge_commit_refused/.test(String(hostRefused.message)),
+    short({ requestLevel, hostRefused }, 600))
+  // A 401 IS THE ENGINE-UNUSABLE CLASS ON THIS PATH TOO.
+  harness.scriptBatch({ status: 'answered', code: 401, body: JSON.stringify({ code: 'unauthenticated', message: 'a valid Bearer token is required' }) })
+  harness.emit(commitAsk('commit-7', documents, { d1: { documentId: engineId, revision: 1 } }))
+  await tick(14)
+  const unauth = commitReplyOf(harness)
+  check('GCOMMIT-5: a 401 `unauthenticated` on the commit path is `engine-unavailable` — the engine\'s auth tier refused before the dispatcher read the batch, so nothing was judged',
+    unauth !== null && unauth.status === 'refused' && unauth.reason === 'engine-unavailable'
+      && /auth tier/.test(String(unauth.message)) && unauth.failedOp === undefined,
+    short({ unauth }, 400))
+  // A LOST ANSWER: the commit's OWN word, the rule NAMED, and no retry.
+  const beforeLost = harness.batches().length
+  harness.scriptBatch({ status: 'refused', reason: 'service-timeout', message: 'the service door did not answer' })
+  harness.emit(commitAsk('commit-8', documents, { d1: { documentId: engineId, revision: 1 } }))
+  await tick(14)
+  const lost = commitReplyOf(harness)
+  check('GCOMMIT-6: a lost transport answer is `batch-commit-timeout` — its OWN word, never the preview\'s — the sentence names the rule (`rederive`, never `retry`) and exactly ONE request went out',
+    lost !== null && lost.status === 'refused' && lost.reason === 'batch-commit-timeout'
+      && /rederive/i.test(String(lost.message)) && /retry/i.test(String(lost.message))
+      && harness.batches().length === beforeLost + 1,
+    short({ lost, sent: harness.batches().length - beforeLost }, 500))
+  // A DOCUMENT THE ASK NAMES WITH NO BASE IS REFUSED, NOT GUESSED: the base is the intent's, and this half never invents one.
+  const beforeNoBase = harness.batches().length
+  harness.emit(commitAsk('commit-9', documents, {}))
+  await tick(14)
+  const noBase = commitReplyOf(harness)
+  check('GCOMMIT-7: an asked document the `engineBases` do not cover is `value-invalid` NAMING it, with ZERO requests — a commit never invents a base revision',
+    noBase !== null && noBase.status === 'refused' && noBase.reason === 'value-invalid'
+      && /d1/.test(String(noBase.message)) && harness.batches().length === beforeNoBase,
+    short({ noBase, sent: harness.batches().length - beforeNoBase }, 400))
+}
+
 console.log(failures.length === 0
   ? `\n[verify-gnosis-unit] all rows pass`
   : `\n[verify-gnosis-unit] ${failures.length} FAILING row(s):\n  · ${failures.join('\n  · ')}`)

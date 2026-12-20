@@ -171,6 +171,14 @@ const entry = `function (ctx) {
   // wider record is REPORTED rather than silently short.
   var CASCADE_VIEW_ITEMS = CASCADE_ITEM_CAP;
   var CASCADE_BYTE_CAP = 65536;
+  // THE IN-FLIGHT REGISTRY: which bundle ids THIS activation is mid-commit on. It is not the record's state (that is written
+  // once the prepare answered) and it is not durable (it dies with the activation, which is exactly right — a dead activation's
+  // in-flight act is named by its \`commitIntent\`, not by this table).
+  var commitInFlight = {};
+  // **THE ITEM'S OWN WORD FOR "PREPARATION COULD NOT EXPRESS THIS DOCUMENT" (10.3/§8 (d)).** It rides the item's EXISTING
+  // \`state\` member (one writer, the same record — never a second record): a bundle-level refusal was option B, and the
+  // per-ITEM mark is what makes the refusal enforceable later, by name, from the bundle the operator holds.
+  var DEFERRED_STATE = 'deferred';
   // ==== C3 — THE CHUNK BASIS AND ITS REQUEST/REPLY CHANNEL (SPEC-impact-cascade §4) =================================
   // The \`chunks\` basis asks the ENGINE (through \`astrographer-gnosis\`, the only module that can read it) for the chunk
   // neighbourhood of \`(documentId, nodeId)\`: incoming Link/Crosslink, the sibling NextSection, the parent DocChild. The
@@ -368,7 +376,7 @@ const entry = `function (ctx) {
   }
   // ONE awaited durable write: corpus → receipt → journal → delta. The host's storage door answers a RESOLVED refusal
   // (D-74), so the answer is CHECKED — a .catch can never see it.
-  function commitDurable(delta, before) {
+  function commitDurable(delta, before, options) {
     if (busy) return Promise.resolve({ ok: false, reason: 'corpus-busy' });
     var nextRevision = revision + 1;
     var text;
@@ -393,7 +401,10 @@ const entry = `function (ctx) {
       if (corpusState === 'loading') corpusState = 'ready';
       lastWrite = { ok: true, revision: revision, at: Date.now() };
       flushJournal();
-      emitChanged(delta === null || delta === undefined ? {} : delta);
+      // **A QUIET WRITE IS ONE WHOSE DELTA IS EMITTED BY ITS CALLER** (the commit's engine leg): a commit's corpus write can no
+      // longer tell the panes "committed" before the engine has answered, and the ONE delta a commit owes must carry BOTH the
+      // documents it wrote and the state it ended in. Nothing else is skipped: the revision, the journal and the receipt stand.
+      if (options === null || typeof options !== 'object' || options.quiet !== true) emitChanged(delta === null || delta === undefined ? {} : delta);
       return { ok: true, revision: revision };
     }, function (error) {
       busy = false;
@@ -1047,6 +1058,17 @@ const entry = `function (ctx) {
   var PREPARE_TIMEOUT_MS = 6000;
   var prepareSeq = 0;
   var preparePending = {};
+  // **THE ENGINE LEG (SPEC-batched-commit 10.3's second leg): THE CORPUS ISSUES THE BATCH OVER THE BUS.** After the intent is
+  // durable and its own corpus leg has landed, the corpus asks the MIRROR's owner to commit the SAME write set to the engine,
+  // on the same pair, with its OWN discriminator (\`batch-commit\`) and its OWN stated clock. The clock is STATED ONCE, here,
+  // because this side owns absence (D-57): \`COMMIT_TIMEOUT_MS\` = 12000 ms — longer than the prepare's 6000, because a commit is
+  // a batch of up to 100 operations over documents the prepare has already mirrored. A lost answer is \`batch-commit-timeout\`
+  // and it is NEVER retried: a retried \`createDocument\` mints a second document silently, so the rule is RE-DERIVE (read the
+  // engine, rebuild the write set), and the bundle stays \`committing\` so the act cannot be quietly repeated.
+  var COMMIT_KIND = 'batch-commit';
+  var COMMIT_TIMEOUT_MS = 12000;
+  var commitSeq = 0;
+  var commitPending = {};
   function preparePreparedReceipt(value) {
     var held = value !== null && typeof value === 'object' ? value : {};
     var conflicts = Object.prototype.toString.call(held.conflicts) === '[object Array]' ? held.conflicts.slice(0, 20) : [];
@@ -1118,6 +1140,71 @@ const entry = `function (ctx) {
     for (var u = 0; u < missing.length; u++) if (typeof missing[u] === 'string' && missing[u] !== '') unmirrored.push(missing[u]);
     pending({ ok: true, coordinates: coordinates, unmirrored: unmirrored, prepared: preparePreparedReceipt(data.prepared), unavailable: data.unavailable === true });
   }
+  // **THE COMMIT ASK (10.3's second leg).** ONE ask, on the pair the prepare and chunk asks ride, naming the documents this
+  // commit WROTE (their record, so the engine leg projects the text the corpus just landed rather than a mirror that may not
+  // have seen the delta yet) and the \`engineBases\` the intent was made with. The answer is the mirror owner's mapping of the
+  // engine's commit body; this side only decides what the RECORD becomes, and it never retries.
+  function commitAsk(documents, engineBases) {
+    commitSeq += 1;
+    var requestId = 'commit-' + String(commitSeq) + '-' + EPOCH;
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        delete commitPending[requestId];
+        ctx.log('commit', 'no answer to ' + requestId + ' inside ' + String(COMMIT_TIMEOUT_MS) + 'ms - answering batch-commit-timeout (never retried: rederive)');
+        resolve({ ok: false, timedOut: true, reason: 'batch-commit-timeout', message: 'the mirror owner did not answer the commit ask inside ' + String(COMMIT_TIMEOUT_MS) + 'ms' });
+      }, COMMIT_TIMEOUT_MS);
+      commitPending[requestId] = function (value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        delete commitPending[requestId];
+        resolve(value);
+      };
+      try {
+        ctx.events.emit(CHUNK_REQUEST, {
+          requestId: requestId,
+          kind: COMMIT_KIND,
+          documents: documents,
+          engineBases: engineBases,
+        }, { quiet: true });
+      } catch (error) {
+        commitPending[requestId]({ ok: false, reason: 'emit-failed', message: String(error) });
+      }
+    });
+  }
+  // THE COMMIT REPLY'S OWN SETTLE: the answer's OWN status/reason ride verbatim (the corpus decides what they mean for the
+  // record), and nothing is cached or remembered — a commit is not a fact about NOW, it is an act.
+  function commitSettle(data) {
+    var requestId = typeof data.requestId === 'string' ? data.requestId : '';
+    var pending = commitPending[requestId];
+    if (pending === undefined) return;
+    var reason = typeof data.reason === 'string' ? data.reason : '';
+    var value = { ok: data.status === 'answered', reason: reason, applied: data.applied === true, message: typeof data.message === 'string' ? data.message : '' };
+    if (typeof data.failedOp === 'number') value.failedOp = data.failedOp;
+    if (typeof data.failedItem === 'string' && data.failedItem !== '') value.failedItem = data.failedItem;
+    if (data.error !== null && typeof data.error === 'object' && typeof data.error.code === 'string') {
+      value.engineCode = data.error.code;
+      // THE WIRE'S OWN FAILURE MEMBER RIDES THE COMMIT'S ANSWER (\`{failedOp, failedItem?, error, applied}\`): a consumer
+      // repairing a commit reads the engine's \`error\`, not a paraphrase of it.
+      value.error = { code: data.error.code, message: typeof data.error.message === 'string' ? data.error.message : '' };
+    }
+    if (data.status === 'answered') {
+      // **A REPLY THAT IS NOT A COMMIT RECEIPT IS NOT A LANDED COMMIT** (adversarial pass): the preview's own answer is
+      // \`{status:'answered', dryRun:true, results}\` and carries no receipt at all, so believing \`status\` alone would record an
+      // EMPTY receipt and mark the bundle \`committed\` for a batch nobody wrote. The marker and both receipt members are required.
+      var tokens = Object.prototype.toString.call(data.commitTokens) === '[object Array]' ? data.commitTokens.slice() : null;
+      if (data.dryRun !== false || tokens === null || typeof data.cursor !== 'string') {
+        pending({ ok: false, reason: 'engine-unavailable', message: 'the mirror owner answered a body that is not a commit receipt (a commit carries \`dryRun:false\` and {commitTokens, cursor}); nothing was recorded, and nothing is retried' });
+        return;
+      }
+      value.commitTokens = tokens;
+      value.cursor = data.cursor;
+    }
+    pending(value);
+  }
   function chunkAskFor(requestId) {
     for (var i = 0; i < chunkAsks.length; i++) if (chunkAsks[i].requestId === requestId) return chunkAsks[i];
     return null;
@@ -1175,6 +1262,11 @@ const entry = `function (ctx) {
         // 10.2's ask rides this pair, and it is settled BEFORE anything is believed: no watermark move, no cache put, no
         // chunk pending touched. A prepare reply is a coordinate answer, never a chunk neighbourhood.
         prepareSettle(data);
+        return;
+      }
+      // 10.3's ENGINE LEG rides it too, and for the same reason: settled first, believed nowhere else.
+      if (kind === COMMIT_KIND) {
+        commitSettle(data);
         return;
       }
       if (kind !== CHUNK_KIND) {
@@ -1602,6 +1694,12 @@ const entry = `function (ctx) {
     for (var i = 0; i < items.length; i++) if (items[i] && items[i].documentId === documentId) return true;
     return false;
   }
+  // THE ITEM ITSELF (the bundle's per-document row), so a rule can read its \`state\` without re-implementing the lookup.
+  function itemOf(bundle, documentId) {
+    var items = bundle && Object.prototype.toString.call(bundle.items) === '[object Array]' ? bundle.items : [];
+    for (var i = 0; i < items.length; i++) if (items[i] && items[i].documentId === documentId) return items[i];
+    return null;
+  }
   function bundleBytes(bundle) {
     var items = bundle && Object.prototype.toString.call(bundle.items) === '[object Array]' ? bundle.items : [];
     var pre = {};
@@ -1771,6 +1869,15 @@ const entry = `function (ctx) {
       var bundle = bundleOf(args);
       if (bundle === null) return { status: 'refused', reason: 'cascade-unknown' };
       if (bundle.state !== 'open') return { status: 'refused', reason: 'cascade-not-open', state: bundle.state };
+    // **AN ACT ALREADY IN FLIGHT IS NOT STARTED TWICE (adversarial pass).** The \`committing\` state and the intent are written
+    // AFTER the prepare ask, so for up to the prepare's own clock (6000 ms) a bundle still reads \`open\` with no intent — and a
+    // double press, a retrying agent or two concurrent calls would then BOTH prepare, BOTH apply, BOTH write an intent (the
+    // second overwriting the first) and BOTH send a batch at the same base revision. Nothing marks that window on the record —
+    // it is this activation's own bookkeeping, and it is the only thing that can: \`corpus-busy\` is the word this module already
+    // uses for "another write of mine is in flight".
+    if (commitInFlight[bundle.id] === true) {
+      return { status: 'refused', reason: 'corpus-busy', cascadeId: bundle.id, state: bundle.state, message: 'another commit of this bundle is still in flight (its preparation may be waiting on the mirror owner): a second act over the same intent is never started' };
+    }
       var documentId = args && typeof args.documentId === 'string' ? args.documentId : '';
       if (documentId === '' || find(documentId) === null) return { status: 'refused', reason: 'document-unknown', documentId: documentId };
       if (bundleHasItem(bundle, documentId)) return { status: 'refused', reason: 'cascade-duplicate', documentId: documentId };
@@ -1820,6 +1927,18 @@ const entry = `function (ctx) {
       // **"STARTED, UNCONFIRMED" (10.3).** A \`committing\` bundle is NAMEABLE across a relaunch and says what it is: the
       // intent is on the record, the corpus leg may or may not have landed, and the engine leg may not have run - so the
       // reader is told how far it got instead of being left to infer it from a state word alone.
+      // **AN \`open\` BUNDLE THAT STILL CARRIES AN INTENT IS NAMED TOO (adversarial pass).** The \`applied:false\` arm re-marks the
+      // bundle \`open\` while the intent stands, so a reader that only annotated \`committing\` showed an ordinary open bundle whose
+      // Commit press the tool would always refuse (cascade-committing). The note says which it is; the intent is still not
+      // re-snapshotted.
+      if (bundle.state === 'open' && bundle.commitIntent !== undefined && bundle.commitIntent !== null) {
+        return {
+          status: 'answered',
+          cascade: bundle,
+          stateNote: 'refused, intent kept',
+          message: 'the engine refused this act after its intent was written: the corpus was restored and the bundle is open again, but commitIntent stands, so it is never re-snapshotted. Inspect the intent (its operations and engine bases), fix what the engine refused, and RE-DERIVE the bundle from the corpus',
+        };
+      }
       if (bundle.state === 'committing') {
         return {
           status: 'answered',
@@ -1856,10 +1975,23 @@ const entry = `function (ctx) {
     // **A BUNDLE ALREADY \`committing\` IS NEVER RE-SNAPSHOTTED (10.3).** Its \`commitIntent\` names the operations and the bases
     // the earlier attempt carried; a second commit would take NEW pre-images over whatever the corpus now holds and quietly
     // turn an interrupted act into a different one. The refusal names the state, and \`cascade_get\` says "started, unconfirmed".
-    if (bundle.state === 'committing') {
-      return { status: 'refused', reason: 'cascade-committing', cascadeId: bundle.id, state: bundle.state, commitIntent: bundle.commitIntent === undefined ? null : bundle.commitIntent, message: 'this bundle is already committing: the commit was started and not confirmed, so it is never re-snapshotted - inspect it with cascade_get' };
+    // **THE STATE **OR** A STANDING INTENT REFUSES (10.3).** The \`applied:false\` arm re-marks the bundle \`open\` (the corpus went
+    // back to the snapshot) while the INTENT STAYS, because the engine refused an act whose record must not be forgotten; a
+    // re-commit over it therefore meets the SAME refusal. The rule is the intent's, not the state word's: an act that has an
+    // intent is never re-snapshotted, whatever the state says.
+    if (bundle.state === 'committing' || (bundle.state === 'open' && bundle.commitIntent !== undefined && bundle.commitIntent !== null)) {
+      return { status: 'refused', reason: 'cascade-committing', cascadeId: bundle.id, state: bundle.state, commitIntent: bundle.commitIntent === undefined ? null : bundle.commitIntent, message: 'this bundle is already committing: the commit was started and not confirmed (or the engine refused it after the intent was written), so it is never re-snapshotted - inspect it with cascade_get' };
     }
     if (bundle.state !== 'open') return { status: 'refused', reason: 'cascade-not-open', state: bundle.state };
+    // **AN ACT ALREADY IN FLIGHT IS NOT STARTED TWICE (adversarial pass).** The \`committing\` state and the intent are written
+    // AFTER the prepare ask, so for up to the prepare's own clock (6000 ms) a bundle still reads \`open\` with no intent — and a
+    // double press, a retrying agent or two concurrent calls would then BOTH prepare, BOTH apply, BOTH write an intent (the
+    // second overwriting the first) and BOTH send a batch at the same base revision. Nothing marks that window on the record —
+    // it is this activation's own bookkeeping, and it is the only thing that can: \`corpus-busy\` is the word this module already
+    // uses for "another write of mine is in flight".
+    if (commitInFlight[bundle.id] === true) {
+      return { status: 'refused', reason: 'corpus-busy', cascadeId: bundle.id, state: bundle.state, message: 'another commit of this bundle is still in flight (its preparation may be waiting on the mirror owner): a second act over the same intent is never started' };
+    }
     var writes = args && Object.prototype.toString.call(args.writes) === '[object Array]' ? args.writes : [];
     // **NOTHING ASKED IS NOT A WRITE (D-97)**: an empty batch used to take no pre-image, apply nothing, bump the revision,
     // journal \`cascade-committed\` and answer \`committed\` — and the pane's Commit control sent exactly \`writes: []\`, so the
@@ -1879,12 +2011,35 @@ const entry = `function (ctx) {
       var whyForeign = namedHere === '' ? 'the write names no document' : (find(namedHere) === null ? namedHere + ' is not a corpus document' : namedHere + ' is not an item of ' + bundle.id);
       return { status: 'refused', reason: 'cascade-foreign-document', cascadeId: bundle.id, failedIndex: p, documentId: namedHere === '' ? null : namedHere, message: whyForeign, revision: revision };
     }
+    // **A DEFERRED ITEM IS REFUSED BY NAME, BEFORE ANY ASK (10.3/§8 (d)).** Preparation could not make these items expressible
+    // (the item says so on its own \`state\`), and a commit that walked past the mark would write the deferred half anyway — D-97's
+    // shape, one member over. The refusal is LOCAL and at the write's index: zero asks, nothing committed, and the rest of the
+    // bundle is untouched (a write naming an EXPRESSIBLE item of the same bundle still commits).
+    for (var d = 0; d < writes.length; d++) {
+      var deferredWrite = writes[d];
+      if (deferredWrite === null || typeof deferredWrite !== 'object') continue;
+      var deferredId = typeof deferredWrite.documentId === 'string' ? deferredWrite.documentId : '';
+      if (deferredId === '') continue;
+      var deferredItem = itemOf(bundle, deferredId);
+      if (deferredItem === null || deferredItem.state !== DEFERRED_STATE) continue;
+      return {
+        status: 'refused',
+        reason: 'cascade-item-deferred',
+        cascadeId: bundle.id,
+        failedIndex: d,
+        documentId: deferredId,
+        message: 'this write names ' + deferredId + ', an item preparation could NOT make expressible in the engine: commit the rest of the bundle, fix what refused it and re-derive the bundle from the corpus - a deferred item is never written on the strength of a later attempt',
+        revision: revision,
+      };
+    }
     // **PHASE 0 - PREPARE, THEN COMMIT (10.2).** Nothing below this line runs until the mirror owner has answered the
     // coordinates ask (and, when it had to, synced): a bundle that cannot be expressed is refused HERE, before any pre-image,
     // any in-memory apply or any durable write - so a cascade-deferred / cascade-prepare-failed changes NOTHING.
+    commitInFlight[bundle.id] = true;
+    function done() { delete commitInFlight[bundle.id]; }
     return cascadePrepare(bundle, writes).then(function (ready) {
-      if (ready.refusal) return ready.refusal;
-      return cascadeApply(bundle, writes, ready.prepared);
+      if (ready.refusal) { done(); return ready.refusal; }
+      return cascadeApply(bundle, writes, ready.prepared).then(function (answer) { done(); return answer; }, function (error) { done(); throw error; });
     });
   }
   // THE PRE-PHASE. ONE bus ask (10.2 rule 1): the bundle's coordinates from the mirror's owner, with the sync's two bounds
@@ -1920,6 +2075,11 @@ const entry = `function (ctx) {
       // now reached ONLY when automatic preparation could not succeed.
       var deferred = [];
       var seen = {};
+      var coordinates = {};
+      for (var c = 0; c < answer.coordinates.length; c++) {
+        var point = answer.coordinates[c];
+        if (point !== null && typeof point === 'object' && typeof point.documentId === 'string' && point.documentId !== '' && point.documentId !== '__proto__') coordinates[point.documentId] = point;
+      }
       for (var w = 0; w < writes.length; w++) {
         var write = writes[w];
         if (write === null || typeof write !== 'object') continue;
@@ -1930,10 +2090,14 @@ const entry = `function (ctx) {
         for (var k = 0; k < bundle.items.length; k++) if (bundle.items[k] && bundle.items[k].documentId === id) { item = bundle.items[k]; break; }
         if (item === null) continue;
         if (item.reason === 'broken-link') deferred.push({ documentId: id, reason: 'broken-link-skipped' });
-        else if (answer.unmirrored.indexOf(id) >= 0) deferred.push({ documentId: id, reason: 'target-not-mirrored' });
+        // **A WRITTEN ITEM THE ANSWER DID NOT PLACE IS STILL DEFERRED**, whatever the \`unmirrored\` list says: the engine leg is
+        // built from the coordinates the intent recorded, and a coordinate this answer did not give is a document whose base
+        // would have to be invented. The two facts (the list, the coordinates) must agree, and the safe reading of a
+        // disagreement is "not expressible" — reported, never guessed.
+        else if (answer.unmirrored.indexOf(id) >= 0 || coordinates[id] === undefined) deferred.push({ documentId: id, reason: 'target-not-mirrored' });
       }
       if (deferred.length > 0) {
-        return { refusal: {
+        var refusalOfDeferred = {
           status: 'refused',
           reason: 'cascade-deferred',
           cascadeId: bundle.id,
@@ -1941,7 +2105,24 @@ const entry = `function (ctx) {
           deferred: deferred.length,
           prepared: answer.prepared,
           message: 'preparation could not make this bundle expressible in the engine: ' + deferred.map(function (row) { return row.documentId + ' (' + row.reason + ')'; }).join(', '),
-        } };
+        };
+        // **THE MARK IS WRITTEN, ONCE, BEFORE THE REFUSAL GOES OUT (10.3/§8 (d))**: an item preparation could not express carries
+        // \`state:'deferred'\` on its existing member, so the LATER refusal (\`cascade-item-deferred\`) reads the record rather than
+        // re-running the prepare. Nothing else changes: the bundle stays \`open\`, the corpus and the journal are untouched, and a
+        // record that already carries the mark is not rewritten (a second refusal writes nothing).
+        var marked = false;
+        for (var m = 0; m < deferred.length; m++) {
+          var deferredItem = itemOf(bundle, deferred[m].documentId);
+          if (deferredItem === null || deferredItem.state === DEFERRED_STATE) continue;
+          deferredItem.state = DEFERRED_STATE;
+          marked = true;
+        }
+        if (!marked) return { refusal: refusalOfDeferred };
+        return persistCascades().then(function (receipt) {
+          emitChanged({ cascade: bundleView(bundle) });
+          if (!receipt.ok) refusalOfDeferred.recordWrite = receipt;
+          return { refusal: refusalOfDeferred };
+        });
       }
       return { prepared: { documents: answer.prepared.documents, durationMs: answer.prepared.durationMs, conflicts: answer.prepared.conflicts, coordinates: answer.coordinates } };
     });
@@ -2027,15 +2208,18 @@ const entry = `function (ctx) {
       }
       bundle.preImages = preImages;
       bundle.commitRevision = revision + 1;
-      bundle.state = 'committed';
+      // **THE BUNDLE STAYS \`committing\` UNTIL THE ENGINE LEG ANSWERS** (10.3): the state word is written by the finish, the
+      // restore or not at all (the timeout arm). Stamping \`committed\` here would make a lost answer a claim.
       bundle.externalPending = 0;
       // **A COMMIT IS THIS ACTIVATION'S OWN ACT, SO THE BUNDLE TAKES THIS ACTIVATION'S EPOCH (D-79).** The pre-images above
       // were taken NOW, from the corpus this activation holds, so nothing stale is trusted: re-stamping lets an OPEN bundle
       // restored from another activation be committed and then rolled back. A bundle ALREADY committed in another activation
       // keeps its foreign epoch, so its rollback stays refused \`cascade-stale\` (the F2 rule is unchanged).
       bundle.epoch = EPOCH;
-      journalAdd('cascade-committed', find(bundle.rootDocumentId), bundle.id + ': ' + String(writes.length) + ' write(s)');
-      return commitDurable({ changed: changed, cascade: bundleView(bundle) }, before).then(function (receipt) {
+      // **THE JOURNAL ROW IS QUEUED *AFTER* THE ENGINE LEG, NOT BEFORE IT (10.3).** It used to be appended here, so a commit the
+      // ENGINE then refused left a durable row claiming an act that never happened (F4's rule one member wider). It is queued
+      // in the finish below, once the engine's answer is known, and it still lands ONCE.
+      return commitDurable({ changed: changed, cascade: bundleView(bundle) }, before, { quiet: true }).then(function (receipt) {
         if (!receipt.ok) {
           // A REFUSED CORPUS WRITE LEAVES NOTHING CHANGED: the in-memory apply is restored and the bundle is re-marked open.
           bundle.state = 'open';
@@ -2047,12 +2231,171 @@ const entry = `function (ctx) {
             return { status: 'refused', reason: 'corpus-write-failed', hostReason: receipt.hostReason, cascadeId: bundle.id, recordWrite: record, intentWrite: first };
           });
         }
-        // **THE CORPUS BYTES HAVE LANDED; THE BUNDLE'S OWN RECORD IS THE SECOND DURABLE ARTIFACT (D-79)** - so a refused
-        // record write is NAMED on this answer (\`recordWrite\`) rather than turning a committed corpus into a "refused".
-        return persistCascades().then(function (record) {
-          return { status: 'committed', cascadeId: bundle.id, cascade: bundle, committed: changed.length, externalPending: bundle.externalPending, revision: receipt.revision, epoch: EPOCH, prepared: prepared, intent: intent, intentWrite: first, recordWrite: record };
-        });
+        return commitEngineLeg(bundle, writes, prepared, intent, changed, first, receipt, before);
       });
+    });
+  }
+  // **THE ENGINE LEG (10.3): after the intent and the corpus leg, the SAME write set goes to the engine OVER THE BUS.**
+  // The bundle is \`committing\` on the record and the corpus bytes have landed; what is left is the mirror owner's mapping of
+  // the batch. Four outcomes, each named:
+  //   · the mirror owner is ABSENT (\`prepared.unavailable\`) → NO ask at all: the corpus leg commits and the receipt says the
+  //     engine leg is outstanding (§12.2's boundary, D-79's engine-less deployment);
+  //   · a clean commit            → the engine receipt \`{commitTokens, cursor, appliedAt}\` is written onto the bundle;
+  //   · \`applied:false\`           → the corpus goes BACK to the snapshot, the bundle is re-marked \`open\` and the INTENT STANDS
+  //                                 (a re-commit meets \`cascade-committing\`, never a re-snapshot), the answer is \`cascade-failed\`;
+  //   · \`applied:true\`            → \`cascade-partial\`: the graph LANDED and a post-commit side effect failed, so the bundle IS
+  //                                 committed and \`enginePartial\` names what failed — never retried;
+  //   · NO answer                 → the bundle STAYS \`committing\` (the engine may have applied it), the corpus leg stands, and
+  //                                 the answer is \`batch-commit-timeout\` — never retried, because a retried \`createDocument\`
+  //                                 mints a second document silently. The rule is re-derive.
+  function commitEngineLeg(bundle, writes, prepared, intent, changed, first, receipt, before) {
+    if (prepared !== null && typeof prepared === 'object' && prepared.unavailable === true) {
+      return commitFinish(bundle, writes, prepared, intent, changed, first, receipt, null, null);
+    }
+    var documents = [];
+    var seenIds = {};
+    var bases = intent !== null && intent.engineBases !== null && typeof intent.engineBases === 'object' ? intent.engineBases : {};
+    var missing = [];
+    for (var w = 0; w < writes.length; w++) {
+      var write = writes[w];
+      if (write === null || typeof write !== 'object') continue;
+      var id = typeof write.documentId === 'string' ? write.documentId : '';
+      if (id === '' || seenIds[id] === true) continue;
+      seenIds[id] = true;
+      if (!bundleHasItem(bundle, id)) continue;
+      if (!Object.prototype.hasOwnProperty.call(bases, id) || bases[id] === null) { missing.push(id); continue; }
+      var record = find(id);
+      if (record === null) continue;
+      documents.push(record);
+    }
+    // A WRITTEN ITEM WITH NO ENGINE BASE IS A PREPARE INCONSISTENCY, and it is NAMED rather than dropped: the preparation's own
+    // rule now closes this before the intent (a coordinate the answer did not give is deferred), so reaching here means the
+    // record and the engine disagree — and a commit must not paper over that with a shorter write set.
+    if (missing.length > 0) {
+      return commitRestore(bundle, intent, changed, first, receipt, before, {
+        reason: 'cascade-prepare-failed',
+        extra: { prepareReason: 'engine-base-missing', documentId: missing[0], message: 'preparation left ' + missing.join(', ') + ' without an engine base, so the engine leg cannot name a base revision to write against' },
+      });
+    }
+    return commitAsk(documents, bases).then(function (answer) {
+      if (answer.timedOut === true) {
+        // **THE CLOCK EXPIRED AND THE ANSWER IS UNKNOWN: STAY \`committing\`.** Restoring the corpus would claim the engine did not
+        // land (it may have); committing the record would claim it did. The bundle stays nameable ("started, unconfirmed"), the
+        // corpus leg stands, and NOTHING is retried.
+        return persistCascades().then(function (record) {
+          // THE ONE DELTA THIS ARM OWES: the documents the corpus leg wrote AND the state it ended in (\`committing\`).
+          emitChanged({ changed: changed, cascade: bundleView(bundle) });
+          return {
+            status: 'refused',
+            reason: 'batch-commit-timeout',
+            cascadeId: bundle.id,
+            state: bundle.state,
+            commitIntent: intent,
+            corpusRevision: receipt.revision,
+            recordWrite: record,
+            intentWrite: first,
+            message: 'the engine leg did not answer inside ' + String(COMMIT_TIMEOUT_MS) + 'ms, so this commit is STARTED AND UNCONFIRMED: the corpus leg landed and the engine leg may or may not have. It is NEVER retried (a retried createDocument mints a second document silently) — rederive: read the engine, compare it against commitIntent, and build a new bundle from what you find',
+          };
+        });
+      }
+      if (answer.ok === true) {
+        var engineReceipt = { commitTokens: answer.commitTokens, cursor: answer.cursor, appliedAt: Date.now() };
+        return commitFinish(bundle, writes, prepared, intent, changed, first, receipt, engineReceipt, null);
+      }
+      if (answer.applied === true) {
+        var enginePartial = { appliedAt: Date.now(), applied: true };
+        if (typeof answer.failedOp === 'number') enginePartial.failedOp = answer.failedOp;
+        if (typeof answer.failedItem === 'string' && answer.failedItem !== '') enginePartial.failedItem = answer.failedItem;
+        if (answer.error !== undefined) enginePartial.error = answer.error;
+        if (answer.message !== '') enginePartial.message = answer.message;
+        return commitFinish(bundle, writes, prepared, intent, changed, first, receipt, null, enginePartial);
+      }
+      // **"THE ENGINE REFUSED" AND "THE ENGINE WAS NEVER ASKED" ARE DIFFERENT FACTS** (§12.2's rule, applied to this leg). An
+      // op-level refusal (\`applied:false\`) means the engine judged the batch and rolled it back: the INTENT STANDS, because an
+      // act whose record must not be forgotten was attempted. A TRANSPORT or AUTH refusal (\`engine-unavailable\`: the host refused
+      // to relay — including the DEFAULT deployment's \`bridge_commit_refused\` — the auth tier answered, the service did not, or the
+      // body was not a batch) means nothing was judged and nothing landed: the corpus is restored, the bundle is re-marked \`open\`
+      // AND the intent is CLEARED, so a deployment or a transport that was simply not ready cannot retire a bundle for a reason
+      // that never reached the engine. The reason rides the answer either way (\`engineReason\`), so an operator reads the CAUSE.
+      var neverAsked = answer.reason === 'engine-unavailable';
+      return commitRestore(bundle, intent, changed, first, receipt, before, {
+        reason: 'cascade-failed',
+        dropIntent: neverAsked,
+        extra: {
+          engineReason: answer.reason,
+          failedOp: answer.failedOp === undefined ? null : answer.failedOp,
+          engineCode: answer.engineCode === undefined ? null : answer.engineCode,
+          applied: false,
+          message: (answer.message === '' ? 'the engine did not take the batch' : answer.message) + (neverAsked ? ' — nothing reached the engine, so NOTHING was written and the intent is dropped: this bundle can be committed again once the transport is fixed' : ''),
+        },
+      });
+    });
+  }
+  // THE ENGINE SAID NO AND NOTHING LANDED THERE: the corpus goes back to the snapshot (byte for byte - the CONTENT is the
+  // snapshot's, and the revision ADVANCES because a restore is itself a write; a revision is never reused for different bytes)
+  // and the bundle is re-marked \`open\` while the INTENT STANDS. No journal row is written.
+  function commitRestore(bundle, intent, changed, first, receipt, before, failure) {
+    restoreText(before);
+    journalQueue = [];
+    bundle.state = 'open';
+    bundle.preImages = null;
+    bundle.commitRevision = null;
+    if (failure.dropIntent === true) bundle.commitIntent = null;
+    // THE DELTA NAMES THE DOCUMENTS THAT WENT BACK (the panes repaint from \`changed\`, and a rollback nobody can see is a
+    // rollback the operator will not believe): the ids are the ones the apply loop reported, read back AFTER the restore.
+    var restoredRecords = [];
+    for (var c = 0; c < changed.length; c++) {
+      var heldBack = changed[c] !== null && typeof changed[c] === 'object' && typeof changed[c].id === 'string' ? find(changed[c].id) : null;
+      if (heldBack !== null) restoredRecords.push(heldBack);
+    }
+    return commitDurable({ changed: restoredRecords, cascade: bundleView(bundle) }, before, { quiet: true }).then(function (restored) {
+      return persistCascades().then(function (record) {
+        emitChanged({ cascade: bundleView(bundle) });
+        var answer = {
+          status: 'refused',
+          reason: failure.reason,
+          cascadeId: bundle.id,
+          state: bundle.state,
+          commitIntent: intent,
+          revision: revision,
+          restored: restored.ok === true,
+          corpusWrite: receipt,
+          restoreWrite: restored,
+          recordWrite: record,
+          intentWrite: first,
+        };
+        var key;
+        for (key in failure.extra) if (Object.prototype.hasOwnProperty.call(failure.extra, key)) answer[key] = failure.extra[key];
+        return answer;
+      });
+    });
+  }
+  // THE BUNDLE'S OWN RECORD, WRITTEN LAST (D-79): the receipt the engine gave (or the PARTIAL it gave) rides it, and the
+  // journal row lands NOW — after the engine's answer, so history never claims an act the engine refused.
+  function commitFinish(bundle, writes, prepared, intent, changed, first, receipt, engineReceipt, enginePartial) {
+    bundle.state = 'committed';
+    if (engineReceipt !== null) bundle.engineReceipt = engineReceipt;
+    if (enginePartial !== null) bundle.enginePartial = enginePartial;
+    return persistCascades().then(function (record) {
+      // **THE RECORD FIRST, THE JOURNAL ROW SECOND (F4's rule, and the adversarial pass's finding).** The row used to be
+      // flushed BEFORE the record's write, so a refused record left durable history claiming an act the record on disk still
+      // called \`committing\`. The corpus leg is already durable; a refused RECORD is named on the answer (\`recordWrite\`) and
+      // writes no history row.
+      if (record.ok) {
+        journalAdd('cascade-committed', find(bundle.rootDocumentId), bundle.id + ': ' + String(writes.length) + ' write(s)' + (enginePartial !== null ? ' (engine: batch-partial - ' + String(enginePartial.message === undefined ? 'a post-commit side effect failed' : enginePartial.message) + ')' : ''));
+        flushJournal();
+      }
+      emitChanged({ changed: changed, cascade: bundleView(bundle) });
+      var answer = { status: 'committed', cascadeId: bundle.id, cascade: bundle, committed: changed.length, externalPending: bundle.externalPending, revision: receipt.revision, epoch: EPOCH, prepared: prepared, intent: intent, intentWrite: first, recordWrite: record };
+      if (engineReceipt !== null) answer.engineReceipt = engineReceipt;
+      if (enginePartial !== null) {
+        // **\`cascade-partial\` RIDES A COMMITTED ANSWER** (§13): the corpus leg AND the graph landed, so the status says
+        // \`committed\`; the WORD says the act was not clean, and \`partial:true\` is the member a consumer branches on.
+        answer.partial = true;
+        answer.reason = 'cascade-partial';
+        answer.enginePartial = enginePartial;
+      }
+      return answer;
     });
   }
   // THE INTENT'S OWN PROJECTION (10.3): the corpus operations this commit lands, in order, as the bundle's record states them.
@@ -3231,8 +3574,14 @@ const client = `function (app) {
     return Promise.resolve(app.call(tool, args)).then(function (answer) {
       var value = answer && answer.status === 'answered' ? answer.value : null;
       var refused = value === null || value === undefined || value.status === 'refused' || value.ok === false;
-      var reason = refused ? String((value && (value.reason || value.message)) || (answer && (answer.reason || answer.message)) || 'unknown') : '';
-      historyStatus = refused ? label + ' refused (' + String(held) + '): ' + reason : label + ' answered (' + String(held) + ')';
+      // **A PARTIAL IS NOT AN ANSWERED PRESS** (\`SPEC-batched-commit\` §13): a commit whose corpus leg AND graph landed but whose
+      // post-commit side effect failed answers \`committed\` with \`partial:true\` — the operator's status line must say so, or the
+      // pane reports success for an act the tool called \`cascade-partial\`.
+      var partial = refused !== true && value !== null && typeof value === 'object' && value.partial === true;
+      var reason = refused ? String((value && (value.reason || value.message)) || (answer && (answer.reason || answer.message)) || 'unknown') : (partial === true ? String(value.reason || 'cascade-partial') : '');
+      historyStatus = refused
+        ? label + ' refused (' + String(held) + '): ' + reason
+        : (partial === true ? label + ' PARTIAL (' + String(held) + '): ' + reason : label + ' answered (' + String(held) + ')');
       paintAll();
       return value === null || value === undefined ? { status: 'refused', reason: reason } : value;
     }, function (error) {
@@ -3259,7 +3608,7 @@ const client = `function (app) {
     for (var i = 0; i < items.length; i++) {
       var held = items[i];
       if (held === null || typeof held !== 'object' || typeof held.documentId !== 'string' || held.documentId === '') continue;
-      if (held.state === 'skipped' || held.state === 'external') continue;
+      if (held.state === 'skipped' || held.state === 'external' || held.state === 'deferred') continue;
       writes.push({ documentId: held.documentId });
     }
     if (cascade.truncated === true || writes.length === 0) {
@@ -3352,7 +3701,17 @@ const manifest: AppModuleManifest = {
   // answering `committed`. The pane's Commit control now sends the bundle's OWN items (one body-less write per writable item) rather
   // than the hard-coded `writes: []`; a truncated view or an empty item set is refused IN THE PANE. No new tool, no new pane, no new
   // event; two new refusal shapes on one existing tool's answer.
-  version: '1.10.0',
+  // 1.11.0 — the ENGINE COMMIT ARM (`2026-12-20`, `SPEC-batched-commit` §10.3's second leg, §13 AS BUILT). After the intent and the
+  // corpus leg, `cascade_commit` issues the batch OVER THE BUS (`kind:'batch-commit'`, its own stated clock `COMMIT_TIMEOUT_MS` =
+  // 12000 ms) and the answer decides the record: a clean commit writes `engineReceipt {commitTokens, cursor, appliedAt}`; an
+  // `applied:false` restores the corpus from the snapshot (same revision), re-marks the bundle `open` and KEEPS the intent (a
+  // re-commit refuses `cascade-committing`); an `applied:true` is `cascade-partial` on a bundle that IS committed (`enginePartial`
+  // names the failed side effect); no answer leaves the bundle `committing` as `batch-commit-timeout`, never retried (re-derive). A
+  // mirror owner with no store makes NO ask at all (`prepared.unavailable`, D-79's engine-less deployment). §10.2's option-B
+  // refusal becomes PER ITEM: an item preparation could not express carries `state:'deferred'`, `cascade_commit` refuses it by name
+  // (`cascade-item-deferred`), and the pane's Commit filter skips it. No new tool, no new pane, no new event; one new kind on the
+  // existing pair, four new words and three new members on the commit's answer.
+  version: '1.11.0',
   // THE DEPENDENCY EDGE THE MENU CONTRIBUTION NEEDS (C-6/CH-185): a module may inject items into the 'menus' pane's slots
   // only when it requires 'menus', and the item's role must be one of its OWN declared tools.
   requires: { modules: [{ name: 'menus', versionRange: '>=1' }] },

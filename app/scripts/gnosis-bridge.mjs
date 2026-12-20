@@ -16,6 +16,7 @@ import { existsSync, mkdtempSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ENGINE_COPY_BIN, ENGINE_REPO, ENGINE_REPO_BIN } from './lib.mjs'
+import { batchAdmission } from './bridge-admission.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const argOf = (name, fallback) => {
@@ -128,6 +129,12 @@ async function main() {
   // embedded by a DIFFERENT provider (the 16-dim stub) make a real-model query a dimension mismatch — the engine then answers
   // `embedding_unavailable`, which reads as a provider failure. One store per bridge run keeps the provider and the vectors
   // in step; `PROVIDENT_ENGINE_STORE` reuses a path deliberately (a persistence probe).
+  // **`PROVIDENT_ENGINE_STORE` IS THE CONSUMER'S NAME FOR THE SAME KNOB, AND IT USED TO BE DOCUMENTED AND UNREAD** (found by this
+  // unit's live battery: the sentence above promised it and the code only checked the engine's own variable, so a caller passing
+  // it got a fresh random store anyway — the exact class D-95/D-96/D-97 name). The alias wins when the engine's own name is absent.
+  if (env.GNOSIS_SERVER_STORE_PATH === undefined && typeof process.env.PROVIDENT_ENGINE_STORE === 'string' && process.env.PROVIDENT_ENGINE_STORE !== '') {
+    env.GNOSIS_SERVER_STORE_PATH = process.env.PROVIDENT_ENGINE_STORE
+  }
   if (env.GNOSIS_SERVER_STORE_PATH === undefined) {
     const storeDir = mkdtempSync(join(tmpdir(), 'gnosis-store-'))
     env.GNOSIS_SERVER_STORE_PATH = join(storeDir, 'store.json')
@@ -193,27 +200,26 @@ async function main() {
       response.end('{"code":"bridge_path_refused","message":"the bridge forwards /engine/status, /rag/query, /rag/stream, /batch, /documents, /wikis, /graph/facts and the exact fact action paths /graph/facts/<fact_key>/{update,delete}"}')
       return
     }
+    // **THE BODY IS DECODED AS UTF-8 BY THE STREAM, NOT BY ACCUMULATING BUFFERS** (adversarial pass): `body += chunk` on a
+    // Buffer decodes EACH CHUNK independently, so a multi-byte character straddling the 64 KiB boundary becomes U+FFFD in both
+    // the admission's parse and the forwarded body — and the commit arm is this app's highest-volume request. `setEncoding`
+    // makes Node hold the partial sequence until the next chunk arrives.
     let body = ''
+    request.setEncoding('utf8')
     request.on('data', (chunk) => { body += chunk })
     request.on('end', async () => {
-      // **THE `/batch` PREVIEW-ONLY GUARD (unit `batch-preview-1`, adversarial finding).** The module refuses `dryRun:false`
-      // and `approveFact` locally, but a loopback client can bypass the module and speak to this proxy directly — and the
-      // wire's `dryRun` DEFAULT is `false`, i.e. a COMMIT, whose `approveFact` op writes an attestation nothing can revoke.
-      // While the approval authority is undecided (`SPEC-batched-commit` §4.4) the transport enforces the same rule the
-      // contract states: a `/batch` body must be POST and must say `dryRun:true`. This is the ONE arm of this bridge that
-      // inspects a body, and it is deleted by the unit that lands the commit path.
+      // **THE `/batch` ADMISSION (`SPEC-batched-commit` §10.3's second leg, §13 AS BUILT).** The module refuses `approveFact`
+      // outside its policy locally, but a loopback client can bypass the module and speak to this proxy directly — and the
+      // wire's `dryRun` DEFAULT is `false`, i.e. a COMMIT. So the transport enforces the deployment's own rule: a `/batch`
+      // body must be a PREVIEW (`payload.dryRun === true`) unless the deployment opted in with
+      // `PROVIDENT_ALLOW_BATCH_COMMIT=1` AND the body carries an EXPLICIT `dryRun:false`. The decision is ONE pure function
+      // (`scripts/bridge-admission.mjs`) so it is measurable engine-free as well as here; the method check (405) comes first
+      // on every deployment, and the commit refusal NAMES the env in its sentence.
       if (path === '/batch') {
-        if (request.method !== 'POST') {
-          response.writeHead(405, { 'content-type': 'application/json' })
-          response.end(JSON.stringify({ code: 'bridge_method_refused', message: 'the batch route is POST-only: this host forwards it as a preview, and a preview is asked for with a POST body' }))
-          return
-        }
-        let envelope = null
-        try { envelope = JSON.parse(body) } catch { envelope = null }
-        const payload = envelope !== null && typeof envelope === 'object' && envelope.payload !== null && typeof envelope.payload === 'object' ? envelope.payload : null
-        if (payload === null || payload.dryRun !== true) {
-          response.writeHead(403, { 'content-type': 'application/json' })
-          response.end(JSON.stringify({ code: 'bridge_commit_refused', message: 'this deployment consumes the batch route as a PREVIEW only: `payload.dryRun` must be `true` (the wire defaults it to a COMMIT, and a commit needs the approval authority that is not decided yet). Nothing was forwarded to the engine' }))
+        const admission = batchAdmission({ env: process.env, method: request.method, body })
+        if (admission.allow !== true) {
+          response.writeHead(admission.status, { 'content-type': 'application/json' })
+          response.end(JSON.stringify({ code: admission.code, message: admission.message }))
           return
         }
       }

@@ -5,6 +5,36 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-101 — MEDIUM (OUR TRANSPORT HOST, `scripts/gnosis-bridge.mjs`): `PROVIDENT_ENGINE_STORE` was DOCUMENTED and UNREAD — the store-reuse path the comment promised fell through to a fresh random store every time (found by this unit's COMPOSED live row; **FIXED in the same pass**)
+
+**STATUS `2026-12-20` — FIXED HERE.** Symptom: the bridge's own header says *"`PROVIDENT_ENGINE_STORE` reuses a path deliberately (a
+persistence probe)"*, and the code checked only the ENGINE's variable (`GNOSIS_SERVER_STORE_PATH`) before minting a
+`mkdtempSync` store. A caller that passed the documented alias therefore got a FRESH engine store — the exact class D-95/D-96/D-97/D-98
+name (a sentence that promises what no code reads), one member over.
+
+**HOW IT WAS FOUND.** The unit's COMPOSED live row needs a SECOND bridge over the SAME engine state (to run an opted-in commit on the
+port the app declares after the default bridge is stopped), so it passed `PROVIDENT_ENGINE_STORE` — and the commit then failed at
+`cascade-prepare-failed` with `sync-failed`, because the module's cached wiki id did not exist in the new engine's store. The alias
+was the first thing checked and it was inert.
+
+**THE FIX.** The alias wins when the engine's own name is absent (`scripts/gnosis-bridge.mjs`: `env.GNOSIS_SERVER_STORE_PATH =
+process.env.PROVIDENT_ENGINE_STORE` when set), so the documented switch and the engine's variable cannot disagree.
+
+## D-102 — MEDIUM (OUR TRANSPORT HOST, `scripts/gnosis-bridge.mjs`): the OTHER write routes are relayed with NO `Origin`/content-type test and the request body is buffered before any bound — a local page can CSRF `/documents`, `/wikis/*` and `/graph/facts`, and on an OPTED-IN deployment the same trick commits a batch (**OBSERVED, PARKED**)
+
+**STATUS `2026-12-20` — OBSERVED, PARKED (not this unit's contract).** The bridge forwards every route on its allowlist with no
+admission beyond the path match, and it accepts a `text/plain` "simple" POST (no preflight) from any local page — there is no
+`Origin`/`Referer`/content-type check anywhere in `gnosis-bridge.mjs:180-230`. The `/batch` admission this unit added is ONE arm of that
+host; it deliberately closes the commit path and leaves the other five write routes exactly as they were. Separately, the body is
+accumulated in full (`request.on('data')`) and `JSON.parse`d before the admission looks at it, so a local client can make the host
+buffer an arbitrarily large body (the engine's own 1 MiB bound never protects the host), and a client that disconnects mid-body
+leaves a pending response per socket.
+
+**PROPOSED FIX SHAPE (upstream of this unit, in this repo).** One `Origin`/content-type gate for every POST the host relays (a
+`text/plain` POST is the CSRF shape and nothing this app sends uses it), a stated body bound answered as its own refusal word, and
+an `error`/`aborted` handler that ends the response. Not done here because it changes the behaviour of five routes this unit did not
+touch, and a change to the transport's admission is a contract change with its own rows.
+
 ## D-100 — LOW (OUR BATTERY, not the foundation): `verify.mjs`'s `rag_replace_in_corpus` row is RED BY CONSTRUCTION on a fresh profile — the stage's save at `verify.mjs:421` writes the OPEN document's body over `architecture`, whose seed text is that row's needle (measured RED at the BASELINE commit `164ac90` too; **FIXED IN THE SAME PASS — the needle is now a phrase the row's own fixture owns**)
 
 **STATUS `2026-12-20` — FIXED HERE.** Symptom: on a fresh profile `npm run verify` reported

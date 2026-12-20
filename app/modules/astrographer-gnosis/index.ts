@@ -15,7 +15,9 @@
 //     E1c's ONE fact write (`gnosis_fact_create` — ER-01W's `POST /graph/facts`, which now also carries the fact's settable
 //     HOME node), ER2's TWO lifecycle writes (`gnosis_fact_update`/`gnosis_fact_delete` — ER-02's
 //     `POST /graph/facts/:fact_key/{update,delete}`, `ed6362b`) and **`gnosis_batch_preview`** (`SPEC-batched-commit` §6,
-//     unit `batch-preview-1` — the engine's `POST /batch` under `dryRun:true`, preview-only: it writes nothing).
+//     unit `batch-preview-1` — the engine's `POST /batch` under `dryRun:true`, preview-only: it writes nothing — and, since the
+//     ENGINE COMMIT ARM, the BUS door that commits a bundle's write set under `dryRun:false` (`kind:'batch-commit'`;
+//     `SPEC-batched-commit` §13)).
 //     A duplicate BARE tool id is a logged `declaration-duplicate` (D-44); the handlers, the MCP names
 //     (`module:astrographer-gnosis.<tool>`) and the public leaves are per-module, so nothing is shadowed.
 //   · `publicTools` — the FIFTEEN `engine_*` leaves plus the reference `gnosis.*` names this module answers, C2-lite's
@@ -1720,6 +1722,12 @@ const entry = `function (ctx) {
   // with a green fake peer in the suite (the silent-failure class D-95/D-96/D-97/D-98 all belong to).
   var CHUNK_KIND = 'chunk-impact';
   var BATCH_PREVIEW_KIND = 'batch-preview';
+  // **THE COMMIT'S OWN KIND (\`SPEC-batched-commit\` §10.3's second leg, §13 AS BUILT).** The preview and the commit are the
+  // SAME wire envelope under \`dryRun:true\`/\`dryRun:false\`, and they ride the SAME pair — but they are two questions with two
+  // answers (a preview answers result rows; a commit answers a RECEIPT), so the commit carries its own discriminator rather
+  // than a \`dryRun\` member on the ask. A reply is never mistaken for the other kind: the corpus settles a \`batch-commit\`
+  // reply before anything is believed, exactly as it does for a preview.
+  var BATCH_COMMIT_KIND = 'batch-commit';
   // ---- THE PREPARE ANSWER (\`SPEC-batched-commit\` §10.2): COORDINATES, A BOUNDED SYNC, AND ONE RE-READ ------------------
   // The corpus asks for the bundle's coordinates BEFORE it commits, and this module is the only party that knows them
   // (\`gnosisMirror\` is module-private, its ids are the ENGINE's, and a corpus id is not an engine id). The answer is the
@@ -1840,6 +1848,44 @@ const entry = `function (ctx) {
       reply({ status: 'refused', reason: 'prepare-failed', message: String(error) });
     });
   }
+  // **THE COMMIT'S OWN ANSWER (\`SPEC-batched-commit\` §10.3's second leg, §13 AS BUILT).** The corpus asks for the engine leg
+  // AFTER its own corpus leg has landed, on the same pair, with \`kind:'batch-commit'\`; this half owns the wire. The ask names
+  // the corpus records the commit wrote (so the projection can never read a STALE mirror — the corpus's own text travels with
+  // the ask) and the \`engineBases\` the \`commitIntent\` was made with (so the base the engine is asked to accept is the base the
+  // record names, never one this half re-derives at commit time).
+  //
+  // ONCE, AND NEVER RETRIED. The whole reason this path exists apart from the preview is that a retry here is UNSAFE:
+  // \`createDocument\` mints its own id, so a retry after a lost reply lands a SECOND document silently — the one op a bundle's
+  // engine leg actually needs. A lost answer is therefore \`batch-commit-timeout\` and the rule is \`rederive\`, never \`retry\`.
+  function answerBatchCommitAsk(data) {
+    var requestId = typeof data.requestId === 'string' ? data.requestId : '';
+    if (requestId === '') return;
+    Promise.resolve(gnosisBatchCommit({ documents: data.documents, engineBases: data.engineBases, wikiId: data.wikiId })).then(function (answer) {
+      var payload = { requestId: requestId, status: answer.status };
+      var key;
+      for (key in answer) {
+        if (!Object.prototype.hasOwnProperty.call(answer, key)) continue;
+        if (key === 'status') continue;
+        payload[key] = answer[key];
+      }
+      // THE SAME STAMP-AFTER-THE-COPY RULE as the preview's (S5/the adversarial pass): a future answer member named \`kind\` or
+      // \`requestId\` must not be able to rewrite the discriminator the corpus's own guard branches on.
+      payload.kind = BATCH_COMMIT_KIND;
+      payload.requestId = requestId;
+      try { ctx.events.emit(CHUNK_REPLY, payload, { quiet: true }); } catch (error) {
+        ctx.log(MODULE, 'batch-commit-reply emit threw: ' + String(error));
+      }
+      return null;
+    }).catch(function (error) {
+      // A THROWING COMMIT IS ANSWERED, NOT SILENT (the sibling preview responder's catch): silence would leave the corpus to run
+      // out its own commit clock for a fault that is ours — and the corpus may not retry it either way.
+      ctx.log(MODULE, 'batch-commit-ask threw: ' + String(error));
+      try { ctx.events.emit(CHUNK_REPLY, { requestId: requestId, kind: BATCH_COMMIT_KIND, status: 'refused', reason: 'engine-unavailable', message: String(error) }, { quiet: true }); } catch (thrown) {
+        ctx.log(MODULE, 'batch-commit-failure reply emit threw: ' + String(thrown));
+      }
+      return null;
+    });
+  }
   function answerBatchPreviewAsk(data) {
     var requestId = typeof data.requestId === 'string' ? data.requestId : '';
     if (requestId === '') return;
@@ -1888,6 +1934,8 @@ const entry = `function (ctx) {
       answerBatchPreviewAsk(data);
       return;
     }
+    // THE ENGINE LEG (10.3). Its own kind, its own answer shape, and its own rule: never retried.
+    if (kind === BATCH_COMMIT_KIND) { answerBatchCommitAsk(data); return; }
     // AN UNRECOGNISED KIND IS ANSWERED, NOT SWALLOWED (D-57: the consumer owns absence, and silence would leave it waiting for
     // its own clock). The answer carries the discriminator it did not understand, so the peer can tell a stale listener from a
     // refused ask.
@@ -2145,14 +2193,16 @@ const entry = `function (ctx) {
   }
   // THE LOCAL PRE-FLIGHT. Answers \`{refusal}\` or \`{body}\` — the body being the SERIALIZED request, measured on its own bytes.
   // \`approval\` is the decision the caller already read (\`null\` when the batch carries no approval at all).
-  function gnosisBatchPreflight(operations, dryRun, wikiId, approval) {
+  function gnosisBatchPreflight(operations, dryRun, wikiId, approval, allowCommit) {
     if (dryRun !== undefined && typeof dryRun !== 'boolean') {
       return { refusal: { status: 'refused', reason: 'value-invalid', message: 'dryRun is a boolean or absent: this tool previews (\`true\`), and an absent flag is stamped \`true\` by this module — never forwarded as a commit' } };
     }
-    // P11: THIS UNIT IS PREVIEW-ONLY, AND THE REFUSAL IS LOCAL. A commit body is never serialized, so no caller can reach the
-    // engine's write path through this tool before the authority and idempotency decisions land.
-    if (dryRun === false) {
-      return { refusal: { status: 'refused', reason: 'not-implemented', message: 'this tool previews only: a commit (\`dryRun:false\`) needs the approval authority (§4.4), the durable commitIntent/committing state (§4.1) and a recovery story for a lost reply (§4.2), and none of them is decided yet' } };
+    // P11: THE PREVIEW TOOL IS PREVIEW-ONLY, AND THE REFUSAL IS LOCAL. A commit body is never serialized by
+    // \`gnosis_batch_preview\`, so no MCP caller can reach the engine's write path through it. The COMMIT path (§10.3's second
+    // leg) is a different door — it arrives on the bus, from the corpus, carrying a \`commitIntent\` that already exists — and
+    // it says so with \`allowCommit:true\`, which is the ONE thing that turns this refusal off.
+    if (dryRun === false && allowCommit !== true) {
+      return { refusal: { status: 'refused', reason: 'not-implemented', message: 'this TOOL previews only: a commit arrives on the bus from the corpus (\`kind:\\'batch-commit\\'\`), after its \`commitIntent\` and \`\\'committing\\'\` state are durable, because a commit needs an intent to be accountable to (§4.1), the authority the op is recorded under (§4.4) and an answer to a lost reply (§4.2)' } };
     }
     if (isList(operations)) {
       // THE LOCAL ORDER IS THE MODULE'S OWN, NOT THE WIRE'S (the engine measures the BYTE length first, batch.rs:179-188, then
@@ -2200,7 +2250,8 @@ const entry = `function (ctx) {
   // (guide §5), a top-level \`{code}\` is the engine's REQUEST-level refusal unless the code is one of the transport host's,
   // and a preview success is \`{valid:true, results}\` — whose \`valid\` is NOT forwarded (the answer's status carries validity,
   // P12) and which carries no \`commitTokens\` and no \`cursor\` at all.
-  function gnosisBatchAnswer(answer) {
+  function gnosisBatchAnswer(answer, commit) {
+    var isCommit = commit === true;
     if (!answer || answer.status !== 'answered') {
       var reason = answer && typeof answer.reason === 'string' ? answer.reason : '';
       var lost = /timeout|timed-out|no-reply/i.test(reason);
@@ -2208,6 +2259,17 @@ const entry = `function (ctx) {
       // (\`service-body-refused\`) as well as a slow one (\`service-timeout\`), and a caller told only "did not answer" cannot
       // tell a preview whose RESULT ROWS were too large from an absent engine.
       var detail = answer && answer.message ? String(answer.message) : (reason !== '' ? reason : 'no answer');
+      if (isCommit) {
+        // **A LOST COMMIT ANSWER IS ITS OWN WORD, AND THE RULE IS SAID OUT LOUD** (§8 (b)): a retried \`createDocument\` mints a
+        // SECOND document silently, so the recovery is to RE-DERIVE (read the engine, rebuild the write set), never to retry
+        // a body whose fate is unknown.
+        return {
+          status: 'refused',
+          reason: lost ? 'batch-commit-timeout' : 'engine-unavailable',
+          message: 'the gnosis service did not answer the batch commit (' + detail + ')'
+            + (lost ? ' — a lost commit answer is NEVER retried: the engine may have applied it, and a retried createDocument mints a second document silently. Re-derive the write set (read the engine) instead of retrying; this answer names \`rederive\` for that reason, never \`retry\`' : ''),
+        };
+      }
       return { status: 'refused', reason: lost ? 'batch-preview-timeout' : 'engine-unavailable', message: 'the gnosis service did not answer the batch preview (' + detail + ')' };
     }
     var body = null;
@@ -2222,13 +2284,28 @@ const entry = `function (ctx) {
       var inner = body.error !== null && typeof body.error === 'object' ? body.error : {};
       var innerCode = typeof inner.code === 'string' ? inner.code : '';
       var innerMessage = typeof inner.message === 'string' ? inner.message : '';
+      if (isCommit) {
+        // **THE COMMIT KEEPS THE WIRE'S OWN FAILURE SHAPE** (\`{failedOp, failedItem?, error, applied}\`): a consumer repairing a
+        // commit reads the engine's \`error\`, not a local paraphrase. \`applied:true\` is the PARTIAL arm — the graph landed and a
+        // post-commit side effect failed — and it is NEVER retried, because there is nothing left to commit.
+        var failure = { status: 'refused', reason: applied ? 'batch-partial' : (innerCode === 'conflict' ? 'batch-conflict' : 'batch-rejected'), applied: applied };
+        if (typeof body.failedOp === 'number') failure.failedOp = body.failedOp;
+        if (typeof body.failedItem === 'string' && body.failedItem !== '') failure.failedItem = body.failedItem;
+        if (innerCode !== '' || innerMessage !== '') failure.error = { code: innerCode, message: innerMessage };
+        failure.message = applied
+          ? 'the engine APPLIED the batch and a post-commit side effect then failed' + (innerMessage !== '' ? ' (' + innerMessage + ')' : '') + ': the graph LANDED, so this is \`batch-partial\` — never retried, because there is nothing left for a retry to commit'
+          : (innerMessage !== '' ? innerMessage : 'the engine refused operation ' + String(body.failedOp) + ' with no {code, message} body');
+        return failure;
+      }
       var row = { status: 'refused', reason: innerCode === 'conflict' ? 'batch-conflict' : 'batch-rejected', applied: applied };
       if (typeof body.failedOp === 'number') row.failedOp = body.failedOp;
       if (innerCode !== '') row.engineCode = innerCode;
       row.message = innerMessage !== '' ? innerMessage : 'the engine refused operation ' + String(body.failedOp) + ' with no {code, message} body';
       return row;
     }
-    // A TOP-LEVEL \`{code}\`: the ENGINE's request-level refusal, or the HOST's body. The code decides — never the status.
+    // A TOP-LEVEL \`{code}\`: the ENGINE's request-level refusal, or the HOST's body. The code decides — never the status. This
+    // is the SAME three-shape discriminator on both paths: a commit's request-level refusal is the wire's bare \`{code,message}\`
+    // exactly as a preview's is, and the host's \`bridge_commit_refused\` is the host speaking, never the engine.
     if (typeof body.code === 'string') {
       var message = typeof body.message === 'string' ? body.message : '';
       if (BATCH_HOST_CODES[body.code] === true) {
@@ -2250,10 +2327,79 @@ const entry = `function (ctx) {
     // WOULD fail answers the FAILURE shape (guide §6), so an explicit \`false\` here is a body that contradicts the contract:
     // reporting it as \`answered\` would hand a caller a result list the engine itself refused to stand behind.
     if (payload.valid === false) return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a preview body with \`valid:false\`, a shape the wire does not produce (a preview that would fail answers the failure body instead)' };
+    if (isCommit) {
+      // **THE COMMIT'S SUCCESS BODY IS THE WIRE'S RECEIPT** (\`encode_batch_commit\`, batch.rs:608-629): \`{results, commitTokens,
+      // cursor}\` — and a preview never carries the last two. A body without them is not a commit, and reporting it as one would
+      // hand the corpus an empty receipt to write onto the bundle. \`valid\` is NOT forwarded (the status carries validity).
+      var tokens = isList(payload.commitTokens) ? payload.commitTokens : null;
+      var cursor = typeof payload.cursor === 'string' ? payload.cursor : null;
+      if (tokens === null || cursor === null) {
+        return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a batch COMMIT: a commit carries {results, commitTokens, cursor}, and this body carries no receipt (a preview is {valid, results} and is not one)' };
+      }
+      return { status: 'answered', dryRun: false, results: results, commitTokens: tokens, cursor: cursor };
+    }
     // \`dryRun: true\` IS THE ANSWER'S OWN MARKER: a preview's result rows are byte-identical to a committed run's (the wire's
-    // preview-equality rule), so without it neither an agent nor the future commit path can tell a WOULD-BE id from a durable
-    // one by shape alone. \`valid\`/cursor/token members are still absent (P12): the status carries validity.
+    // preview-equality rule), so without it neither an agent nor the commit path can tell a WOULD-BE id from a durable one by
+    // shape alone. \`valid\`/cursor/token members are still absent (P12): the status carries validity.
     return { status: 'answered', dryRun: true, results: results };
+  }
+  // **THE COMMIT'S OP PROJECTION (\`SPEC-batched-commit\` §13).** ONE op per corpus document the commit wrote, in the ask's
+  // order: \`updateDocument\` at the engine id the \`commitIntent\` recorded, with the base revision the intent was made with and
+  // the graph this module projects from the record the corpus SENT (never from the mirror's copy — the corpus's text travels
+  // with the ask, so a mirror that has not yet seen the commit's own delta cannot project a stale document). The base is never
+  // invented: a document the bases do not cover is refused by name (\`value-invalid\`), because a commit that guessed a base
+  // would write over whatever the engine held.
+  function gnosisCommitOperations(documents, engineBases) {
+    var bases = engineBases !== null && typeof engineBases === 'object' && !isList(engineBases) ? engineBases : {};
+    var operations = [];
+    for (var i = 0; i < documents.length; i++) {
+      var doc = documents[i];
+      if (doc === null || typeof doc !== 'object' || isList(doc) || typeof doc.id !== 'string' || doc.id === '') {
+        return { refusal: { status: 'refused', reason: 'value-invalid', message: 'a batch commit names its documents as corpus records with a string \`id\` (the corpus\\'s own projection of what it wrote)' } };
+      }
+      var held = Object.prototype.hasOwnProperty.call(bases, doc.id) ? bases[doc.id] : null;
+      var engineId = held !== null && typeof held === 'object' && typeof held.documentId === 'string' ? held.documentId : '';
+      if (engineId === '') {
+        return { refusal: { status: 'refused', reason: 'value-invalid', documentId: doc.id, message: 'the commit named no engine base for \`' + doc.id + '\`: a batch commit never invents a base revision (the prepare phase owns the coordinates, and the intent owns the bases)' } };
+      }
+      // **A BASE REVISION THAT IS NOT A FINITE NUMBER IS REFUSED, NEVER DEFAULTED** (adversarial pass): the guide's own
+      // \`base_revision\` is an integer, and a silent \`0\` is an invented base — the one thing this projection promises never to do.
+      if (held === null || typeof held.revision !== 'number' || !isFinite(held.revision)) {
+        return { refusal: { status: 'refused', reason: 'value-invalid', documentId: doc.id, message: 'the engine base for \`' + doc.id + '\` carries no finite revision, and a batch commit refuses to invent one' } };
+      }
+      var base = held.revision;
+      var plan = gnosisGraph(doc, engineId);
+      operations.push({
+        method: 'updateDocument',
+        args: {
+          caller: 'astrographer',
+          documentId: engineId,
+          body: { base_revision: base, graph: gnosisWireGraph(plan), title: doc.title, tags: isList(doc.tags) ? doc.tags : [] },
+        },
+      });
+    }
+    return { operations: operations };
+  }
+  async function gnosisBatchCommit(args) {
+    var asked = args !== null && typeof args === 'object' && !isList(args) ? args : {};
+    var documents = isList(asked.documents) ? asked.documents : [];
+    // AN EMPTY COMMIT ASKS THE ENGINE NOTHING (guide §9's "nothing was asked is not a successful write"): the corpus refuses an
+    // empty write set long before this, and a bus message that names no document is answered rather than forwarded.
+    if (documents.length === 0) {
+      return { status: 'refused', reason: 'value-invalid', message: 'a batch commit names the documents it commits (\`documents\`): an empty list is not a write, and the engine answers it \`{results:[]}\` with nothing done' };
+    }
+    var projected = gnosisCommitOperations(documents, asked.engineBases);
+    if (projected.refusal) return projected.refusal;
+    var wikiId = typeof asked.wikiId === 'string' && asked.wikiId !== '' ? asked.wikiId : gnosisMirror.wiki;
+    var prepared = gnosisBatchPreflight(projected.operations, false, wikiId, null, true);
+    if (prepared.refusal) return prepared.refusal;
+    var answer = null;
+    try {
+      answer = await ctx.service('gnosis').request({ method: 'POST', path: BATCH_PATH, body: prepared.body });
+    } catch (error) {
+      return { status: 'refused', reason: 'engine-unavailable', message: String(error) };
+    }
+    return gnosisBatchAnswer(answer, true);
   }
   async function gnosisBatchPreview(args) {
     var asked = args !== null && typeof args === 'object' && !isList(args) ? args : {};
@@ -2648,7 +2794,19 @@ const client = `function (app) {
 
 const manifest: AppModuleManifest = {
   name: 'astrographer-gnosis',
-  version: '2.0.0',
+  version: '2.1.0',
+  // 2.1.0 — the ENGINE COMMIT ARM (`2026-12-20`, `SPEC-batched-commit` §10.3's second leg, §13 AS BUILT). It adds NO tool, NO
+  // leaf, NO pane, NO `requests` entry and NO service declaration: the commit path is a BUS door (`kind:'batch-commit'` on the
+  // pair the chunk/prepare asks already ride), because the act it performs belongs to a bundle the CORPUS owns — the corpus
+  // arrives with a durable `commitIntent`, its own leg already landed, and an answer it must be able to record. This half owns
+  // the wire: ONE `POST /batch` with the SAME wrapper as the preview and `dryRun:false`, one `updateDocument` per document the
+  // ask names, at the engine id and BASE REVISION the ask's `engineBases` carry (a base is never invented). The mapping is the
+  // wire's own: success `{results, commitTokens, cursor}` (a receipt a preview never carries), an op-level failure
+  // `{failedOp, failedItem?, error, applied}`, `applied:true` → `batch-partial` (the graph landed; never retried), the
+  // request-level bare bodies through the same three-shape discriminator as the preview, and a 401 as `engine-unavailable`. A
+  // lost answer is `batch-commit-timeout` — its OWN word — and the rule it names is `rederive`, never `retry`, because a retried
+  // `createDocument` mints a second document silently. `gnosis_batch_preview` is UNCHANGED (the commit never travels through
+  // the MCP tool); `dryRun:false` still refuses `not-implemented` THERE.
   // 1.8.0 — `batch-preview-1` (`2026-12-20`, `SPEC-batched-commit` §6/§8): the engine's `POST /batch` under `dryRun:true`.
   // ONE tool (`gnosis_batch_preview` → `rag.gnosis_batch_preview`), 22 → 23 tools and 41 → 42 leaves. It writes nothing, so
   // no pane, no `requests` entry, no event and no service declaration changes. The body is the wire's

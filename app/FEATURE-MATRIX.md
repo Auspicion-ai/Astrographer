@@ -1472,6 +1472,32 @@ are the record.
 | `batch-preview-timeout` | NON-UI — **a REFUSAL WORD** — the service ask did not answer inside its bound (a `timeout`/`no-reply` reason on the transport). Distinct from `engine-unavailable` so a caller can tell "slow" from "absent"; nothing is cached on either |
 
 
+### 2a(iii). The ENGINE COMMIT ARM's fields and words (`SPEC-batched-commit` §13, `2026-12-20`)
+
+The engine commit arm added **no tool** — the commit travels the BUS (`kind:'batch-commit'`) and the bridge's admission is an env
+value — so the census, `pinFields` and `listTools()` are unmoved. What is new is a set of bundle members, refusal words, one
+`state` word and the bridge's switch. Every one is ruled here, because a field or a word with no ruling is exactly the drift §2a
+exists to catch.
+
+| field / word | surface / ruling |
+| --- | --- |
+| `engineReceipt` (bundle member + answer) | NON-UI — the ENGINE's receipt on a clean commit: `{commitTokens, cursor, appliedAt}` (`commitTokens` the wire's per-op `:Change` tokens in op order, `cursor` its decimal cursor, `appliedAt` when the corpus took the answer). No pane shows it: the History pane paints `state` and the row's count, and the receipt is the AGENT's evidence that the graph landed. Never present on a partial, an engine-less commit or a refusal |
+| `enginePartial` (bundle member + answer) | NON-UI — what a PARTIAL left on the record: `{appliedAt, applied:true, failedOp?, failedItem?, error?:{code,message}, message?}`. It exists only when the engine answered `applied:true` (the graph LANDED and a post-commit side effect failed) |
+| `partial` (the answer) | NON-UI — the boolean a consumer branches on instead of parsing a message: `true` exactly when `reason:'cascade-partial'` rides a `status:'committed'` answer (the corpus AND the graph landed) |
+| `restored` / `restoreWrite` (the answer) | NON-UI — the `applied:false` arm's evidence: whether the snapshot was written back, and that write's own receipt (`{ok, revision}` / `{ok:false, hostReason}`). A refused restore is NAMEABLE rather than silent |
+| `corpusWrite` / `corpusRevision` (the answer) | NON-UI — the corpus leg's own receipt, and the revision it landed at: what a probe compares against `commitIntent.corpusRevision` after a lost answer |
+| `deferred` (item `state`) | **SURFACED** — the corpus pane's cascade item rows carry the item's `state` (`corpus-cascade-slot-*`), so a deferred item is visible where the operator reviews the bundle; `cascade_get`/`cascade_list` show the same member. It rides the item's EXISTING member (one writer, the same record — never a second record) |
+| `batch-commit` (bus `kind`) | NON-UI — the commit's own discriminator on the existing chunk/prepare pair; a reply naming it is settled BEFORE anything is believed (no cache put, no watermark move), exactly as `batch-preview` is |
+| `batch-partial` | NON-UI — **a REFUSAL WORD** — the engine answered `applied:true`: the graph landed and a post-commit side effect failed. The corpus answers `cascade-partial`; the module never retries (there is nothing left to commit) |
+| `batch-commit-timeout` | NON-UI — **a REFUSAL WORD** — no answer from the engine inside the commit's clock (`COMMIT_TIMEOUT_MS` = 12000 ms) or a lost transport reply. The bundle STAYS `committing` (it may have landed) and the sentence names the rule: `rederive`, never `retry` (a retried `createDocument` mints a second document silently) |
+| `cascade-partial` | NON-UI — **a PARTIAL WORD**, and it rides a `status:'committed'` answer (the corpus leg AND the graph landed): `partial:true` + `reason:'cascade-partial'` + `enginePartial`. The PANE paints it (`cascadeCall` reports `PARTIAL (<bundle>): <reason>` on the history status line) rather than "answered" |
+| `cascade-failed` (grown) | NON-UI — **a REFUSAL WORD** — the engine refused an op (`applied:false`): the answer now carries the engine's `failedOp`/`engineCode` beside the corpus's own `failedIndex`, and the corpus has been RESTORED from the snapshot (the revision only ever advances) |
+| `cascade-item-deferred` | NON-UI — **a REFUSAL WORD** — a write naming an item preparation could not make expressible (`state:'deferred'`), refused LOCALLY at its index with zero asks. The rest of the bundle still commits |
+| `engineReason` (the answer) | NON-UI — the mirror owner's own word for why the engine leg did not land (`engine-unavailable`, `batch-conflict`, `batch-rejected`, `batch-commit-timeout`): the CAUSE, beside `engineCode` (the wire's code). A transport/auth class also DROPS the intent (nothing reached the engine); an op-level refusal keeps it |
+| `corpus-busy` (the commit's own arm) | NON-UI — **a REFUSAL WORD already in this matrix**, now also the answer to a SECOND commit of the same bundle while the first is still PREPARING (the window before `commitIntent` exists): no ask, no write, no intent. The refusal covers an act already in flight, not only a busy storage door |
+| `stateNote` `'refused, intent kept'` | **SURFACED** — through the message `cascade_get` answers (there is no pane row: the tool is the agent's read). The `applied:false` aftermath used to be an ordinary-looking `open` bundle whose Commit press the tool always refused |
+| `PROVIDENT_ALLOW_BATCH_COMMIT` (env) | NON-UI — the transport host's ONE opt-in switch (`=1`, one spelling) admitting an EXPLICIT `payload.dryRun:false` on POST `/batch`. It is in the refusal sentence (`bridge_commit_refused`, 403) and in the README: a loopback client cannot commit on a default deployment |
+
 **Mutating answers** are not pinned field-by-field: they are proven by REPAINT. A write's acknowledgement (`status`,
 plus its evidence) is the module's `corpus-changed` delta, and the UI's proof is the pane repainting with the new state —
 asserted by the agent-create/rename/delete repaint checks and by every pane assertion that follows a mutation.

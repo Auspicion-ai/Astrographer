@@ -83,6 +83,12 @@ function createHarness(options = {}) {
   // the sync, the leftover unmirrored item, or a refusal.
   const prepareAsks = []
   const preparePeerRef = { value: options.preparePeer === undefined ? 'mirrored' : options.preparePeer }
+  // **THE ENGINE LEG'S PEER (`SPEC-batched-commit` §10.3's second leg).** The commit ask rides the same pair with
+  // `kind:'batch-commit'`. The default answers a CLEAN COMMIT (the wire's `{results, commitTokens, cursor}`), so every
+  // pre-§13 commit row keeps its `committed` meaning; a scenario scripts the op-level refusal, the PARTIAL, the timeout
+  // (`'none'`) or an engine that is absent entirely.
+  const commitAsks = []
+  const commitPeerRef = { value: options.commitPeer === undefined ? 'committed' : options.commitPeer }
   const mirrorOf = (ask) => {
     const documents = Array.isArray(ask?.documents) ? ask.documents : []
     return documents.map((documentId) => ({ documentId, engineId: 'doc-' + String(documentId), baseRevision: 1 }))
@@ -92,6 +98,24 @@ function createHarness(options = {}) {
     const peer = preparePeerRef.value
     const answered = typeof peer === 'function' ? peer(ask) : (peer === 'refuse' ? { status: 'refused', reason: 'sync-failed', documentId: 'd2', message: 'the engine refused the write' } : { status: 'answered', coordinates: mirrorOf(ask), unmirrored: [], prepared: { documents: 0, durationMs: 0, conflicts: [] } })
     return answered && typeof answered === 'object' ? Object.assign({ requestId: ask.requestId, kind: 'batch-preview', phase: 'prepare' }, answered) : null
+  }
+  // THE ENGINE LEG'S ANSWER, in the wire's own commit shape (a clean commit carries `commitTokens` and `cursor`; a preview
+  // never does). `'committed'` is the default, `'partial'` is `applied:true`, `'refused'` is an op-level `applied:false`,
+  // `'none'` withholds the answer entirely — which is the corpus's OWN clock, the arm that must never retry.
+  function answerCommit(ask) {
+    if (commitPeerRef.value === 'none') return null
+    const peer = commitPeerRef.value
+    const documents = Array.isArray(ask?.documents) ? ask.documents : []
+    const clean = { status: 'answered', dryRun: false, results: documents.map((doc) => ({ document_id: 'doc-' + String(doc?.id ?? ''), revision: 2 })), commitTokens: documents.map((_, index) => String(index + 1)), cursor: String(documents.length) }
+    const scripted = peer === 'committed'
+      ? clean
+      : (peer === 'partial'
+        ? { status: 'refused', reason: 'batch-partial', applied: true, failedOp: 0, error: { code: 'internal', message: 'the post-commit projection failed' }, dryRun: false }
+        : (peer === 'refused'
+          ? { status: 'refused', reason: 'batch-conflict', applied: false, failedOp: 0, failedItem: 'architecture', error: { code: 'conflict', message: 'optimistic-concurrency conflict: stale base revision' }, dryRun: false }
+          : peer))
+    const answered = typeof scripted === 'function' ? scripted(ask) : scripted
+    return answered && typeof answered === 'object' ? Object.assign({ requestId: ask.requestId, kind: 'batch-commit' }, answered) : null
   }
   function deliver(name, data) {
     for (const fn of listeners.get(name) ?? []) {
@@ -108,6 +132,14 @@ function createHarness(options = {}) {
     if (data && data.kind === 'batch-preview') {
       prepareAsks.push(data)
       const answered = answerPrepare(data)
+      if (answered !== null) setTimeout(() => deliver(CHUNK_REPLY, answered), 0)
+      return
+    }
+    // THE COMMIT ASK (`kind:'batch-commit'`) is the engine leg of §10.3: counted apart from the prepare asks, so "the
+    // commit asked the engine exactly once" and "a bundle with no engine never asked at all" are numbers.
+    if (data && data.kind === 'batch-commit') {
+      commitAsks.push(data)
+      const answered = answerCommit(data)
       if (answered !== null) setTimeout(() => deliver(CHUNK_REPLY, answered), 0)
       return
     }
@@ -289,6 +321,9 @@ function createHarness(options = {}) {
     // THE PREPARE ASKS: every `batch-preview` ask this activation made, in order (the row that proves ONE per commit).
     prepareAsks: () => prepareAsks.slice(),
     setPreparePeer: (peer) => { preparePeerRef.value = peer },
+    // THE ENGINE LEG'S OWN WINDOW: every `batch-commit` ask (in order) and the peer that answers it.
+    commitAsks: () => commitAsks.slice(),
+    setCommitPeer: (peer) => { commitPeerRef.value = peer },
     reply,
     // **E1b's invalidation arm**: the harness can play ANY bus event the module subscribed to (the peer's fact write is the
     // one that clears the cache), so the rule is deterministic here rather than only measurable live.
@@ -1505,7 +1540,7 @@ async function scenarioPrepare() {
     const journalBefore = h.journalWrites().length
     const refused = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: broken?.documentId, body: 'a broken target cannot be expressed' }] })
     const after = bundleOf(await h.call('cascade_get', { cascadeId: bundle?.id }))
-    check('PREPARE-5: an item whose target is BROKEN refuses `cascade-deferred` with the item list — and the corpus, the journal and the bundle are untouched',
+    check('PREPARE-5: an item whose target is BROKEN refuses `cascade-deferred` with the item list — the corpus, the revision and the journal are untouched, and the item is marked `deferred` on the record (the bundle itself stays `open`)',
       broken !== undefined && refused?.status === 'refused' && refused?.reason === 'cascade-deferred'
         && Array.isArray(refused?.items) && refused.items.length === 1
         && refused.items[0]?.documentId === broken?.documentId && refused.items[0]?.reason === 'broken-link-skipped'
@@ -1649,6 +1684,271 @@ async function scenarioCommitIntent() {
   }
 }
 
+// ---- THE ENGINE LEG (`SPEC-batched-commit` §10.3's second leg, §13 AS BUILT) -----------------------------------------
+// After `commitIntent` + `committing` and the corpus leg, the corpus issues the batch OVER THE BUS
+// (`kind:'batch-commit'`, its own stated clock) and the answer decides the record:
+//   · a clean commit  → `committed` with the engine receipt `{commitTokens, cursor, appliedAt}`;
+//   · `applied:false` → the corpus goes back to the snapshot, the bundle is re-marked `open` and the INTENT STANDS (a
+//     re-commit refuses `cascade-committing`), the answer is `cascade-failed`;
+//   · `applied:true`  → `cascade-partial`: the graph LANDED and a post-commit side effect failed — never retried;
+//   · a TIMEOUT       → the bundle STAYS `committing` (the engine leg may have landed), named by its own word;
+//   · an ABSENT mirror owner (`prepared.unavailable`) → the corpus leg commits and NO batch ask is made at all.
+// One journal entry, one delta and one revision bump on a CLEAN commit — unchanged.
+async function scenarioCommitEngineLeg() {
+  // (a) THE CLEAN COMMIT: one ask, the wire's receipt on the record, one journal row, one delta, one revision bump.
+  {
+    const h = createHarness({ durableText: DURABLE_TEXT })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const revisionBefore = (await h.call('rag_health', {}))?.revision
+    const journalBefore = h.journalWrites().length
+    const landedBefore = h.landedCorpusWrites().length
+    const eventsBefore = h.events().length
+    const committed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the engine leg lands too' }] })
+    const asks = h.commitAsks()
+    const deltas = h.events().slice(eventsBefore).filter((row) => row.name === 'corpus-changed' && row.data && row.data.cascade)
+    const afterRecord = bundleOf(await h.call('cascade_get', { cascadeId: bundle?.id })) ?? h.parseCascades()?.bundles?.[bundle?.id]
+    check('COMMIT-1: after the intent and the corpus leg the corpus asks the ENGINE over the bus ONCE — `kind:\'batch-commit\'`, the documents it wrote (with their text) and the `engineBases` the intent was made with',
+      asks.length === 1 && asks[0]?.kind === 'batch-commit'
+        && (asks[0]?.documents ?? []).length === 1 && asks[0].documents[0]?.id === 'architecture'
+        && String(asks[0].documents[0]?.body).includes('the engine leg lands too')
+        && asks[0]?.engineBases?.architecture?.documentId === 'doc-architecture'
+        && typeof asks[0]?.engineBases?.architecture?.revision === 'number'
+        && asks[0]?.requestId !== undefined,
+      short({ asks }, 500))
+    check('COMMIT-1b: a clean commit is `committed` WITH the engine receipt — `{commitTokens, cursor, appliedAt}` on the answer AND on the record — and `prepared.unavailable` is absent',
+      committed?.status === 'committed' && Array.isArray(committed?.engineReceipt?.commitTokens)
+        && committed.engineReceipt.commitTokens.length === 1 && typeof committed?.engineReceipt?.cursor === 'string'
+        && typeof committed?.engineReceipt?.appliedAt === 'number'
+        && afterRecord?.state === 'committed' && Array.isArray(afterRecord?.engineReceipt?.commitTokens)
+        && typeof afterRecord?.engineReceipt?.appliedAt === 'number'
+        && committed?.prepared?.unavailable === undefined,
+      short({ answer: committed, record: afterRecord?.engineReceipt ?? null }, 600))
+    check('COMMIT-1c: a clean commit is ONE journal row, ONE delta and ONE revision bump (unchanged) — and the row lands AFTER the corpus write, never before it',
+      h.journalWrites().length === journalBefore + 1 && /cascade-committed/.test(JSON.stringify(h.journalWrites().at(-1)?.value))
+        && h.landedCorpusWrites().length === landedBefore + 1 && deltas.length === 1
+        && (await h.call('rag_health', {}))?.revision === revisionBefore + 1,
+      short({ journal: h.journalWrites().length - journalBefore, landed: h.landedCorpusWrites().length - landedBefore, deltas: deltas.length, revision: (await h.call('rag_health', {}))?.revision }, 400))
+  }
+  // (b) `applied:false`: the ENGINE REFUSED and nothing landed there — the corpus goes back to the snapshot and the bundle
+  // is re-marked OPEN while the intent STANDS, so a re-commit refuses rather than re-snapshotting. No journal row either.
+  {
+    const h = createHarness({ durableText: DURABLE_TEXT, commitPeer: 'refused' })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const revisionBefore = (await h.call('rag_health', {}))?.revision
+    const journalBefore = h.journalWrites().length
+    const landedBefore = h.landedCorpusWrites().length
+    const failed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the engine refused this one' }] })
+    const file = h.parseFile()
+    const restoredBody = (file?.documents ?? []).find((row) => row?.id === 'architecture')?.body
+    const afterRecord = bundleOf(await h.call('cascade_get', { cascadeId: bundle?.id }))
+    // A ROLLBACK IS A WRITE, NOT A REVISION WIND-BACK: the corpus legitimately wrote twice (the commit, then the restore), so the
+    // content is byte-identical to the snapshot and the revision has ADVANCED by two — a revision is never reused for different
+    // content, because the chunk cache is keyed by it.
+    check('COMMIT-2: an op-level `applied:false` answers `cascade-failed` with the engine\'s own `{failedOp, engineCode, applied:false}` — and the corpus is RESTORED from the snapshot byte for byte (the bodies are back; the revision only ever advances)',
+      failed?.status === 'refused' && failed?.reason === 'cascade-failed'
+        && failed?.failedOp === 0 && failed?.engineCode === 'conflict' && failed?.applied === false
+        && failed?.restored === true && failed?.restoreWrite?.ok === true
+        && restoredBody === 'durable architecture body' && h.fileRevision() === revisionBefore + 2
+        && (await h.call('rag_health', {}))?.revision === revisionBefore + 2,
+      short({ answer: failed, restoredBody, fileRevision: h.fileRevision(), revision: (await h.call('rag_health', {}))?.revision }, 700))
+    check('COMMIT-2b: the refused engine leg leaves the bundle `open` with the INTENT KEPT (pre-images and commitRevision cleared) and appends NO journal row — history never claims a refused act',
+      afterRecord?.state === 'open' && typeof afterRecord?.commitIntent?.at === 'number'
+        && afterRecord?.preImages === null && afterRecord?.commitRevision === null
+        && h.journalWrites().length === journalBefore,
+      short({ state: afterRecord?.state ?? null, intentAt: afterRecord?.commitIntent?.at ?? null, preImages: afterRecord?.preImages ?? null, journal: h.journalWrites().length - journalBefore }))
+    const namedRefusal = await h.call('cascade_get', { cascadeId: bundle?.id })
+    check('COMMIT-2d: `cascade_get` NAMES the aftermath instead of painting an ordinary open bundle — `stateNote:\'refused, intent kept\'` and a message saying the intent stands and the bundle must be re-derived',
+      namedRefusal?.stateNote === 'refused, intent kept' && /re-derive|re-derived/i.test(String(namedRefusal?.message)),
+      short({ stateNote: namedRefusal?.stateNote ?? null, message: String(namedRefusal?.message ?? '').slice(0, 160) }, 320))
+    const again = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'a re-commit must not re-snapshot' }] })
+    check('COMMIT-2c: a re-commit over that bundle refuses `cascade-committing` — the standing intent is the fact (it is NEVER retried; the rule is re-derive)',
+      again?.status === 'refused' && again?.reason === 'cascade-committing'
+        && h.commitAsks().length === 1 && h.landedCorpusWrites().length === landedBefore + 2,
+      short({ answer: again, asks: h.commitAsks().length, landed: h.landedCorpusWrites().length - landedBefore }))
+  }
+  // (c) `applied:true`: THE GRAPH LANDED. `cascade-partial` rides a committed bundle; the corpus and the graph stand, the
+  // side effect does not, and NOTHING is retried.
+  {
+    const h = createHarness({ durableText: DURABLE_TEXT, commitPeer: 'partial' })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const revisionBefore = (await h.call('rag_health', {}))?.revision
+    const journalBefore = h.journalWrites().length
+    const landedBefore = h.landedCorpusWrites().length
+    const partial = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the graph landed, a side effect did not' }] })
+    const afterRecord = bundleOf(await h.call('cascade_get', { cascadeId: bundle?.id }))
+    check('COMMIT-3: `applied:true` answers `cascade-partial` — the bundle IS `committed` (the graph landed) with `enginePartial` naming the failed side effect, ONE revision bump, ONE journal row, and exactly ONE ask',
+      partial?.status === 'committed' && partial?.partial === true && partial?.reason === 'cascade-partial'
+        && partial?.enginePartial?.error?.code === 'internal' && partial?.enginePartial?.applied === true
+        && afterRecord?.state === 'committed' && afterRecord?.enginePartial?.error?.code === 'internal'
+        && (await h.call('rag_health', {}))?.revision === revisionBefore + 1
+        && h.landedCorpusWrites().length === landedBefore + 1 && h.journalWrites().length === journalBefore + 1
+        && h.commitAsks().length === 1,
+      short({ answer: partial, record: afterRecord?.enginePartial ?? null, asks: h.commitAsks().length }, 600))
+  }
+  // (d) THE TIMEOUT — the corpus's OWN clock, waited for: the bundle STAYS `committing` (the engine leg may have landed), the
+  // corpus leg stands, and the ask is NEVER repeated.
+  {
+    const h = createHarness({ durableText: DURABLE_TEXT, commitPeer: 'none' })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const journalBefore = h.journalWrites().length
+    const started = Date.now()
+    const timedOut = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the engine leg never answered' }] })
+    const waited = Date.now() - started
+    const afterRecord = bundleOf(await h.call('cascade_get', { cascadeId: bundle?.id }))
+    const file = h.parseFile()
+    const stoodBody = (file?.documents ?? []).find((row) => row?.id === 'architecture')?.body
+    check('COMMIT-4: NO answer from the engine is `batch-commit-timeout` after the corpus\'s own stated clock (12000 ms), the bundle STAYS `committing` ("started, unconfirmed"), the corpus leg stands, and the ask is NEVER repeated',
+      timedOut?.status === 'refused' && timedOut?.reason === 'batch-commit-timeout'
+        && /rederive/i.test(String(timedOut?.message)) && waited >= 11000
+        && afterRecord?.state === 'committing' && /started, unconfirmed/.test(String((await h.call('cascade_get', { cascadeId: bundle?.id }))?.stateNote ?? ''))
+        && stoodBody === 'the engine leg never answered'
+        && h.commitAsks().length === 1 && h.journalWrites().length === journalBefore,
+      short({ answer: timedOut, waited, asks: h.commitAsks().length, journal: h.journalWrites().length - journalBefore, body: stoodBody }, 600))
+  }
+  // (c-bis) THE PANE'S PARTIAL PAINT. `cascade-partial` rides a COMMITTED answer, so a pane that branched only on
+  // `status === 'refused'` would print "commit answered" for an act the tool called partial. The client half is the artifact's
+  // `client` string — the same bytes the host evaluates — so the claim is a source row here (no battery's app runs an engine
+  // during a cascade commit) and the envelope rows above prove the answer it branches on.
+  const clientSource = typeof artifact.client === 'string' ? artifact.client : ''
+  const paint = (/function cascadeCall\(label, tool, args\)[\s\S]{0,2200}?\n  \}/.exec(clientSource) ?? [''])[0]
+  check('COMMIT-3b: the pane paints a PARTIAL as a partial (the history status line says PARTIAL + the reason), never as an answered press — the answer it branches on is `partial:true`',
+    /partial === true/.test(paint) && /PARTIAL/.test(paint) && /value\.partial/.test(paint),
+    short({ paint: paint.slice(-420) }, 460))
+  // (d) THE TIMEOUT — the corpus's OWN clock, waited for: the bundle STAYS `committing` (the engine leg may have landed), the
+  // (f) THE PREPARE WINDOW IS A DOOR TOO (adversarial pass). The `committing` state and the intent are written AFTER the prepare
+  // ask, so for up to the prepare's own clock a bundle still reads `open` with no intent — and a double press, a retrying agent or
+  // two concurrent calls would both prepare, both apply, both write an intent and both send a batch at the same base revision.
+  // The in-flight mark is this activation's own bookkeeping; `corpus-busy` is the module's word for "another write of mine is out".
+  {
+    const h = createHarness({ durableText: DURABLE_TEXT, preparePeer: 'none' })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const revisionBefore = (await h.call('rag_health', {}))?.revision
+    const landedBefore = h.landedCorpusWrites().length
+    const first = h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the first act, in flight' }] })
+    await h.flush()
+    const second = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'a second act must not start' }] })
+    check('COMMIT-6: a SECOND commit of the same bundle while the first is still PREPARING is refused `corpus-busy` — it makes no ask, lands no write and writes no intent (the window before the intent exists is a door too)',
+      second?.status === 'refused' && second?.reason === 'corpus-busy'
+        && h.prepareAsks().length === 1 && h.commitAsks().length === 0
+        && h.landedCorpusWrites().length === landedBefore && (await h.call('rag_health', {}))?.revision === revisionBefore,
+      short({ answer: second, prepares: h.prepareAsks().length, commits: h.commitAsks().length, landed: h.landedCorpusWrites().length - landedBefore }, 500))
+    const settledFirst = await first
+    h.setPreparePeer('mirrored')
+    const third = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the mark must be RELEASED' }] })
+    check('COMMIT-6b: the first act then times out cleanly (`cascade-prepare-failed`, nothing committed) and the in-flight mark is RELEASED — a third commit of the same bundle is admitted and commits',
+      settledFirst?.status === 'refused' && settledFirst?.reason === 'cascade-prepare-failed'
+        && third?.status === 'committed' && third?.committed === 1,
+      short({ first: settledFirst, third: third?.status ?? null }, 500))
+  }
+  // (g) A REPLY THAT IS NOT A COMMIT RECEIPT (adversarial pass): the PREVIEW's own answer is `{status:'answered', dryRun:true,
+  // results}` and carries no receipt, so a consumer that believed `status` alone would record an empty receipt and mark the bundle
+  // committed for a batch nobody wrote. A transport-class refusal also CLEARS the intent: nothing was judged, so the bundle is not
+  // retired for a reason that never reached the engine.
+  {
+    const h = createHarness({ durableText: DURABLE_TEXT, commitPeer: (ask) => ({ status: 'answered', dryRun: true, results: [], requestId: ask.requestId, kind: 'batch-commit' }) })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const journalBefore = h.journalWrites().length
+    const failed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'a preview is not a commit' }] })
+    const afterRecord = bundleOf(await h.call('cascade_get', { cascadeId: bundle?.id }))
+    check('COMMIT-7: a `batch-commit` reply with the PREVIEW shape (no receipt) is NOT a landed commit — `cascade-failed` with `engineReason:\'engine-unavailable\'`, the corpus restored, NO journal row and NO `engineReceipt` on the record',
+      failed?.status === 'refused' && failed?.reason === 'cascade-failed'
+        && failed?.engineReason === 'engine-unavailable' && failed?.restored === true
+        && afterRecord?.state === 'open' && afterRecord?.engineReceipt === undefined
+        && h.journalWrites().length === journalBefore,
+      short({ answer: failed, record: afterRecord?.state ?? null, receipt: afterRecord?.engineReceipt ?? null }, 600))
+    check('COMMIT-7b: and the INTENT IS DROPPED — the engine never judged the batch, so the bundle is committable again instead of retired by a transport that was never the engine\'s answer',
+      afterRecord?.commitIntent === null && failed?.commitIntent !== undefined,
+      short({ commitIntent: afterRecord?.commitIntent ?? 'absent' }))
+    h.setCommitPeer('committed')
+    const again = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'a retry of the BUNDLE is allowed — the act never happened' }] })
+    check('COMMIT-7c: the same bundle commits on the next attempt once the transport answers (the dropped intent is what makes that safe: no engine had judged the first attempt)',
+      again?.status === 'committed' && again?.committed === 1,
+      short({ answer: again }, 400))
+  }
+  // (e) THE ENGINE-LESS DEPLOYMENT: the mirror owner has no store, so it is ABSENT (not refusing) — the corpus leg commits,
+  // the receipt names the outstanding engine leg, and the corpus asks the engine NOTHING.
+  {
+    const h = createHarness({
+      durableText: DURABLE_TEXT,
+      preparePeer: (ask) => ({
+        status: 'answered',
+        unavailable: true,
+        unavailableReason: 'the engine is not there',
+        coordinates: [],
+        unmirrored: (ask.documents ?? []).slice(),
+        prepared: { documents: 0, durationMs: 0, conflicts: [] },
+        sync: { attempted: false, unavailable: true, documents: 0, deadlineMs: 4000, deadlineHit: false, sent: 0 },
+      }),
+    })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const committed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'no engine, the corpus still commits' }] })
+    check('COMMIT-5: with NO mirror owner the corpus leg still commits (D-79 stands) and the answer carries `prepared.unavailable` naming the outstanding engine leg — with ZERO `batch-commit` asks and no receipt',
+      committed?.status === 'committed' && committed?.prepared?.unavailable === true && committed?.committed === 1
+        && committed?.engineReceipt === undefined && h.commitAsks().length === 0,
+      short({ answer: committed, asks: h.commitAsks().length }))
+  }
+}
+
+// ---- THE DEFERRED SET, PER ITEM (`SPEC-batched-commit` §8 (d), §13 AS BUILT) ------------------------------------------
+// §10.2's option B was a bundle-level refusal. The per-ITEM half is what makes it real: an item preparation could not make
+// expressible CARRIES `state:'deferred'` on its existing member (one writer, the same record), `cascade_commit` REFUSES a
+// write naming one BY NAME (`cascade-item-deferred`), and the pane's Commit filter skips it — three rules, or the deferred
+// half is committed anyway (D-97's shape).
+async function scenarioDeferredItems() {
+  const durable = DURABLE.map((row) => (row.id === 'home' ? Object.assign({}, row, { links: ['architecture', 'workflow'] }) : row))
+  const h = createHarness({
+    durableText: JSON.stringify(durable),
+    preparePeer: (ask) => ({
+      status: 'answered',
+      coordinates: (ask.documents ?? []).filter((id) => id !== 'architecture').map((documentId) => ({ documentId, engineId: 'doc-' + documentId, baseRevision: 1 })),
+      unmirrored: ['architecture'],
+      prepared: { documents: 1, durationMs: 9, conflicts: [] },
+    }),
+  })
+  await h.settle({ status: 'answered', text: JSON.stringify(durable) })
+  const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+  const deferredCommit = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'still unmirrored' }] })
+  const afterDeferred = bundleOf(await h.call('cascade_get', { cascadeId: bundle?.id }))
+  const items = afterDeferred?.items ?? []
+  const deferredItem = items.find((row) => row?.documentId === 'architecture') ?? null
+  const otherItem = items.find((row) => row?.documentId !== 'architecture') ?? null
+  const onDisk = h.parseCascades()?.bundles?.[bundle?.id]?.items ?? []
+  check('DEFER-1: an item preparation could not make expressible CARRIES `state:\'deferred\'` on its EXISTING member — durably, on the record `cascade_get` reads back — while the bundle itself stays `open`',
+    deferredCommit?.reason === 'cascade-deferred' && deferredItem?.state === 'deferred'
+      && (onDisk.find((row) => row?.documentId === 'architecture')?.state === 'deferred')
+      && otherItem?.state === 'pending' && afterDeferred?.state === 'open',
+    short({ answer: deferredCommit, items, onDisk: onDisk.map((row) => [row?.documentId, row?.state]) }, 600))
+  const preparesBefore = h.prepareAsks().length
+  const commitsBefore = h.commitAsks().length
+  const revisionBefore = (await h.call('rag_health', {}))?.revision
+  const named = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'a deferred item must not commit' }] })
+  const afterNamed = bundleOf(await h.call('cascade_get', { cascadeId: bundle?.id }))
+  check('DEFER-2: `cascade_commit` REFUSES a deferred item NAMED in `writes` — `cascade-item-deferred` at its index, ZERO asks (the refusal is local), nothing committed',
+    named?.status === 'refused' && named?.reason === 'cascade-item-deferred'
+      && named?.documentId === 'architecture' && named?.failedIndex === 0
+      && h.prepareAsks().length === preparesBefore && h.commitAsks().length === commitsBefore
+      && (await h.call('rag_health', {}))?.revision === revisionBefore
+      && afterNamed?.state === 'open',
+    short({ answer: named, prepares: h.prepareAsks().length - preparesBefore, commits: h.commitAsks().length - commitsBefore }, 500))
+  const sibling = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: otherItem?.documentId, body: 'an expressible item still commits' }] })
+  check('DEFER-2b: the refusal is PER ITEM — a write naming an EXPRESSIBLE item of the same bundle still commits (the deferred mark is not a bundle-wide poisoning)',
+    sibling?.status === 'committed' && sibling?.committed === 1,
+    short({ answer: sibling, otherItem: otherItem?.documentId ?? null }))
+  // DEFER-3: THE PANE'S COMMIT FILTER. The client half is the artifact's `client` string — the same bytes the host evaluates.
+  const client = typeof artifact.client === 'string' ? artifact.client : ''
+  const filter = (/cascade-commit[\s\S]{0,2400}?writes\.push/.exec(client) ?? [''])[0]
+  check('DEFER-3: the pane\'s Commit filter SKIPS a `deferred` item (today it skipped only `skipped`/`external`) — so an operator\'s press never builds a write the tool would refuse by name',
+    /state === 'deferred'/.test(filter) && /state === 'skipped'/.test(filter) && /state === 'external'/.test(filter),
+    short({ filter: filter.slice(-320) }, 360))
+}
+
 // ---- POL-AUDIT (`SPEC-batched-commit` §10.1 (3)): EVERY POLICY CHANGE IS A JOURNAL ROW -------------------------------
 // The shell owns the record and emits `module:astrographer-shell.policy-changed {who, knob, from, to}`; the journal is THIS
 // module's, so the row lands here. Two attributions are measured: the operator's press (`who:'operator'`) and the change
@@ -1695,6 +1995,8 @@ try {
   await scenarioCascadeCommitScope()
   await scenarioPrepare()
   await scenarioCommitIntent()
+  await scenarioCommitEngineLeg()
+  await scenarioDeferredItems()
   await scenarioCascadesDurability()
   await scenarioLedgerStability()
   await scenarioLedgerImport()

@@ -10,7 +10,8 @@ import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, spawnApp,
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 
 const CAPS = declareCapabilities('verify-gnosis', { transport: 'stdio', dom: 'none', guard: 'none' })
 void CAPS
@@ -27,7 +28,12 @@ const fail = (label, extra = '') => { failures.push(label); console.log(`  FAIL 
 const check = (label, ok, extra = '') => (ok ? pass(label, extra) : fail(label, extra))
 
 const bridgeScript = join(ROOT, 'scripts', 'gnosis-bridge.mjs')
-const bridge = spawn(process.execPath, [bridgeScript], { cwd: ROOT, stdio: 'ignore' })
+// **ONE ENGINE STORE FOR THE WHOLE BATTERY** (`PROVIDENT_ENGINE_STORE`, the bridge's deliberate reuse path): the LAST rows of
+// this battery stop the default bridge and start an OPTED-IN one on the SAME ports, and the module's engine ids (its wiki, its
+// documents) must still be the engine's — a fresh store would leave the module talking to a wiki the new engine never held.
+const COMMIT_STORE = join(tmpdir(), 'gnosis-commit-arm-store', 'store.json')
+rmSync(dirname(COMMIT_STORE), { recursive: true, force: true })
+const bridge = spawn(process.execPath, [bridgeScript], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, PROVIDENT_ENGINE_STORE: COMMIT_STORE } })
 
 // **A FRESH PROFILE, LIKE EVERY OTHER BATTERY** (the panes/display/rich batteries own a temp profile and wipe it; this one
 // shares the demo profile). The gap was MEASURED: `verify.mjs` leaves ~55 corpus documents in the shared profile, the module
@@ -1386,11 +1392,94 @@ try {
     const bridgeGet = await (async () => {
       try { const answer = await fetch('http://127.0.0.1:3788/batch'); return { status: answer.status, text: await answer.text() } } catch (error) { return { status: 0, text: String(error?.message ?? error) } }
     })()
-    check('batch-preview-1 live (bridge, PREVIEW-ONLY): an explicit `dryRun:false` and an ABSENT `dryRun` (the wire\'s default is a COMMIT) are both REFUSED by the host as `bridge_commit_refused`, a GET as `bridge_method_refused` — the deferred approval op is unreachable below the module too',
+    check('batch-preview-1 live (bridge, PREVIEW-ONLY): an explicit `dryRun:false` and an ABSENT `dryRun` (the wire\'s default is a COMMIT) are both REFUSED by the host as `bridge_commit_refused` — the sentence NAMES the opt-in env — and a GET as `bridge_method_refused`',
       bridgeCommit.status === 403 && /bridge_commit_refused/.test(bridgeCommit.text) && !/opaque-string-v1/.test(bridgeCommit.text)
+        && /PROVIDENT_ALLOW_BATCH_COMMIT/.test(bridgeCommit.text)
         && bridgeDefault.status === 403 && /bridge_commit_refused/.test(bridgeDefault.text)
         && bridgeGet.status === 405 && /bridge_method_refused/.test(bridgeGet.text),
-      JSON.stringify({ commit: { status: bridgeCommit.status, body: bridgeCommit.text.slice(0, 120) }, absent: { status: bridgeDefault.status, body: bridgeDefault.text.slice(0, 120) }, get: { status: bridgeGet.status, body: bridgeGet.text.slice(0, 120) } }).slice(0, 520))
+      JSON.stringify({ commit: { status: bridgeCommit.status, body: bridgeCommit.text.slice(0, 160) }, absent: { status: bridgeDefault.status, body: bridgeDefault.text.slice(0, 120) }, get: { status: bridgeGet.status, body: bridgeGet.text.slice(0, 120) } }).slice(0, 560))
+    // **THE COMMIT ARM IS DELIBERATE AND OFF BY DEFAULT — AND ITS OPT-IN IS MEASURED HERE, AT A SECOND REAL BRIDGE.** The
+    // row above proves the DEFAULT deployment refuses; this one proves the opt-in actually admits, end to end, so the
+    // admission is a live fact and not a predicate nobody ever ran. The proxy spawned below is the same script with ONE env
+    // value set (`PROVIDENT_ALLOW_BATCH_COMMIT=1`); its body is the wire's pinned EMPTY commit (`operations: []`, guide §9:
+    // "nothing was asked"), so it writes nothing and costs nothing. The answer must be the ENGINE's COMMIT envelope —
+    // `{results, commitTokens, cursor}`, which a preview never carries — never a host refusal.
+    const optedBridge = spawn(process.execPath, [bridgeScript, '--port=3790', '--engine-port=3791', '--stub-port=11436'], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, PROVIDENT_ALLOW_BATCH_COMMIT: '1' } })
+    let optedReady = false
+    for (let attempt = 0; attempt < 160 && !optedReady; attempt += 1) {
+      try { const answer = await fetch('http://127.0.0.1:3790/bridge/health'); optedReady = answer.ok } catch { /* not bound yet */ }
+      if (!optedReady) await sleep(250)
+    }
+    const optedCommit = await (async () => {
+      if (!optedReady) return { status: 0, text: 'the opt-in bridge never bound' }
+      try {
+        const emptyCommit = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { operations: [], atomic: true, dryRun: false } })
+        const answer = await fetch('http://127.0.0.1:3790/batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: emptyCommit })
+        return { status: answer.status, text: await answer.text() }
+      } catch (error) { return { status: 0, text: String(error?.message ?? error) } }
+    })()
+    // THE OPT-IN DOES NOT ADMIT THE WIRE'S SILENT DEFAULT: a body with no `dryRun` at all is still refused, on the SAME
+    // opted-in deployment — the arm admits an EXPLICIT commit, never an omission (the wire defaults omission to `false`).
+    const optedAbsent = await (async () => {
+      if (!optedReady) return { status: 0, text: 'the opt-in bridge never bound' }
+      try {
+        const absentBody = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { operations: [], atomic: true } })
+        const answer = await fetch('http://127.0.0.1:3790/batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: absentBody })
+        return { status: answer.status, text: await answer.text() }
+      } catch (error) { return { status: 0, text: String(error?.message ?? error) } }
+    })()
+    try { optedBridge.kill('SIGTERM') } catch { /* gone */ }
+    let optedEnvelope = null
+    try { optedEnvelope = JSON.parse(optedCommit.text) } catch { optedEnvelope = null }
+    // MEASURED, not assumed: the wire's COMMIT body carries `valid` BESIDE the receipt (`{results, commitTokens, cursor, valid}`,
+    // batch.rs:608-629) — the first run of this row asserted the opposite and the ENGINE corrected it. What a PREVIEW cannot
+    // carry is the RECEIPT: `commitTokens` and `cursor` are the members that tell the two apart.
+    check('batch-commit-1 live (bridge, OPT-IN POSITIVE): with `PROVIDENT_ALLOW_BATCH_COMMIT=1` a POST carrying an EXPLICIT `payload.dryRun:false` IS FORWARDED — the answer is the ENGINE\'s COMMIT envelope (`{results, commitTokens, cursor, valid}`, the receipt a preview never carries), not a host refusal — while the SAME deployment still refuses a body that omits the flag',
+      optedReady && optedCommit.status === 200
+        && optedEnvelope?.payload?.valid === true
+        && Array.isArray(optedEnvelope?.payload?.results) && optedEnvelope.payload.results.length === 0
+        && Array.isArray(optedEnvelope?.payload?.commitTokens) && typeof optedEnvelope?.payload?.cursor === 'string'
+        && !/bridge_commit_refused/.test(optedCommit.text)
+        && optedAbsent.status === 403 && /bridge_commit_refused/.test(optedAbsent.text),
+      JSON.stringify({ ready: optedReady, commit: { status: optedCommit.status, body: optedCommit.text.slice(0, 220) }, absent: { status: optedAbsent.status, body: optedAbsent.text.slice(0, 120) } }).slice(0, 520))
+
+    // ---- THE COMMIT ARM, COMPOSED END TO END: app → corpus → gnosis → bridge → engine (`SPEC-batched-commit` §13) --------
+    // THE LAYER (RCA-12): ASSEMBLED + LIVE. The envelope rows prove each half's mapping; this row proves the JOIN — the corpus's
+    // `cascade_commit`, over the module's bus ask, through the module's service declaration, at a REAL bridge, with a REAL engine
+    // behind it. Two deployments are measured, in the only order that can fail honestly:
+    //   · DEFAULT (this bridge, no opt-in): the commit is REFUSED AT THE HOST (`bridge_commit_refused`) — and the row that matters
+    //     is what the CORPUS records: `cascade-failed`, the engine's reason CARRIED, the corpus restored, the bundle open with the
+    //     intent DROPPED, so the operator may try again once the deployment is fixed (an act that never reached the engine must
+    //     not retire a bundle);
+    //   · OPTED IN (below, at a second bridge on the same ports): the SAME press commits, the receipt lands, and the ENGINE holds
+    //     the text the corpus wrote.
+    const c6Root = await corpusCall('create_document', { title: 'C6 Commit Root', folder: 'Guides' })
+    const c6RootId = c6Root?.document?.id ?? ''
+    const c6Leaf = await corpusCall('create_document', { title: 'C6 Commit Leaf', folder: 'Guides' })
+    const c6LeafId = c6Leaf?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: c6RootId, body: '# C6 root\nc6 root body' })
+    await corpusCall('edit_set_content', { documentId: c6LeafId, body: '# C6 leaf\nc6 leaf body' })
+    await corpusCall('set_doc_links', { documentId: c6RootId, links: [c6LeafId] })
+    const c6DefaultBundleAnswer = await corpusCall('cascade_create', { documentId: c6RootId })
+    const c6DefaultBundle = c6DefaultBundleAnswer?.cascade ?? c6DefaultBundleAnswer?.bundle ?? {}
+    const c6DefaultItems = (Array.isArray(c6DefaultBundle?.items) ? c6DefaultBundle.items : []).map((row) => row?.documentId)
+    const c6DefaultCommit = await corpusCall('cascade_commit', { cascadeId: c6DefaultBundle?.id, writes: [{ documentId: c6LeafId, body: '# C6 leaf\nthis commit cannot land on a default deployment' }] })
+    const c6DefaultAfter = await corpusCall('cascade_get', { cascadeId: c6DefaultBundle?.id })
+    const c6DefaultLeafBody = (await corpusCall('rag_get_document', { documentId: c6LeafId }))?.document?.body
+    check('batch-commit live (DEFAULT deployment, COMPOSED): the whole chain — cascade_commit → bus ask → the module → the bridge — is refused at the HOST, and the corpus names it (`cascade-failed`, `engineReason:\'engine-unavailable\'`), restores the leaf, and DROPS the intent so the bundle is not retired by a transport that never reached the engine',
+      c6RootId !== '' && c6LeafId !== '' && c6DefaultItems.indexOf(c6LeafId) >= 0
+        && c6DefaultCommit?.status === 'refused' && c6DefaultCommit?.reason === 'cascade-failed'
+        && c6DefaultCommit?.engineReason === 'engine-unavailable'
+        && /bridge_commit_refused|transport host/i.test(String(c6DefaultCommit?.message))
+        && c6DefaultCommit?.restored === true
+        && c6DefaultLeafBody === '# C6 leaf\nc6 leaf body'
+        && c6DefaultAfter?.cascade?.state === 'open' && c6DefaultAfter?.cascade?.commitIntent === null
+        && c6DefaultAfter?.cascade?.engineReceipt === undefined,
+      JSON.stringify({ items: c6DefaultItems, answer: c6DefaultCommit, record: { state: c6DefaultAfter?.cascade?.state ?? null, intent: c6DefaultAfter?.cascade?.commitIntent ?? null }, body: c6DefaultLeafBody }).slice(0, 560))
+    const c6DefaultAgain = await corpusCall('cascade_commit', { cascadeId: c6DefaultBundle?.id, writes: [{ documentId: c6LeafId, body: '# C6 leaf\nthe same bundle may be attempted again' }] })
+    check('batch-commit live (DEFAULT deployment, COMPOSED): the SAME bundle is accepted for another attempt — it is not `cascade-committing` — because no engine ever judged the first one (and it is refused for the same transport reason, not silently committed)',
+      c6DefaultAgain?.reason !== 'cascade-committing' && c6DefaultAgain?.status === 'refused' && c6DefaultAgain?.engineReason === 'engine-unavailable',
+      JSON.stringify({ answer: c6DefaultAgain }).slice(0, 320))
 
     // ---- P7 / P15: THE PREVIEW AGAINST THE LIVE ENGINE (`SPEC-batched-commit` §6, unit `batch-preview-1`, S6) -------------
     // Still above the stub bind: the REAL engine is on the other side of the real bridge, so these rows measure what the
@@ -1649,6 +1738,61 @@ try {
     // service call is what meets each 404. Three wikis, three shapes: a bare 404 (route absent), an empty-bodied 405 (method
     // not allowed on an absent route) and the engine's `wiki_not_found` object (an OBJECT miss on the route that does exist).
     try { bridge.kill() } catch { /* ignore */ }
+    // ---- THE OPT-IN POSITIVE, COMPOSED AND LIVE: the SAME press, on an OPTED-IN bridge -------------------------------
+    // The default bridge is stopped here anyway (the stub below takes 3788), so this row takes the port FIRST with
+    // `PROVIDENT_ALLOW_BATCH_COMMIT=1` and the SAME engine store, and the app — whose declared endpoint never moved — now talks to
+    // a bridge that admits an explicit commit. What lands is the whole act: intent, corpus leg, batch, engine, receipt. This is
+    // the one row in the repo where corpus → gnosis → bridge → engine actually WRITES, which is why it exists at all (RCA-11/12).
+    const optedLive = spawn(process.execPath, [bridgeScript, '--port=3788', '--engine-port=3789', '--stub-port=11437'], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, PROVIDENT_ALLOW_BATCH_COMMIT: '1', PROVIDENT_ENGINE_STORE: COMMIT_STORE } })
+    let optedLiveReady = false
+    for (let attempt = 0; attempt < 160 && !optedLiveReady; attempt += 1) {
+      try { const answer = await fetch('http://127.0.0.1:3788/bridge/health'); optedLiveReady = answer.ok } catch { /* not bound yet */ }
+      if (!optedLiveReady) await sleep(250)
+    }
+    const c6RootB = await corpusCall('create_document', { title: 'C6 Opted Root', folder: 'Guides' })
+    const c6RootBId = c6RootB?.document?.id ?? ''
+    const c6LeafB = await corpusCall('create_document', { title: 'C6 Opted Leaf', folder: 'Guides' })
+    const c6LeafBId = c6LeafB?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: c6RootBId, body: '# C6 opted root\nroot body' })
+    await corpusCall('edit_set_content', { documentId: c6LeafBId, body: '# C6 opted leaf\nthe engine must hold this' })
+    await corpusCall('set_doc_links', { documentId: c6RootBId, links: [c6LeafBId] })
+    const c6OptedBundleAnswer = await corpusCall('cascade_create', { documentId: c6RootBId })
+    const c6OptedBundle = c6OptedBundleAnswer?.cascade ?? c6OptedBundleAnswer?.bundle ?? {}
+    const c6OptedCommit = await corpusCall('cascade_commit', { cascadeId: c6OptedBundle?.id, writes: [{ documentId: c6LeafBId, body: '# C6 opted leaf\nTHE ENGINE MUST HOLD THIS' }] })
+    const c6OptedAfter = await corpusCall('cascade_get', { cascadeId: c6OptedBundle?.id })
+    const c6EngineId = c6OptedCommit?.intent?.engineBases?.[c6LeafBId]?.documentId ?? ''
+    // THE READ-BACK IS TWO FACTS, and both were measured while writing this row: `gnosis_document_get` answers
+    // `{id,title,state,revision}` and NO graph, and `gnosis_nodes` is WIKI-WIDE with a page cursor (its answer is the flat page
+    // `{status, items, total, page, pageSize, cursor, watermark}` — no `value` wrapper), so the node walk pages through and the
+    // rows are filtered by the engine id the intent recorded. The revision is the engine's own proof that the batch op landed.
+    const c6EngineDoc = c6EngineId === '' ? { status: 'refused' } : await engineCall('gnosis_document_get', { documentId: c6EngineId })
+    const c6Walk = c6EngineId === '' ? { items: [] } : await walkLive('gnosis_nodes', 100, true)
+    const c6EngineNodes = (c6Walk.items ?? []).filter((row) => row?.documentId === c6EngineId).map((row) => String(row?.value ?? '')).join('\n')
+    const c6BaseRevision = c6OptedCommit?.intent?.engineBases?.[c6LeafBId]?.revision
+    check('batch-commit live (OPT-IN, COMPOSED): with `PROVIDENT_ALLOW_BATCH_COMMIT=1` the SAME press COMMITS — the bundle is `committed` with `engineReceipt {commitTokens, cursor, appliedAt}`, and the ENGINE holds the text the corpus wrote (read back by the engine id the intent recorded)',
+      optedLiveReady && c6RootBId !== '' && c6LeafBId !== ''
+        && c6OptedCommit?.status === 'committed' && c6OptedCommit?.partial === undefined
+        && Array.isArray(c6OptedCommit?.engineReceipt?.commitTokens) && c6OptedCommit.engineReceipt.commitTokens.length >= 1
+        && typeof c6OptedCommit?.engineReceipt?.cursor === 'string' && typeof c6OptedCommit?.engineReceipt?.appliedAt === 'number'
+        && c6OptedAfter?.cascade?.state === 'committed'
+        && Array.isArray(c6OptedAfter?.cascade?.engineReceipt?.commitTokens)
+        && c6EngineId !== '' && c6EngineDoc?.status === 'answered' && typeof c6BaseRevision === 'number'
+        && c6EngineDoc?.value?.revision === c6BaseRevision + 1
+        && /THE ENGINE MUST HOLD THIS/.test(c6EngineNodes),
+      JSON.stringify({
+        ready: optedLiveReady,
+        status: c6OptedCommit?.status ?? null, partial: c6OptedCommit?.partial ?? null, reason: c6OptedCommit?.reason ?? null,
+        receipt: c6OptedCommit?.engineReceipt ?? null, recordReceipt: c6OptedAfter?.cascade?.engineReceipt ?? null,
+        recordState: c6OptedAfter?.cascade?.state ?? null,
+        engineId: c6EngineId, engineStatus: c6EngineDoc?.status ?? null,
+        revision: [c6BaseRevision ?? null, c6EngineDoc?.value?.revision ?? null], nodes: c6EngineNodes.slice(0, 120),
+        message: String(c6OptedCommit?.message ?? '').slice(0, 160),
+      }).slice(0, 1200))
+    try { optedLive.kill('SIGTERM') } catch { /* gone */ }
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      try { const answer = await fetch('http://127.0.0.1:3788/bridge/health'); if (!answer.ok) break } catch { break }
+      await sleep(150)
+    }
     const { createServer } = await import('node:http')
     let createLooks = 0
     let updateLooks = 0
