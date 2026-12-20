@@ -55,11 +55,12 @@ modules above. The paragraphs below explain the pre-split rationale and no longe
 npm run deploy      # npm run build:foundation + app modules + runtime assembly
 npm run preflight   # the boot gate: bare-import resolution + a 15s live boot (runs before every battery)
 npm run verify:paths  # the path audit + the retired-name guard (24 checks; 25 was the as-filed figure — the +6 of P30 added five rows, corrected 2026-12-18 in the doc review): every path resolves inside the repo, and the declared provident-electron RANGE is proven against the INSTALLED (published) artifact
-npm run check       # the FRESH-PROFILE gate: preflight (live boot) + verify:paths + typecheck + the main suite + corpus-unit (100) + event (15)
+npm run check       # the FRESH-PROFILE gate: preflight (live boot) + verify:paths + typecheck + the main suite + corpus-unit (111) + gnosis-unit (12) + event (15)
 npm run verify:auth # THE CREDENTIAL TIER, MEASURED ON THIS APP (20 rows): the guest tool set (3 provident.* names) vs the bearer's (22) over HTTP, `allowGuest` opt-in, the named 401s
 npm run verify:release # THE 0.3.0 CLAIMS, DECIDED BY MEASUREMENT (44 rows, two boots): FR-22's atomic write/observable refusal, FR-23's three render seams + P30-B1/B2/B3, FR-24's scoped + persisting + audited agent tokens, the unpainted bearer and the named 401s
 npm run verify:panes # the LIVE pointer check: grip drag + zone-strip drag (needs a display)
 npm run verify:gnosis # the LIVE engine check: bridge + status + query + mirrored corpus + the three engine panes + the CRUD family + the fact write/reads, the reverse filters, the UPDATE/DELETE lifecycle and `fact-home` (needs ../Gnosis built at ER-02's `ed6362b`)
+npm run verify:gnosis-unit # the ENGINE-FREE sync rows (12): the stale-precondition arm over a SCRIPTED service — one retry with the fresh revision, a second 409 as `conflict-unresolved`, a refused re-read, and the bounded `conflicts[]` (D-98)
 npm run verify:template # the durable records across THREE boots: the template store + the workspace settings (the default document opens, the saved mode seeds the editor)
 npm run verify:display # the per-document display state (caret/scroll) over MCP + CDP: open, set the caret, switch away and back, assert the restore
 npm run profile:open # profile a document open (get / paint / session / tab timings)
@@ -163,7 +164,9 @@ switch a branch out from under a working copy or strand a stash (which is exactl
 ## Live acceptance
 
 `npm run check` boots the assembled app over stdio and drives only the public MCP surface.
-Its `verify` leg passes **867 checks** and adds **15 event checks** (`npm run verify:event`); `npm run verify:panes` adds the
+Its `verify` leg passes **871 checks** and adds **15 event checks** (`npm run verify:event`) plus the module-half batteries
+`npm run verify:corpus-unit` (**111**, the corpus module's own fake-`ctx` harness) and `npm run verify:gnosis-unit` (**12**, the
+engine-free sync rows — the stale-precondition arm over a scripted service, D-98); `npm run verify:panes` adds the
 **4 live pointer checks**, `npm run verify:template` the **14 third-boot durable-record checks** (the two rows D-70
 made red are green since U7a closed it, and U7b added the fold/restore rows), `npm run verify:display` the **11
 display-state checks** (the 7 base rows + `P30-C1..C4`), `npm run verify:rich` the **217 live UI checks**
@@ -175,10 +178,12 @@ operator's five-step data-loss sequence on the assembled app, and the companion 
 bearer's set, `allowGuest` opt-in, and the named 401s — both lists printed every run), **`npm run verify:release` the 44 checks
 that decide the `0.3.0` claims** (FR-22's atomic write and observable refusal, FR-23's three render seams + `P30-B1/B2/B3`,
 FR-24's scoped/persisting/audited agent credentials, the unpainted bearer and the named 401s — two boots, MCP + CDP + the
-profile's own files), and `npm run verify:gnosis` the **133 live engine checks** (READY, a query, the stream's chunks, the
+profile's own files), and `npm run verify:gnosis` the **135 live engine checks** (132 + the three D-98 rows; READY, a query, the stream's chunks, the
 mirrored corpus answering with a snippet, the pane's painted answer, the audit rows, the wiki/document CRUD family, the three
 engine panes and a UI create→select→delete round trip — each a **single settled answer**, because the tool door
-awaits an async handler):
+awaits an async handler — and, since D-98, a **stale-precondition** arm: an engine-side edit is outrun by the corpus, the sync retries
+ONCE with the engine's fresh revision, the engine's node value becomes the corpus's text, the answer carries
+`conflicts:[{documentId, engineRevision, heldRevision, outcome:'retried'}]` and the next pass is `sent:0`):
 
 ```
 PASS  the sample demo module is absent (foundation build)
@@ -217,14 +222,13 @@ PASS  a valid journal note is appended; an invalid one is refused by the shape
 PASS  the stage reaches get_markdown
 ```
 
-*(The excerpt above is abridged; the authoritative figures are the ones stated above — re-measured `2026-12-18` on the D-95
-unit, sequentially, one instance at a time, on the PUBLISHED `provident-electron@0.3.0`: paths 24/24 · corpus-unit 100 · verify
-869 PASS / 1 FAIL (exit 1) · auth 20 · release 44 (two boots) · cascade-persist 10 · event 15 · panes 4 · display 11 · rich **217**
-(201 + D-95's sixteen) · gnosis 133 · template 14 · `rm -rf profile && npm run check` exit 1 with 893 PASS / 1 FAIL — the one red
-being **D-92 item 3**, still open, at load 1.6–4.6. (The same gate at load 16–19 — two `rustc` builds on the box, not this app's —
-read verify 863/7 and display 9/2, every red a known load-class shape: D-92 item 3, D-93's `realm-timeout` on the audit write and its
-cascade, and D-70/D-77's late-boot-open note race; D-94's crash shape did not reproduce in either reading.) The earlier readings this
-parenthetical used to carry — the `2026-12-18` blind pass's verify 867 / 2 FAIL / rich 201 / check 892 / 2 FAIL, and the
+*(The excerpt above is abridged; the authoritative figures are the ones stated above — re-measured `2026-12-20` on the D-98 unit,
+sequentially, one instance at a time, on the PUBLISHED `provident-electron@0.3.0`: paths 24/24 · corpus-unit 111 · **gnosis-unit 12**
+(the new engine-free battery) · verify 871 PASS / 1 FAIL (exit 1) · auth 20 · release 44 (two boots) · cascade-persist 10 · event 15 ·
+panes 4 · display 11 · rich **217** · gnosis **135** (132 + the three D-98 rows) · template 14 · `rm -rf profile && npm run check`
+exit 1 with **895 PASS / 1 FAIL** — the one red being **D-92 item 3**, still open and identical before and after this unit, at load
+1.30–3.53. **D-92 item 4 and D-94 did not appear** in any leg. The earlier readings this parenthetical used to carry — the
+`2026-12-18` D-96 unit's verify 871 / 1 FAIL / check 893, the `2026-12-18` blind pass's verify 867 / 2 FAIL / rich 201 / check 892 / 2 FAIL, and the
 `2026-12-17` `0.2.1` main 862 · paths 19 · display 7 · rich 195 · auth 14 · release 41 · check exit 0 / 996 PASS — are historical
 and kept as filed.)*
 

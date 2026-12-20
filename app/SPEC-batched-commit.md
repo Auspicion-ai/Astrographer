@@ -72,6 +72,11 @@ irreversible leg to go first.
 2. **Process death mid-commit is unpriced.** Engine wrote, the response (the only carrier of `cursor`/`commitTokens`) is lost, the on-disk
    bundle says `open`, the epoch moved, and a re-commit 409s on the pre-batch `last_seq`. The surface has **no idempotency key**. Adoption
    needs a named recovery probe (`gnosis_fact_get`'s `updated_at`/`last_seq`, or the attestation document's existence) and a defect row.
+   > **D-98 (`2026-12-20`) is this row's smallest live instance, already in shipped code:** a sync write that presents the mirror's held
+   > revision met a 409 the module read as silence (two stores disagreeing, no answer naming it); it is now repaired once and REPORTED
+   > (`conflicts:[{documentId, engineRevision, heldRevision, outcome}]`), which is what a single-document sync can do — the bundle's
+   > `committing`/`intent` state owes that same divergence **per item** (which op landed, which refused, on which base), because a
+   > mid-commit death has no pass to re-read it.
 3. **`dryRun` drift needs a stamp.** A preview built at `revision:7` and committed at `revision:9` is a silently different batch. The preview
    must carry `revision` + `epoch`, and the commit must refuse on a mismatch. `cascade-stale` is rollback-only and would not catch it.
 4. **Who may approve — OPEN, and it gates the write path.** `cascade_commit` takes `{cascadeId, writes}` and collects **no** `caller`, no

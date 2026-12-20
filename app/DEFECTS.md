@@ -5,6 +5,100 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-98 — **HIGH (HOST-SIDE, `astrographer-gnosis`): a 409 on a SYNC write was SILENCE — the engine refused the write (stale `base_revision`, because the mirror presented its OWN revision), the module reported `{sent:0, skipped:[]}` with no reason, the engine kept its text, a second sync answered `sent:0` and did not repair it, and the corpus kept its own: TWO STORES DISAGREED AND NO ANSWER NAMED IT** (found by the F1 falsifier `2026-12-20`; **FIXED in the D98 unit, same day**)
+
+**STATUS `2026-12-20` (D98 unit) — FIXED IN THE LAYER THAT OWNS IT (`gnosisSyncCorpus`/`gnosisSyncDoc` + the answer's shape), MEASURED RED→GREEN AT BOTH LAYERS (engine-free + live READY engine).**
+The mirror's `revision` is the base the next write presents as `body.base_revision`, and **any engine-side write can outrun it**
+(`gnosis_document_update`, a publish that bumps, another consumer). The engine's answer to a stale base is **409 `conflict`**
+("optimistic-concurrency conflict: stale base revision") and it writes **NOTHING** — **the precondition arm is correct and is not
+this defect** (verified three ways, including inside a real `POST /batch` with rollback). The defect is what the module DID with
+the refusal: nothing.
+
+**THE MECHANISM, EXACTLY (this is why the answer carried no reason).** A failure envelope has **no `result` member**
+(`{payload:{method, error:{code, message}}}`, the engine's own V-12 wire vector), and `gnosisResult` read
+`envelope.payload.result` — which is `undefined`, **not `null`**:
+
+```
+old gnosisResult -> undefined | === null? false
+old write path  -> TypeError: Cannot read properties of undefined (reading 'revision')
+```
+
+So the `if (next === null) return null` guard **passed**, `next.revision` **threw**, and `gnosisSyncCorpus`'s per-document rejection
+handler (`function () { /* one document's failure never stops the pass */ }`) **swallowed the throw**. The pass therefore answered a
+clean `{sent:N, skipped:[]}` with **no outcome, no reason and no note**, the mirror never learned the engine's revision, and every
+later pass repeated the same 409 in silence.
+
+**Reproduction — LIVE (the assembled app + the bridge + a READY engine, the pre-fix artifact).** `doc-15` (`D98 Divergent`) was
+mirrored at revision **1**; `gnosis_document_update` then moved the engine to **2** (`{"status":"answered","value":{"id":"doc-15",
+"title":"D98 Divergent","state":"Draft","revision":2}}`); a corpus edit followed. **Ten** consecutive `gnosis_sync` passes answered
+**verbatim**:
+
+```
+{"status":"synced","mirrored":7,"chunks":6,"tombstoned":0,"skipped":[],"sent":0}
+```
+
+and the engine still held **its own** text — the only node of `doc-15` was `{"id":"doc-15/c1","value":"engine side text"}` — while the
+corpus held `# D98\ncorpus is the source of truth`. A second sync answered `{"status":"synced", … "sent":0}` and repaired nothing
+(`quietPasses: 10`, engine still `engine side text`).
+
+**Reproduction — ENGINE-FREE (the deployed artifact, a scripted service).** The scripted engine implements the engine's own rule (a
+base revision that is not the stored one is 409), and the scenario moves the engine's revision behind the mirror:
+
+```
+{"attempts":[{"documentId":"doc-1","baseRevision":1,"answered":"conflict"}],"engineAfter":2,"reads":[]}
+{"sent":0,"nodes":[{"node_id":"d1/c1","kind":"Content","value":"# Retried\nfirst body"}]}
+{"conflicts":null}
+```
+
+— **one** write attempt, **zero** re-reads, `sent:0`, and no `conflicts` member at all.
+
+**Fix (least code, at the module's own write path).**
+1. **`gnosisResult` answers `null` for "no result of any kind"** (`held === undefined ? null : held`), so every `=== null` guard
+   downstream means what it says and an error envelope can no longer throw through a caller.
+2. **The refusal is NAMED**: `gnosisWriteGraph` reads `payload.error.code` and returns `{conflict:true}` for `'conflict'` (`null` stays
+   reserved for "no answer of any kind" — unreachable service, non-envelope body, transport refusal).
+3. **RESOLUTION RULE — the corpus is this deployment's source of truth.** On a conflict the pass **re-reads the engine's current
+   revision on the document read route** (`POST /documents` `getDocument` — never a guess, never a version bump) and **retries the
+   same graph ONCE with that fresh base**, which is what makes the corpus's text land over whatever the engine held.
+4. **A second 409 (or a refused re-read) is `conflict-unresolved`** for that document: the pass **does not count it as sent** and does
+   not adopt a revision the engine refused (so the next pass owes it again rather than believing it landed). A re-read that names the
+   **mirror's own** revision is not retried at all — the same base would meet the same 409.
+5. **The answer carries it**: `conflicts:[{documentId, engineRevision, heldRevision, outcome:'retried'|'unresolved'}]` beside `skipped`
+   (whose meaning is UNCHANGED — a link no `Link` edge was emitted for), **bounded at `conflictBound: 20` per pass with
+   `conflictsDropped` counting the rest** (a crowded pass names its own truncation), plus `conflicts` on the quiet `gnosis-sync` event.
+   An empty `conflicts:[]` is the calm answer, not an absent member: a consumer can tell "no divergence" from "this engine did not report".
+6. **Nothing else moved**: the CHUNK-SET/EDGE-SET/LINK-SET hash guard is untouched, and there is **one** retry then a report — this is
+   not a write-back loop (nothing is read from the engine into the corpus, and the retry count is a constant).
+
+**Rows (red → green, both layers, both runs recorded).** **`verify:gnosis-unit` (NEW battery, engine-free, 12 rows): red 11 → green 12.**
+The eleven red rows are the whole defect: no `conflicts` member (`{"conflicts":null}`), no retry (`reads:[]` between the two attempts),
+`sent:0` for a document whose write the engine refused, `conflicts` unbounded/absent, and an unresolved conflict indistinguishable from a
+clean pass. Green: the retry happens **once** with the fresh revision (`[{base:1,conflict},{base:2,ok}]`); the answer names
+`{documentId, engineRevision, heldRevision, outcome:'retried'}` (exactly those four keys); a second 409 is `unresolved` with two
+attempts and `sent:0`; a refused re-read is `unresolved` with `engineRevision:null` and **one** attempt; a re-read naming the mirror's own
+revision is `unresolved` with one attempt; `conflicts:[]` on the 200 path and on a quiet re-sync (the hash guard still sends nothing);
+`conflicts` is capped at 20 with `conflictsDropped:3` for a 23-document crowd. **`verify:gnosis` (live READY engine): red 3 → green 3**
+(135 rows total, 132 + 3). The live green answer is the divergence named and repaired on a real engine:
+
+```
+{"status":"synced","mirrored":7,"chunks":6,"tombstoned":0,"skipped":[],"sent":1,
+ "conflicts":[{"documentId":"doc-15","engineRevision":2,"heldRevision":1,"outcome":"retried"}],
+ "conflictBound":20,"conflictsDropped":0}
+```
+
+with the engine now holding `{"id":"d98-divergent/c1","value":"# D98\ncorpus is the source of truth"}` and the next pass
+`{"status":"synced", … "sent":0,"conflicts":[],"conflictBound":20,"conflictsDropped":0}`.
+**Layer (RCA-12):** the unit battery proves the envelope (tool answer + the scripted engine's own precondition rule); the live battery
+proves the ASSEMBLED app against a READY engine (the engine's stored node value is read back with `includeValue`), which is the only
+layer where "the two stores agree again" is a measurement.
+**Adversarial (recorded, read-only hunt over the fix):** (a) a conflict on the **create** path's follow-up write takes the same one
+retry; (b) a re-read naming the mirror's own revision does **not** retry (no loop on a misbehaving engine); (c) a refusal with a
+**different** code (404 `not_found` after an out-of-band engine delete) is still the pre-existing silent arm — the code, not the HTTP
+status, is the discriminator, and the delete-heal path (`gnosis_document_delete` forgets the mirror row) is unchanged; (d) a top-level
+host `{code}` body (bridge refusal) is not an engine conflict and stays `null`; (e) a malformed success envelope is still adopted at the
+base revision (the next write would 409 and self-heal); (f) `conflictsDropped` counts **documents** and one row is emitted per document
+per pass, so it cannot under-count.
+
 ## D-96 — **HIGH (HOST-SIDE, `astrographer-corpus`): `cascade_commit` APPLIES a write it never PRE-IMAGED, and `cascade_rollback` answers `rolled-back` anyway — the leg the batched-commit proposal called "the safe one"** (found by the `SPEC-batched-commit` critique `2026-12-20`; **FIXED in the D96 unit, same day**)
 
 **STATUS `2026-12-20` (D96 unit) — FIXED IN THE LAYER THAT OWNS IT (the tool's own door), FIXED BY REFUSAL, MEASURED RED→GREEN.**
@@ -279,6 +373,10 @@ is filed with every measurement so the hygiene pass can TDD it.
    body, so the needle (`markdown import`, the seed's words) is absent and the find/replace is legitimately `empty`. It is a ROW/ROUTE
    question, not this unit's: the D96 unit touches neither the editor nor `setBody`'s writers. *(Load was 0.75 — this is NOT the
    D-83/D-84/D-85/D-90 load class, and **D-94 did not reproduce** in either leg of the gate.)*
+   **RE-MEASURED `2026-12-20` (the D98 unit's gate, load 1.30–1.85): the SAME single red, third distinct body text** —
+   `{"replaced":{"status":"empty","documents":[]},"body":"The renderer graph, the main-process services and the persistence seams.\nAppended by the tool."}`
+   — so the row's redness tracks the profile's HISTORY (which earlier row's edit stands in `architecture`), never this unit: `verify`
+   read **871 PASS / 1 FAIL** before and after D-98, and D-98 touches neither the editor, `setBody` nor that row.
 4. **And the FIFTH row of that run was environmental:** `no reply inside ~3000 ms marks the engine UNAVAILABLE with reason no-reply`
    read `engineState:'unavailable'`, `engineReason:'no-reply'`, `answeredAfterMs:1901`, `elapsedMs:6957` on a box at **load average
    14.9** — D-83/D-84/D-85/D-90's load class (the same run's `D-83` NOTE measured the cluster timeout at 5989 ms).

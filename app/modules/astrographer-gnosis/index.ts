@@ -50,8 +50,20 @@
 // `NextSection` along the chain, `DocChild` where the ledger's `headingPath` nests, one `Link` per `links[]` entry to the
 // TARGET'S HEAD CHUNK, **skipping an unresolved target** (a BROKEN link makes the whole document UNPUBLISHABLE,
 // `gnosis.md:647`), exactly one `DocHead`/one `DocEnd` (the engine refuses any other count), and **no `body` node**. The
-// sync's answer names the census it built (`chunks`, `tombstoned`, `skipped`, `sent`), and its hash guard covers the chunk
-// set + the link set + the resolution, not `body|title`.
+// sync's answer names the census it built (`chunks`, `tombstoned`, `skipped`, `sent`) **and the stale-precondition answers it
+// met (`conflicts` — D-98, beside `skipped`, bounded at 20 with `conflictBound`/`conflictsDropped`)**, and its hash guard
+// covers the chunk set + the link set + the resolution, not `body|title`.
+//
+// **D-98: THE TWO-STORE DIVERGENCE IS NAMED, AND REPAIRED ONCE.** The mirror's `revision` is the base the next write presents
+// as `body.base_revision`, and ANY engine-side write (`gnosis_document_update`, a publish that bumps, another consumer) can
+// outrun it. The engine's answer to a stale base is a 409 `conflict` and it writes NOTHING, so before this unit the module
+// read it as "no result": the pass answered `{sent:N, skipped:[]}` with no reason, the engine kept its own text, a second
+// pass answered `sent:0`, and the corpus kept its own — two stores disagreeing and no answer naming it. The resolution rule
+// is that **the corpus is this deployment's source of truth**: on a `conflict` the pass re-reads the engine's CURRENT revision
+// on the document read route and retries the same graph ONCE with that fresh base; a second 409 (or a refused re-read) is
+// `conflict-unresolved` for that document, it is NOT counted as sent, and every answer carries the named conflict
+// (`{documentId, engineRevision, heldRevision, outcome:'retried'|'unresolved'}`). One retry, then report — never a write-back
+// loop, and never a weakened hash guard.
 //
 // **NO SECOND AUDIT RECORD** (U4's finding, and the review's §3 U5 invariant flag). The app's gnosis tools wrote its
 // `queryAudit` RING; that ring is the SECOND writer of the one audit record and dies with the app at U6. The ONE record is
@@ -235,8 +247,14 @@ const entry = `function (ctx) {
       try { return JSON.parse(answer.body); } catch (error) { return null; }
     }).catch(function () { return null; });
   }
+  // **A FAILURE ENVELOPE HAS NO \`result\` MEMBER, AND \`undefined\` IS NOT \`null\` (D-98's mechanism).** A refusal arrives as
+  // \`{payload:{method, error:{code,message}}}\` — \`payload.result\` is absent, not null — so returning it raw answered
+  // \`undefined\` to every \`=== null\` guard downstream, and \`undefined.revision\` threw a TypeError that the pass's
+  // per-document handler swallowed: that is WHY a refused sync write answered \`{sent:N}\` with no reason and the mirror never
+  // learned. The reader answers \`null\` for "no result of any kind", so each caller's \`=== null\` means what it says.
   function gnosisResult(envelope) {
-    return envelope && envelope.payload ? envelope.payload.result : null;
+    var held = envelope && envelope.payload ? envelope.payload.result : null;
+    return held === undefined ? null : held;
   }
   function gnosisEnsureWiki() {
     if (gnosisMirror.wiki !== null) return Promise.resolve(gnosisMirror.wiki);
@@ -395,6 +413,16 @@ const entry = `function (ctx) {
     for (i = 0; i < linksList.length; i++) parts.push('l:' + String(linksList[i]));
     return hashOf(parts.join('|'));
   }
+  // **D-98: THE ENGINE'S STALE-PRECONDITION ANSWER, NAMED RATHER THAN SWALLOWED.** A failure envelope carries
+  // \`{payload:{method, error:{code, message}}}\` (the engine's own V-12 wire vector: \`code:'conflict'\`, "optimistic-concurrency
+  // conflict: stale base revision"), and every non-result used to collapse into \`null\` — indistinguishable from "the engine
+  // was unreachable" and from "the write landed". The code is what tells the ONE arm the sync can repair (a stale base) from
+  // the arms it cannot.
+  function gnosisErrorOf(envelope) {
+    var held = envelope && envelope.payload && envelope.payload.error ? envelope.payload.error : null;
+    if (held === null || typeof held !== 'object') return { code: '', message: '' };
+    return { code: typeof held.code === 'string' ? held.code : '', message: typeof held.message === 'string' ? held.message : '' };
+  }
   function gnosisWriteGraph(documentId, baseRevision, doc, plan) {
     var key = gnosisGraphKey(doc, documentId, plan);
     return gnosisCall('/documents/' + encodeURIComponent(documentId) + '/update', 'POST', {
@@ -402,12 +430,53 @@ const entry = `function (ctx) {
       args: { caller: 'astrographer', documentId: documentId, body: { base_revision: baseRevision, graph: gnosisWireGraph(plan), title: doc.title, tags: doc.tags || [] } },
     }).then(function (updated) {
       var next = gnosisResult(updated);
-      if (next === null) return null;
+      if (next === null) {
+        // THE REFUSAL IS A NAMED OUTCOME (null stays reserved for "no answer of any kind": an unreachable service, a body
+        // that is not an envelope, a transport refusal).
+        if (gnosisErrorOf(updated).code === 'conflict') return { conflict: true };
+        return null;
+      }
       return { revision: typeof next.revision === 'number' ? next.revision : baseRevision, key: key };
     });
   }
+  // **THE ONE REPAIR THE SYNC IS ENTITLED TO (D-98), AND ITS RESOLUTION RULE.**
+  // RESOLUTION RULE: **the corpus is this deployment's source of truth.** The engine's document is a PROJECTION of the
+  // corpus, so when the engine's stored revision is ahead of the mirror's, the STALE PARTY is the mirror's bookkeeping — not
+  // the document. The pass therefore re-reads the engine's current revision on the document READ route (never a guess, never
+  // a version bump) and retries the SAME graph ONCE with that fresh base, which is what makes the corpus's text land over
+  // whatever the engine held. ONE retry, then the divergence is REPORTED: a second 409 (or a re-read that refuses) is
+  // \`conflict-unresolved\` for that document, it is NOT counted as sent, and the answer carries
+  // \`{documentId, engineRevision, heldRevision, outcome}\`. This is not a write-back loop: nothing is read from the engine
+  // into the corpus, the retry count is a constant, and a re-read that names the mirror's OWN revision is not retried (the
+  // same base would meet the same 409).
+  var SYNC_CONFLICT_BOUND = 20;
+  function gnosisEngineRevision(documentId) {
+    return gnosisCall('/documents', 'POST', { method: 'getDocument', args: { documentId: documentId } }).then(function (read) {
+      var current = gnosisResult(read);
+      return current !== null && typeof current.revision === 'number' ? current.revision : null;
+    });
+  }
+  // \`null\` = nothing was written and nothing is worth naming (unchanged behaviour for every non-conflict failure);
+  // \`{revision, key}\` = the graph landed; \`{conflict:{documentId, engineRevision, heldRevision, outcome}}\` = the engine
+  // refused, and (on \`retried\`) its next revision + key are beside it.
+  function gnosisSyncWrite(documentId, baseRevision, doc, plan) {
+    return gnosisWriteGraph(documentId, baseRevision, doc, plan).then(function (written) {
+      if (written === null || written.conflict !== true) return written;
+      return gnosisEngineRevision(documentId).then(function (engineRevision) {
+        var named = { documentId: documentId, engineRevision: engineRevision, heldRevision: baseRevision, outcome: 'unresolved' };
+        if (engineRevision === null || engineRevision === baseRevision) return { conflict: named };
+        return gnosisWriteGraph(documentId, engineRevision, doc, plan).then(function (again) {
+          if (again === null || again.conflict === true) return { conflict: named };
+          named.outcome = 'retried';
+          return { revision: again.revision, key: again.key, conflict: named };
+        });
+      });
+    });
+  }
   // ONE DOCUMENT'S PASS. The answer is always a row (the census is computed first so a sync with no engine still reports
-  // what the next pass would send), and \`sent\` says whether this pass WROTE.
+  // what the next pass would send), and \`sent\` says whether this pass WROTE. **A REFUSED WRITE IS NOT A SILENT ONE (D-98):
+  // a row carries \`conflict\` (the named stale-precondition answer) whenever the engine would not take the graph, and a
+  // document the pass could not land is NEVER counted as sent.**
   function gnosisSyncDoc(wikiId, doc) {
     var held = gnosisMirror.docs[doc.id];
     var engineId = held && typeof held.documentId === 'string' && held.documentId !== '' ? held.documentId : null;
@@ -424,8 +493,12 @@ const entry = `function (ctx) {
         // THE GRAPH IS BUILT AGAIN with the id the ENGINE minted: the node \`document_id\` and the two sentinel coordinates
         // are the engine's, while the node IDS stay the corpus's chunkIds.
         var fresh = gnosisGraph(doc, document.document_id);
-        return gnosisWriteGraph(document.document_id, document.revision || 0, doc, fresh).then(function (written) {
-          if (written !== null) {
+        return gnosisSyncWrite(document.document_id, document.revision || 0, doc, fresh).then(function (written) {
+          if (written === null) return row;
+          if (written.conflict) row.conflict = written.conflict;
+          // A REVISION IS ADOPTED ONLY WHEN THE ENGINE ACCEPTED THE WRITE: an unresolved conflict leaves the mirror where it
+          // stood, so the NEXT pass owes the document again instead of believing its text landed.
+          if (typeof written.revision === 'number') {
             gnosisMirror.docs[doc.id] = { documentId: document.document_id, revision: written.revision, hash: written.key };
             row.sent = true;
           }
@@ -433,8 +506,10 @@ const entry = `function (ctx) {
         });
       });
     }
-    return gnosisWriteGraph(engineId, held.revision, doc, plan).then(function (written) {
-      if (written !== null) {
+    return gnosisSyncWrite(engineId, held.revision, doc, plan).then(function (written) {
+      if (written === null) return row;
+      if (written.conflict) row.conflict = written.conflict;
+      if (typeof written.revision === 'number') {
         held.revision = written.revision;
         held.hash = written.key;
         row.sent = true;
@@ -461,22 +536,30 @@ const entry = `function (ctx) {
   // the edge — the hash covers the resolution, so it cannot be skipped silently for ever.
   function gnosisSyncCorpus() {
     return gnosisEnsureWiki().then(function (wikiId) {
-      if (!wikiId) return { census: gnosisCensus(), sent: 0 };
+      if (!wikiId) return { census: gnosisCensus(), sent: 0, conflicts: [], conflictsDropped: 0 };
       var ids = Object.keys(byId).sort();
       var chain = Promise.resolve();
       var sent = 0;
+      var conflicts = [];
+      var dropped = 0;
       for (var i = 0; i < ids.length; i++) (function (id) {
         chain = chain.then(function () {
           return gnosisSyncDoc(wikiId, byId[id]).then(function (row) {
             if (row && row.sent === true) sent += 1;
+            // THE DIVERGENCE IS CARRIED, NOT SWALLOWED (D-98): one row per document the engine refused, bounded at
+            // SYNC_CONFLICT_BOUND so a pass that conflicts on hundreds of documents cannot cross the host's body limit —
+            // and what the bound drops is COUNTED (\`conflictsDropped\`), never silently discarded.
+            if (row && row.conflict) {
+              if (conflicts.length < SYNC_CONFLICT_BOUND) conflicts.push(row.conflict); else dropped += 1;
+            }
           }, function () { /* one document's failure never stops the pass; a later pass retries it */ });
         });
       })(ids[i]);
       // **THE CENSUS IS TAKEN AFTER THE PASS**, so \`skipped\` names what a LATER pass still owes rather than what this one
       // planned before its own writes (a target mirrored mid-pass resolves, and must not be reported as still skipped).
       // It asks the engine for nothing: the counts are the ledgers' and the mirror's.
-      return chain.then(function () { return { census: gnosisCensus(), sent: sent }; });
-    }, function () { return { census: gnosisCensus(), sent: 0 }; });
+      return chain.then(function () { return { census: gnosisCensus(), sent: sent, conflicts: conflicts, conflictsDropped: dropped }; });
+    }, function () { return { census: gnosisCensus(), sent: 0, conflicts: [], conflictsDropped: 0 }; });
   }
 
   // ---- THE QUERY'S PROVENANCE, WITHOUT A SECOND AUDIT RECORD -------------------------------------------------------
@@ -773,6 +856,13 @@ const entry = `function (ctx) {
     // The census is the mirror's, so it answers even when the engine is unreachable (then \`sent\` is 0 and \`mirrored\` says so).
     var census = pass !== null ? pass.census : gnosisCensus();
     var mirrored = Object.keys(gnosisMirror.docs).length;
+    // \`conflicts\` — **THE STALE-PRECONDITION ANSWERS THIS PASS MET (D-98)**, beside \`skipped\` and with a DIFFERENT meaning:
+    // a \`skipped\` row is a LINK no \`Link\` edge was emitted for (a census of the mirror, engine-free), while a \`conflicts\` row
+    // is a WRITE the ENGINE refused, \`{documentId, engineRevision, heldRevision, outcome:'retried'|'unresolved'}\`. Bounded at
+    // SYNC_CONFLICT_BOUND (20) per pass, \`conflictBound\` states that cap and \`conflictsDropped\` counts what it dropped, so a
+    // crowded pass names its own truncation. An empty list is the calm answer, not an absent member: a consumer can tell
+    // "no divergence" from "this engine did not report".
+    var conflicts = pass !== null && isList(pass.conflicts) ? pass.conflicts : [];
     var answer = {
       status: 'synced',
       mirrored: mirrored,
@@ -780,8 +870,11 @@ const entry = `function (ctx) {
       tombstoned: census.tombstoned,
       skipped: census.skipped,
       sent: pass !== null ? pass.sent : 0,
+      conflicts: conflicts,
+      conflictBound: SYNC_CONFLICT_BOUND,
+      conflictsDropped: pass !== null && typeof pass.conflictsDropped === 'number' ? pass.conflictsDropped : 0,
     };
-    try { ctx.events.emit('gnosis-sync', { documents: mirrored, chunks: answer.chunks, tombstoned: answer.tombstoned, skipped: answer.skipped.length, sent: answer.sent }, { quiet: true }); } catch (error) { /* best effort */ }
+    try { ctx.events.emit('gnosis-sync', { documents: mirrored, chunks: answer.chunks, tombstoned: answer.tombstoned, skipped: answer.skipped.length, sent: answer.sent, conflicts: answer.conflicts.length }, { quiet: true }); } catch (error) { /* best effort */ }
     return answer;
   });
 

@@ -593,6 +593,60 @@ try {
     if (c1bId !== '') await corpusCall('delete_document', { documentId: c1bId })
     if (c1bBrokenId !== '') await corpusCall('delete_document', { documentId: c1bBrokenId })
 
+    // ---- D98 (`DEFECTS.md` D-98): THE TWO-STORE DIVERGENCE, NAMED BY THE ANSWER --------------------------------------
+    // THE MEASURED DEFECT: the sync presented the MIRROR's held revision as `base_revision`, so an engine-side write that
+    // outran the mirror made the next sync's write a 409 `conflict`. The module read the refusal as "no result", the engine
+    // kept its OWN text, the pass answered `{sent:N, skipped:[]}` with no reason, a second pass answered `sent:0`, and the
+    // corpus still held its own: two stores disagreeing with no answer naming it. This block forces exactly that divergence
+    // on a live engine (`gnosis_document_update` moves the document's revision behind the mirror, then a corpus edit), and
+    // pins the three things the fix owes: the retry (once, with the FRESH revision), the corpus's text landing in the engine,
+    // and the answer CARRYING the conflict with both revisions — plus a `sent:0` second pass (no write-back loop).
+    const d98Made = await corpusCall('create_document', { title: 'D98 Divergent', folder: 'Guides' })
+    const d98Id = d98Made?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: d98Id, body: '# D98\nfirst body' })
+    await sleep(1_000)
+    for (let attempt = 0; attempt < 12 && (await engineDocByTitle('D98 Divergent')) === ''; attempt += 1) { await syncNow(); await sleep(400) }
+    const d98EngineId = await engineDocByTitle('D98 Divergent')
+    const d98Held = ((await corpusCall('rag_get_document', { documentId: d98Id }))?.document?.chunks ?? [])
+      .filter((chunk) => typeof chunk.hash === 'string' && chunk.hash !== '')[0]?.chunkId ?? ''
+    await syncNow()
+    const d98HeldRevision = (await engineCall('gnosis_document_get', { documentId: d98EngineId }))?.value?.revision
+    // THE ENGINE-SIDE EDIT, through the module's own CRUD route: the engine's revision moves; the corpus mirror is not told.
+    const d98EngineEdit = d98EngineId === '' ? { status: 'refused' } : await engineCall('gnosis_document_update', { documentId: d98EngineId, body: 'engine side text' })
+    const d98EngineAfter = d98EngineEdit?.value?.revision
+    // THE CORPUS EDIT + THE SYNC: the corpus is this deployment's source of truth, so its text must land, and the pass that
+    // meets the stale precondition must SAY SO. The first pass may run before the corpus delta lands (the mirror is fed by
+    // `corpus-changed`), so the loop stops at the answer that either wrote or named a conflict — and both are recorded.
+    await corpusCall('edit_set_content', { documentId: d98Id, body: '# D98\ncorpus is the source of truth' })
+    await sleep(1_000)
+    let d98Sync = null
+    let d98SyncQuiet = 0
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      d98Sync = await syncNow()
+      if ((d98Sync?.sent ?? 0) > 0 || (d98Sync?.conflicts ?? []).length > 0) break
+      d98SyncQuiet += 1
+      await sleep(400)
+    }
+    const d98Row = (d98Sync?.conflicts ?? []).find((row) => row?.documentId === d98EngineId) ?? null
+    const d98Nodes = ((await walkLive('gnosis_nodes', 100, true)).items ?? []).filter((node) => node.documentId === d98EngineId)
+    const d98Kept = d98Nodes.find((node) => node.nodeId === d98Held)
+    check('D98: an engine-side edit outruns the mirror (the engine\'s revision moves, the mirror\'s does not), and the pass that meets the stale precondition NAMES it — {documentId, engineRevision, heldRevision, outcome:\'retried\'} — instead of swallowing the 409',
+      d98EngineId !== '' && d98Held !== '' && typeof d98HeldRevision === 'number'
+        && typeof d98EngineAfter === 'number' && d98EngineAfter > d98HeldRevision
+        && d98Row !== null && d98Row.engineRevision === d98EngineAfter && d98Row.heldRevision === d98HeldRevision
+        && d98Row.outcome === 'retried' && (d98Sync?.conflicts ?? []).length === 1,
+      JSON.stringify({ engineId: d98EngineId, heldRevision: d98HeldRevision, engineRevision: d98EngineAfter, quietPasses: d98SyncQuiet, sync: d98Sync, edit: d98EngineEdit }).slice(0, 420))
+    check('D98: the retry LANDS the corpus\'s text (the engine holds the corpus\'s chunk value, not the engine-side text), so the two stores agree again',
+      d98Row !== null && d98Kept !== undefined && d98Kept.value === '# D98\ncorpus is the source of truth' && d98Sync?.sent >= 1,
+      JSON.stringify({ node: d98Kept ?? null, nodes: d98Nodes.map((node) => ({ id: node.nodeId, value: node.value })), sent: d98Sync?.sent ?? null }).slice(0, 420))
+    const d98Second = await syncNow()
+    check('D98: the pass AFTER the retry sends nothing (`sent:0`, no conflict) — ONE retry, then the mirror has adopted the engine\'s revision; it is not a write-back loop',
+      d98Second?.status === 'synced' && d98Second.sent === 0 && (d98Second.conflicts ?? []).length === 0
+        && typeof d98Second.conflictBound === 'number',
+      JSON.stringify({ second: d98Second }).slice(0, 320))
+    if (d98EngineId !== '') await engineCall('gnosis_document_delete', { documentId: d98EngineId })
+    if (d98Id !== '') await corpusCall('delete_document', { documentId: d98Id })
+
     // ---- C3 (`SPEC-impact-cascade` §4): THE CHUNK BASIS AGAINST A LIVE ENGINE ------------------------------------------
     // The one place the ENGINE half of the impact answer is measurable: `rag_impact {basis:[…]}` asks
     // `module:astrographer-corpus.chunk-impact-request` and `astrographer-gnosis` answers

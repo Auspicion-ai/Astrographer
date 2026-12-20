@@ -1,3 +1,76 @@
+## HUNDRED-AND-FIFTY-FIRST UPDATE — **D-98 CLOSED: a 409 on a sync write is a NAMED outcome — the module used to swallow the engine's stale-precondition refusal (a TypeError inside a `=== null` guard that never matched) while the engine kept its own text and the corpus kept its own, and the sync answered `{sent:0, skipped:[]}` as if all were well** (2026-12-20)
+
+**The unit.** One host-side `HIGH` in shipped code, found by the F1 falsifier and fixed tests-first at both layers. **The two-store
+divergence:** `gnosisSyncCorpus`/`gnosisSyncDoc` presented the **mirror's held revision** as `body.base_revision`, so **any engine-side
+write that outran the mirror** made the next sync's write a **409 `conflict`** ("optimistic-concurrency conflict: stale base revision").
+**The precondition arm itself is correct and was never the defect** — 409 at the op, and nothing written (verified three ways, including
+inside a real `POST /batch` with rollback). The defect was the module's reading of the refusal.
+
+**1 — THE MECHANISM (why the answer carried no reason).** A failure envelope has no `result` member —
+`{payload:{method, error:{code,message}}}`, the engine's own V-12 wire vector — and `gnosisResult` returned
+`envelope.payload.result`, i.e. **`undefined`, not `null`**. The write path's `if (next === null) return null;` guard therefore **passed**,
+`next.revision` **threw**, and the pass's per-document rejection handler swallowed the throw. Measured on the deployed artifact:
+
+```
+old gnosisResult -> undefined | === null? false
+old write path  -> TypeError: Cannot read properties of undefined (reading 'revision')
+```
+
+**2 — THE DIVERGENCE, MEASURED VERBATIM (live: the assembled app, the bridge, a READY engine, the pre-fix artifact).** `doc-15`
+(`D98 Divergent`) mirrored at revision **1**; `gnosis_document_update` moved the engine to **2**; a corpus edit followed; **ten**
+consecutive passes answered
+
+```
+{"status":"synced","mirrored":7,"chunks":6,"tombstoned":0,"skipped":[],"sent":0}
+```
+
+with the engine still holding **its own** text (`{"id":"doc-15/c1","value":"engine side text"}`) while the corpus held
+`# D98\ncorpus is the source of truth`; a second sync answered `{"status":"synced", … "sent":0}` and repaired nothing. The engine-free
+harness (a scripted service implementing the engine's own precondition rule) shows the same hole at the envelope layer:
+`{"attempts":[{"documentId":"doc-1","baseRevision":1,"answered":"conflict"}],"engineAfter":2,"reads":[]}`,
+`{"sent":0,"nodes":[{"node_id":"d1/c1","value":"# Retried\nfirst body"}]}`, `{"conflicts":null}` — **one** attempt, **zero** re-reads.
+
+**3 — THE FIX AND THE RESOLUTION RULE.** `gnosisResult` now answers `null` for "no result of any kind", so an error envelope can no
+longer throw through a caller; `gnosisWriteGraph` reads `payload.error.code` and names `conflict` (`null` stays reserved for "no answer at
+all"); and **the resolution rule is stated in the code: the corpus is this deployment's source of truth.** On a conflict the pass
+**re-reads the engine's current revision on the document read route** and **retries the same graph ONCE** with that fresh base — the
+corpus's text lands over whatever the engine held. A **second** 409 (or a **refused re-read**) is **`conflict-unresolved`** for that
+document: not counted as sent, no revision adopted (the next pass owes it again), and named in the answer. A re-read that names the
+mirror's **own** revision is not retried at all. The hash guard is untouched, and there is **one** retry then a report — not a write-back
+loop.
+
+**4 — THE ANSWER'S SHAPE.** `conflicts:[{documentId, engineRevision, heldRevision, outcome:'retried'|'unresolved'}]` sits beside
+`skipped` (**whose meaning is unchanged**), bounded at **`conflictBound: 20`** per pass with **`conflictsDropped`** counting what the cap
+drops; the quiet `gnosis-sync` event carries the count. `conflicts:[]` is the calm answer, not an absent member.
+
+**5 — THE ROWS (red → green, both layers).** `verify:gnosis-unit` — **a NEW engine-free battery (12 rows)**: **TestWriter red 11** (no
+`conflicts` member, no re-read between the attempts, `sent:0` for a refused write, no bound, `unresolved` indistinguishable from a clean
+pass) → **Implementer green 12**. `verify:gnosis` — **red 3 → green 3** (132 → **135** rows). The live green answer:
+
+```
+{"status":"synced","mirrored":7,"chunks":6,"tombstoned":0,"skipped":[],"sent":1,
+ "conflicts":[{"documentId":"doc-15","engineRevision":2,"heldRevision":1,"outcome":"retried"}],
+ "conflictBound":20,"conflictsDropped":0}
+```
+
+with the engine now holding `{"id":"d98-divergent/c1","value":"# D98\ncorpus is the source of truth"}` and the next pass
+`"sent":0,"conflicts":[]`.
+
+**5b — THE GATE (`2026-12-20`, sequentially from `app/`, one instance at a time, every instance shut down, load 1.30–3.53).**
+typecheck clean; `verify:paths` **24/24**; `verify:corpus-unit` **111/111**; **`verify:gnosis-unit` 12/12 (the NEW battery)**;
+`verify` **871 PASS / 1 FAIL**; `verify:auth` **20/20**; `verify:release` **44/44** (two boots); `verify:cascade-persist` **10/10**;
+`verify:event` **15/15**; `verify:panes` **4/4**; `verify:display` **11/11**; `verify:rich` **217/217**; `verify:gnosis` **135/135**
+(132 + the three D-98 rows, on a READY engine); `verify:template` **14/14**; and the final leg `rm -rf profile && npm run check` →
+**895 PASS / 1 FAIL** (paths 24 + verify 871 + corpus-unit 111 + **gnosis-unit 12** + event 15, exit 1). **The ONE red is not this
+unit's:** `rag_replace_in_corpus rewrites the corpus` — `{"replaced":{"status":"empty","documents":[]},"body":"The renderer graph, the
+main-process services and the persistence seams.\nAppended by the tool."}` — is **D-92 item 3**, identical before and after this unit
+(`verify` read 871 PASS / 1 FAIL in both legs), and re-measured into D-92's item 3 with today's third distinct body text. **D-92 item 4
+did not appear** (the engine leg read 135/135) and **D-94 did not reproduce** in any leg.
+
+**6 — THE DOCS, IN THE SAME PASS.** `DEFECTS.md` **D-98** carries the mechanism, both reproductions, the resolution rule, the row sets
+and the adversarial findings; `SPEC-batched-commit.md` **§4.2** records that this is the divergence the bundle's `committing`/`intent`
+state owes **per item**; `FEATURE-MATRIX` and `README` carry the new tallies and the new battery.
+
 ## HUNDRED-AND-FIFTIETH UPDATE — **D-96/D-97 CLOSED: a cascade commit may only name the bundle's OWN items (a foreign write used to land with no pre-image while the rollback answered `rolled-back` anyway), an empty batch is refused instead of committing nothing "successfully", and the operator's Commit control sends the bundle's items instead of the hard-coded `writes: []`** (2026-12-20)
 
 **The unit.** Two LANDED defects found by the `SPEC-batched-commit` critique, both `HIGH`, both host-side in `astrographer-corpus`, and both at `cascade_commit`'s door — the door `SPEC-batched-commit.md` §4.1 argued FROM ("the corpus leg is reversible"). It was not.
