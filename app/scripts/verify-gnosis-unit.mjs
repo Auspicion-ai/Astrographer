@@ -54,7 +54,7 @@ function createHarness(options = {}) {
   const reads = []         // every getDocument read: {documentId, answered}
   const docs = new Map()   // the engine's store: documentId → {document_id, wiki_id, title, revision, state, tags, author, body}
   const conflictFor = new Set(options.conflictFor ?? [])
-  const policy = { readRefused: options.readRefused === true, unreachable: false, authRefused: false }
+  const policy = { readRefused: options.readRefused === true, unreachable: false, authRefused: false, writeRefused: false }
   const batchScript = []   // queued literal answers for the `POST /batch` arm (scriptBatch)
   let nextDoc = 0
   let opSeq = 0
@@ -235,6 +235,9 @@ function createHarness(options = {}) {
     const method = typeof payload.method === 'string' ? payload.method : ''
     const args = payload.args && typeof payload.args === 'object' ? payload.args : {}
     if (policy.unreachable) return { status: 'refused', reason: 'service-unreachable', message: 'the scenario took the engine away' }
+    // A WRITE THE ENGINE REFUSED while the SERVICE still answers (the arm §10.2's `sync-failed` needs: the wiki is there, the
+    // status route is there, and the write is the thing that failed).
+    if (policy.writeRefused && (method === 'createDocument' || method === 'updateDocument')) return { status: 'refused', reason: 'service-unreachable', message: 'the scenario refuses the write' }
     // THE 401 ARM: the route requires the boot's Bearer token; a missing/wrong one is `401 {code:'unauthenticated'}` (§1.1).
     if (policy.authRefused) return answered(401, { code: 'unauthenticated', message: 'a valid Bearer token is required' })
     // **THE `/batch` ARM DISPATCHES BEFORE THE METHOD BRANCH** (SPEC-batched-commit §8, second baseline fact): a batch body
@@ -370,6 +373,7 @@ function createHarness(options = {}) {
     setConflictFor: (documentId) => conflictFor.add(documentId),
     setReadRefused: (value) => { policy.readRefused = value === true },
     setUnreachable: (value) => { policy.unreachable = value === true },
+    setWriteRefused: (value) => { policy.writeRefused = value === true },
     setAuthRefused: (value) => { policy.authRefused = value === true },
     // THE SESSION'S ROLES (the ceiling) and the shell's policy answers (§10.1).
     setRoles: (roles) => {
@@ -380,6 +384,8 @@ function createHarness(options = {}) {
     },
     setPolicyPeer: (peer) => { policyPeer = peer },
     policyAsks: () => policyAsks.slice(),
+    // THE BUS, FROM THE TEST'S SIDE: the corpus's own prepare ask, verbatim (§10.2).
+    emit: (data) => { for (const fn of listeners.get('module:astrographer-corpus.chunk-impact-request') ?? []) fn({ name: 'module:astrographer-corpus.chunk-impact-request', data }) },
     events: () => events.slice(),
   }
 }
@@ -887,6 +893,79 @@ const BATCH_OPS = [BATCH_OP_CREATE, BATCH_OP_FACT, BATCH_OP_ONTOLOGY]
       && created.code === 200 && created.body?.payload?.valid === true && Array.isArray(created.body.payload.results) && created.body.payload.results.length === 1
       && previewKeys === 'results,valid',
     short({ offAllowlist, staleBase, created, previewKeys }))
+}
+
+// ---- PREP: THE PREPARE ANSWER (`SPEC-batched-commit` §10.2) — COORDINATES, A BOUNDED SYNC, ONE RE-READ --------------
+// The corpus asks this module (the mirror's owner) for the bundle's coordinates before it commits. Three rows: the answer IS
+// the mirror's bookkeeping (no engine call when everything is mirrored); a bounded sync honours BOTH of the ask's bounds and
+// reports what it did; and a write the engine refused is `sync-failed` naming the document, never a quiet success.
+const prepareAskOf = (documents, sync) => ({ kind: 'batch-preview', phase: 'prepare', requestId: 'prep-h', documents, sync })
+const prepareReplyOf = (harness) => {
+  const rows = harness.events().filter((row) => row.name === 'module:astrographer-gnosis.chunk-impact-reply' && row.data && row.data.phase === 'prepare')
+  return rows.length === 0 ? null : rows[rows.length - 1].data
+}
+const askPrepare = async (harness, documents, sync) => {
+  const listeners = harness.events() // no-op read (the events are recorded by emit)
+  void listeners
+  return null
+}
+{
+  // A MIRRORED CORPUS ANSWERS THE COORDINATES AND ASKS THE ENGINE NOTHING.
+  const harness = createHarness()
+  harness.seedCorpus([corpusDoc('d1', 'Prep One', 'prep body one'), corpusDoc('d2', 'Prep Two', 'prep body two')])
+  await harness.call('gnosis_sync', {})
+  const before = harness.requests().length
+  // THE ASK: the corpus's own shape, delivered on the pair this module listens to.
+  harness.emit({ kind: 'batch-preview', phase: 'prepare', requestId: 'prep-1', documents: ['d1', 'd2'], sync: { maxDocuments: 8, deadlineMs: 4000 } })
+  await tick()
+  const reply = prepareReplyOf(harness)
+  check('PREP-1: a mirrored corpus answers the COORDINATES from its mirror (engine id + base revision per corpus id), names what is unmirrored, and asks the ENGINE nothing at all',
+    reply !== null && reply.status === 'answered' && Array.isArray(reply.coordinates) && reply.coordinates.length === 2
+      && reply.coordinates.every((row) => typeof row.engineId === 'string' && row.engineId !== '' && typeof row.baseRevision === 'number')
+      && JSON.stringify(reply.unmirrored) === JSON.stringify([])
+      && reply.prepared.documents === 0 && harness.requests().length === before && reply.sync?.attempted === false,
+    short({ status: reply?.status ?? null, coords: reply?.coordinates?.length ?? null, unmirrored: reply?.unmirrored ?? null, documents: reply?.prepared?.documents ?? null, before, after: harness.requests().length, attempted: reply?.sync?.attempted ?? 'absent' }, 700))
+  // A CORPUS ID THIS MIRROR DOES NOT HOLD IS UNMIRRORED, AND A SYNC CANNOT INVENT IT: the id stays unmirrored (the corpus's own
+  // `broken-link` rule refuses that item before this answer matters, so this arm costs nothing and claims nothing).
+  const ghostHarness = createHarness()
+  ghostHarness.seedCorpus([corpusDoc('d1', 'Prep Ghost', 'ghost body')])
+  await ghostHarness.call('gnosis_sync', {})
+  ghostHarness.emit({ kind: 'batch-preview', phase: 'prepare', requestId: 'prep-1b', documents: ['d1', 'ghost'], sync: { maxDocuments: 8, deadlineMs: 4000 } })
+  await tick(10)
+  const ghostReply = prepareReplyOf(ghostHarness)
+  check('PREP-1b: a corpus id the mirror does not hold is answered UNMIRRORED and stays so (a sync cannot invent a document the corpus never gave it)',
+    ghostReply !== null && ghostReply.status === 'answered' && JSON.stringify(ghostReply.unmirrored) === JSON.stringify(['ghost'])
+      && ghostReply.prepared?.documents === 0 && ghostReply.coordinates.length === 1,
+    short({ reply: ghostReply }))
+}
+{
+  // A BOUNDED SYNC: at most `maxDocuments`, and the deadline is the ask's.
+  const harness = createHarness()
+  harness.seedCorpus([corpusDoc('d1', 'Prep B1', 'bounded body one'), corpusDoc('d2', 'Prep B2', 'bounded body two'), corpusDoc('d3', 'Prep B3', 'bounded body three')])
+  harness.emit({ kind: 'batch-preview', phase: 'prepare', requestId: 'prep-2', documents: ['d1', 'd2', 'd3'], sync: { maxDocuments: 2, deadlineMs: 4000 } })
+  await tick(30)
+  const reply = prepareReplyOf(harness)
+  const created = harness.requests().filter((row) => row.wire === 'createDocument').length
+  check('PREP-2: an unmirrored corpus triggers a BOUNDED sync — at most `maxDocuments` (2 of 3 here), the ask\'s deadline honoured, the receipt {documents, durationMs, conflicts} reported',
+    reply !== null && reply.status === 'answered' && reply.sync?.attempted === true
+      && created === 2 && reply.prepared?.documents === 2 && typeof reply.prepared?.durationMs === 'number' && Array.isArray(reply.prepared?.conflicts)
+      && reply.sync?.documents === 2 && reply.sync?.deadlineMs === 4000,
+    short({ reply, created }))
+  check('PREP-2b: the ONE re-ask is this side\'s own mirror read — the answer carries the POST-SYNC coordinates and names what the bound left unmirrored',
+    reply !== null && reply.coordinates.length === 2 && JSON.stringify(reply.unmirrored) === JSON.stringify(['d3']),
+    short({ coordinates: reply?.coordinates ?? null, unmirrored: reply?.unmirrored ?? null }))
+}
+{
+  // A WRITE THE ENGINE REFUSED IS `sync-failed`, NAMING THE DOCUMENT.
+  const harness = createHarness()
+  harness.seedCorpus([corpusDoc('d1', 'Prep R1', 'refused body one')])
+  harness.setWriteRefused(true)
+  harness.emit({ kind: 'batch-preview', phase: 'prepare', requestId: 'prep-3', documents: ['d1'], sync: { maxDocuments: 8, deadlineMs: 4000 } })
+  await tick(20)
+  const reply = prepareReplyOf(harness)
+  check('PREP-3: a sync the engine did not take answers `sync-failed` NAMING the document (the corpus answers `cascade-prepare-failed` from it) — never a quiet `answered`',
+    reply !== null && reply.status === 'refused' && reply.reason === 'sync-failed' && reply.documentId === 'd1',
+    short({ reply }))
 }
 
 // ---- POL: THE APPROVAL AUTHORITY IS CONFIGURABLE (`SPEC-batched-commit` §10.1) --------------------------

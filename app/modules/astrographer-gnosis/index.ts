@@ -494,12 +494,15 @@ const entry = `function (ctx) {
         args: { caller: 'astrographer', wikiId: wikiId, body: { title: doc.title, tags: doc.tags || [], author: 'astrographer' } },
       }).then(function (created) {
         var document = gnosisResult(created);
-        if (!document || !document.document_id) return row;
+        // **A CREATE THE ENGINE DID NOT ANSWER IS NAMED, NOT COUNTED AS UNCHANGED** (10.2's prepare needs the difference
+        // between "nothing to send" and "the write did not land"): \`refused:true\` is that difference, and it is what the
+        // bounded sync reports as \`sync-failed\`.
+        if (!document || !document.document_id) { row.refused = true; return row; }
         // THE GRAPH IS BUILT AGAIN with the id the ENGINE minted: the node \`document_id\` and the two sentinel coordinates
         // are the engine's, while the node IDS stay the corpus's chunkIds.
         var fresh = gnosisGraph(doc, document.document_id);
         return gnosisSyncWrite(document.document_id, document.revision || 0, doc, fresh).then(function (written) {
-          if (written === null) return row;
+          if (written === null) { row.refused = true; return row; }
           if (written.conflict) row.conflict = written.conflict;
           // A REVISION IS ADOPTED ONLY WHEN THE ENGINE ACCEPTED THE WRITE: an unresolved conflict leaves the mirror where it
           // stood, so the NEXT pass owes the document again instead of believing its text landed.
@@ -512,7 +515,7 @@ const entry = `function (ctx) {
       });
     }
     return gnosisSyncWrite(engineId, held.revision, doc, plan).then(function (written) {
-      if (written === null) return row;
+      if (written === null) { row.refused = true; return row; }
       if (written.conflict) row.conflict = written.conflict;
       if (typeof written.revision === 'number') {
         held.revision = written.revision;
@@ -1717,6 +1720,126 @@ const entry = `function (ctx) {
   // with a green fake peer in the suite (the silent-failure class D-95/D-96/D-97/D-98 all belong to).
   var CHUNK_KIND = 'chunk-impact';
   var BATCH_PREVIEW_KIND = 'batch-preview';
+  // ---- THE PREPARE ANSWER (\`SPEC-batched-commit\` §10.2): COORDINATES, A BOUNDED SYNC, AND ONE RE-READ ------------------
+  // The corpus asks for the bundle's coordinates BEFORE it commits, and this module is the only party that knows them
+  // (\`gnosisMirror\` is module-private, its ids are the ENGINE's, and a corpus id is not an engine id). The answer is the
+  // mirror's own bookkeeping, never the engine's — except for the sync, which WRITES the projection the corpus already holds:
+  // that is what makes it safe to do automatically (pre-commit, idempotent, receipted by D-98's \`conflicts\`).
+  //
+  // THE BOUND IS THE CORPUS'S AND IS HONOURED HERE: at most \`sync.maxDocuments\` documents, serial, with \`sync.deadlineMs\`
+  // checked BEFORE each document. What the bound leaves unmirrored is REPORTED (\`unmirrored\`) and the corpus decides (it
+  // defers), because a bound silently exceeded is the class of failure this repo names.
+  function gnosisCoordinatesOf(documents) {
+    var coordinates = [];
+    var unmirrored = [];
+    for (var i = 0; i < documents.length; i++) {
+      var documentId = documents[i];
+      if (typeof documentId !== 'string' || documentId === '') continue;
+      if (!Object.prototype.hasOwnProperty.call(byId, documentId)) { unmirrored.push(documentId); continue; }
+      var held = gnosisMirror.docs[documentId];
+      if (held === undefined || held === null || typeof held.documentId !== 'string' || held.documentId === '') { unmirrored.push(documentId); continue; }
+      coordinates.push({ documentId: documentId, engineId: held.documentId, baseRevision: typeof held.revision === 'number' && isFinite(held.revision) ? held.revision : 0 });
+    }
+    return { coordinates: coordinates, unmirrored: unmirrored };
+  }
+  function gnosisPrepareBounds(value) {
+    var held = value !== null && typeof value === 'object' ? value : {};
+    return {
+      maxDocuments: typeof held.maxDocuments === 'number' && isFinite(held.maxDocuments) && held.maxDocuments > 0 ? Math.floor(held.maxDocuments) : 0,
+      deadlineMs: typeof held.deadlineMs === 'number' && isFinite(held.deadlineMs) && held.deadlineMs > 0 ? Math.floor(held.deadlineMs) : 0,
+    };
+  }
+  // THE BOUNDED SYNC: the named documents only, in the ask's order, at most the cap, and never past the deadline.
+  function gnosisPrepareSync(documents, bounds) {
+    var started = Date.now();
+    var cap = bounds.maxDocuments > 0 ? Math.min(bounds.maxDocuments, documents.length) : documents.length;
+    var take = documents.slice(0, cap);
+    var chain = Promise.resolve();
+    var sent = 0;
+    var conflicts = [];
+    var deadlineHit = false;
+    var failure = null;
+    for (var i = 0; i < take.length; i++) (function (documentId) {
+      chain = chain.then(function () {
+        if (failure !== null) return null;
+        if (bounds.deadlineMs > 0 && Date.now() - started > bounds.deadlineMs) { deadlineHit = true; return null; }
+        var doc = byId[documentId];
+        if (doc === undefined) return null;
+        return gnosisSyncDoc(gnosisMirror.wiki, doc).then(function (row) {
+          if (row && row.sent === true) sent += 1;
+          if (row && row.conflict) { if (conflicts.length < SYNC_CONFLICT_BOUND) conflicts.push(row.conflict); }
+          if (row && row.refused === true) failure = { documentId: documentId };
+          return null;
+        }, function (error) { failure = { documentId: documentId, message: String(error) }; return null; });
+      });
+    })(take[i]);
+    return chain.then(function () {
+      return { sent: sent, conflicts: conflicts, deadlineHit: deadlineHit, failure: failure, durationMs: Date.now() - started, attempted: take.length };
+    });
+  }
+  function answerPrepareAsk(data) {
+    var requestId = typeof data.requestId === 'string' ? data.requestId : '';
+    if (requestId === '') return;
+    var documents = [];
+    for (var i = 0; i < data.documents.length; i++) if (typeof data.documents[i] === 'string' && data.documents[i] !== '') documents.push(data.documents[i]);
+    var bounds = gnosisPrepareBounds(data.sync);
+    function reply(payload) {
+      var body = { requestId: requestId, kind: BATCH_PREVIEW_KIND, phase: 'prepare' };
+      for (var key in payload) if (Object.prototype.hasOwnProperty.call(payload, key)) body[key] = payload[key];
+      body.kind = BATCH_PREVIEW_KIND;
+      body.requestId = requestId;
+      body.phase = 'prepare';
+      try { ctx.events.emit(CHUNK_REPLY, body, { quiet: true }); } catch (error) {
+        ctx.log(MODULE, 'prepare-reply emit threw: ' + String(error));
+      }
+    }
+    var first = gnosisCoordinatesOf(documents);
+    // NOTHING TO PREPARE: the coordinates ARE the answer, and no engine call is made at all.
+    if (first.unmirrored.length === 0) {
+      reply({ status: 'answered', coordinates: first.coordinates, unmirrored: [], prepared: { documents: 0, durationMs: 0, conflicts: [] }, sync: { attempted: false, documents: 0, deadlineMs: bounds.deadlineMs, deadlineHit: false, sent: 0 } });
+      return;
+    }
+    // **THE MIRROR OWNER WITH NO STORE IS ABSENT, NOT REFUSING** (the boundary this unit draws, recorded in the spec): a
+    // sync that could not even be asked is not a sync that failed. The answer says \`unavailable:true\`, the corpus commits
+    // its own leg and reports the engine leg as outstanding (which is \`externalPending\`'s meaning); a sync the ENGINE
+    // refused is \`sync-failed\`, and that is \`cascade-prepare-failed\`. The two are different facts and are named apart.
+    function engineAbsent(why) {
+      reply({
+        status: 'answered',
+        unavailable: true,
+        unavailableReason: String(why),
+        coordinates: first.coordinates,
+        unmirrored: first.unmirrored,
+        prepared: { documents: 0, durationMs: 0, conflicts: [] },
+        sync: { attempted: false, unavailable: true, documents: 0, deadlineMs: bounds.deadlineMs, deadlineHit: false, sent: 0 },
+      });
+    }
+    Promise.resolve(gnosisEnsureWiki()).then(function (wikiId) {
+      if (!wikiId) return { sent: 0, conflicts: [], deadlineHit: false, absent: 'the engine accepted no wiki: the mirror has no store to prepare against', durationMs: 0, attempted: 0 };
+      return gnosisPrepareSync(first.unmirrored, bounds);
+    }).then(function (synced) {
+      if (synced.absent !== undefined) { engineAbsent(synced.absent); return null; }
+      if (synced.failure) {
+        // **A FAILED SYNC IS \`cascade-prepare-failed\` ON THE CORPUS'S SIDE**: this answer names the document and what happened,
+        // and nothing was committed anywhere (the corpus aborts before its own writes).
+        reply({ status: 'refused', reason: 'sync-failed', documentId: synced.failure.documentId, message: synced.failure.message !== undefined ? String(synced.failure.message) : 'the engine did not take the document' });
+        return null;
+      }
+      // **THE ONE RE-ASK** (the corpus asks ONE question; this side re-reads its own mirror after its own sync).
+      var after = gnosisCoordinatesOf(documents);
+      reply({
+        status: 'answered',
+        coordinates: after.coordinates,
+        unmirrored: after.unmirrored,
+        prepared: { documents: synced.sent, durationMs: synced.durationMs, conflicts: synced.conflicts },
+        sync: { attempted: true, documents: synced.attempted, deadlineMs: bounds.deadlineMs, deadlineHit: synced.deadlineHit, sent: synced.sent },
+      });
+      return null;
+    }).catch(function (error) {
+      ctx.log(MODULE, 'prepare-ask threw: ' + String(error));
+      reply({ status: 'refused', reason: 'prepare-failed', message: String(error) });
+    });
+  }
   function answerBatchPreviewAsk(data) {
     var requestId = typeof data.requestId === 'string' ? data.requestId : '';
     if (requestId === '') return;
@@ -1757,7 +1880,14 @@ const entry = `function (ctx) {
     // THE DEFAULT, THEN THE BRANCH (never the reverse).
     var kind = typeof data.kind === 'string' && data.kind !== '' ? data.kind : CHUNK_KIND;
     if (kind === CHUNK_KIND) { answerChunkImpact(data); return; }
-    if (kind === BATCH_PREVIEW_KIND) { answerBatchPreviewAsk(data); return; }
+    // **THE SAME KIND, TWO QUESTIONS** (10.2): a \`batch-preview\` ask that names \`documents\` asks for COORDINATES (the prepare
+    // phase), while one that names \`operations\` asks for the engine's preview. The discriminator inside the discriminator is
+    // the member, decided once, here.
+    if (kind === BATCH_PREVIEW_KIND) {
+      if (isList(data.documents)) { answerPrepareAsk(data); return; }
+      answerBatchPreviewAsk(data);
+      return;
+    }
     // AN UNRECOGNISED KIND IS ANSWERED, NOT SWALLOWED (D-57: the consumer owns absence, and silence would leave it waiting for
     // its own clock). The answer carries the discriminator it did not understand, so the peer can tell a stale listener from a
     // refused ask.
@@ -2518,7 +2648,7 @@ const client = `function (app) {
 
 const manifest: AppModuleManifest = {
   name: 'astrographer-gnosis',
-  version: '1.8.0',
+  version: '2.0.0',
   // 1.8.0 — `batch-preview-1` (`2026-12-20`, `SPEC-batched-commit` §6/§8): the engine's `POST /batch` under `dryRun:true`.
   // ONE tool (`gnosis_batch_preview` → `rag.gnosis_batch_preview`), 22 → 23 tools and 41 → 42 leaves. It writes nothing, so
   // no pane, no `requests` entry, no event and no service declaration changes. The body is the wire's

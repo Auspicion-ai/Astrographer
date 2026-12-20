@@ -1,5 +1,29 @@
 # Astrographer — Active Decisions Summary
 
+**DECIDED `2026-12-20` (`POL1`) — `DECIDED: AUTHORITY-IS-A-RECORD` (ACTIVE).** Source: `app/SPEC-batched-commit.md` §10.1 + §11.
+The approval policy is `workspace.policy` (`{approval:{requireSession, agentMayApprove}}`, defaults `{true,'propose'}`), written by the
+shell (its family) through two authored settings controls and read by the approval-issuing module over the bus, cached with the
+session identity; an absent or malformed policy is `policy-unavailable`, never permissive. The **declarative ceiling**
+(`capabilities.auth.gates.tools.gnosis_batch_preview: ['user','admin']`) is the static floor: the runtime policy may NARROW it and
+never widen it — `direct` + `requireSession:false` + a guest session still answers `approval-denied`. Every change is one durable
+`policy-changed` journal row naming who/knob/from→to, emitted by the record's own delivery so a pane press and an agent's
+`provident.data.write` are attributed by one code path.
+
+**DECIDED `2026-12-20` (`POL1`) — `DECIDED: THE-COMMIT-PREPARES-ITSELF` (ACTIVE).** Source: `app/SPEC-batched-commit.md` §10.2 + §12.
+Before `commitIntent` is written the corpus asks the mirror's owner for the bundle's coordinates on the existing `batch-preview`
+pair (**ONE** ask per commit), the owner runs a BOUNDED sync of what is unmirrored (the ask states the document count and the
+deadline; the owner re-reads its own mirror ONCE), and the answer's receipt `{documents, durationMs, conflicts}` rides the commit
+(prepare + batch is the stated budget). A sync the ENGINE refused is `cascade-prepare-failed` (nothing commits); an item still
+unmirrored or a broken target is `cascade-deferred` with the item list. **A mirror owner with NO STORE is ABSENT, not refusing** —
+the corpus leg commits and `prepared.unavailable` says the engine leg is outstanding (D-79's rule survives).
+
+**DECIDED `2026-12-20` (`POL1`) — `DECIDED: THE-ACT-IS-RECEIPTED-FIRST` (ACTIVE).** Source: `app/SPEC-batched-commit.md` §10.3 + §12.
+The bundle carries a `commitIntent` OBJECT (`{operations, corpusRevision, engineBases, deferred, prepared, at}`, pre-image-free) and
+the state `committing`, written and receipted BEFORE either leg (one writer, `persistCascades`); then corpus → engine →
+`'committed'`. `cascade_get` on a `committing` bundle says "started, unconfirmed"; a commit over one refuses `cascade-committing`
+(never a re-snapshot); a relaunch leaves it nameable. The engine's batch COMMIT path stays unreachable through the bridge
+(`payload.dryRun` must be `true`) — a commit, when it ships, needs its own deliberate bridge arm.
+
 **DECIDED `2026-12-20` (`batch-preview-1`) — `DECIDED: THE-BATCH-SURFACE'S-NAMES-ARE-THE-WIRE'S` (ACTIVE).** Source:
 `app/SPEC-batched-commit.md` §8 (v2.1, gate 3's change analysis). Five names are binding and are the ones the code ships, so a later unit may
 not re-spell them: (1) the durable marker on a bundle is **`commitIntent`** — `intent` is already the bundle's `'edit'|'delete'` STRING (pinned by

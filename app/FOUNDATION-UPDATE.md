@@ -1,3 +1,54 @@
+## HUNDRED-AND-FIFTY-THIRD UPDATE — **`POL1` LANDS: the authority is a RECORD, the commit PREPARES itself, and the act is RECEIPTED before either leg** (2026-12-20)
+
+**The unit.** `SPEC-batched-commit` §10.1/§10.2/§10.3 — the owner's three decisions, each implemented as its own red→green set.
+`astrographer-gnosis` **1.8.0 → 1.9.0** (the declarative ceiling + the policy read + the prepare answer), `astrographer-shell`
+**1.4.0 → 1.5.0** (the policy record, its five option buttons and the audit hook), `astrographer-corpus` (the prepare phase, the
+audit row, `commitIntent`/`committing`). **No tool, leaf, pane or `requests` entry was added**: the census stands at 109 module
+registrations / 189 `publicTools`, and the GUEST's module-tool list loses exactly the one gated leaf (**109 → 108**).
+
+**1 — THE ROWS, RED FIRST (each part run and recorded).**
+
+- **§10.1** — `verify-gnosis-unit` read **10 FAIL / 31 PASS** before the code: every red the OLD `approval-deferred`, which is red
+  for the right reason (the module had no authority at all). Green: **42/42**. `verify`'s POL1 block (9 rows) was red for absent
+  authored rows; `verify:rich`'s POL1-live block (5 rows) red with every policy node missing from the DOM; `verify:auth`'s ceiling
+  row red with `capabilities.auth` absent; `verify-corpus-unit`'s POL-AUDIT rows red with no listener.
+- **§10.2** — `verify-corpus-unit` read **16 FAIL** the moment the phase shipped (every engine-free commit answered
+  `cascade-prepare-failed` because the harness had no mirror owner to answer): that IS the red for the phase's absence from the
+  harness's world. With the peer + the 8 PREPARE rows: **125/125**. `verify-gnosis-unit`'s 5 PREP rows then pinned the answer's
+  three arms (coordinates, bounded sync with the ONE re-read, `sync-failed`).
+- **§10.3** — the 6 INTENT rows were written against the pre-intent code (no `committing` snapshot, no `cascade-committing`, no
+  `stateNote`) and read red; green after the phase: **131/131**.
+
+**2 — WHAT THE GATE SAID (each battery named, one instance at a time).** `npm run typecheck` clean; `verify:paths` **25/25**;
+`verify:corpus-unit` **131/131**; `verify:gnosis-unit` **47/47**; `verify:event` **PASS**; `verify:cascade-persist` **10/10**;
+`verify:template` **14/14**; `verify:panes` **4/4**; `verify:display` **11/11**; `verify:release` **44/44**; `verify:rich`
+**222/222**; `verify:auth` **21/21** (its boot C prints `guest module tools: 108`); `verify` — the POL1 block green and ONE red,
+`rag_replace_in_corpus`, **measured red at the baseline commit as well** (see D-100).
+
+**3 — THE THREE ITEMS, AS BUILT.** (a) The policy is `workspace.policy`, written by the shell's two authored controls, validated by
+the family's shape (`policy-invalid`), read by the approval module over the bus and cached with the session identity; the ceiling
+is the manifest's `user|admin` gate AND a re-check at the op, so the record can only narrow it; the three refusals are local at the
+op index with zero requests. (b) The commit asks the mirror's owner for the bundle's coordinates on the existing pair (ONE ask),
+the owner syncs what is unmirrored inside the ASK's bounds and re-reads its own mirror once, and the answer's receipt rides the
+commit. A mirror owner with NO STORE is absent, not refusing: the corpus leg commits and `prepared.unavailable` says the engine leg
+is outstanding (D-79's rule survives). (c) `commitIntent` + `committing` are written and receipted before either leg, `cascade_get`
+says "started, unconfirmed", a re-commit refuses `cascade-committing`.
+
+**4 — THE TWO REVIEW GATES (after the greens, findings fixed in the same pass).** *Adversarial:* the store's BRANCH/LEAF wrappers
+made the shell's policy reader answer the DEFAULTS over a record holding `deny` (measured live) — one pair of helpers now unwraps
+both, and POL1's second-knob row is the regression; the write path and the store delivery both emitted an audit row (two rows for
+one press, one with a wrong `from`) — the delivery is now the ONE audit door and `policySeen` advances only on an emitted row; a
+top-K write dropped `policy` (the family root is written whole) — every writer carries it. *Documentation:* the pane's height pin,
+the `approval-deferred` row (superseded), the `externalPending` meaning, the battery arithmetic and the §2a(ii) rulings are
+reconciled here and in `FEATURE-MATRIX.md`. **No package defect was found** (`provident-electron@0.3.0`): `ctx.auth`'s
+`roles`/`has`/`onChange` is the seam this rule needed, and a role gate on ONE tool removes it from the guest's list without
+touching any other surface.
+
+**LAYER (RCA-12).** POL-0..9, PREP-1..3 and INTENT-1..3 are envelope rows (the module halves over a scripted peer/service). POL1
+and POL1-live are ASSEMBLED rows (`provident.data.read` over the live store, a real CDP mouse press, `list_targets`, the rendered
+DOM). INTENT-4..6 read a durable record across a second activation. **No app-green is claimed for the parts this unit did not
+touch** (no editor, no stage, no gnosis pane changed).
+
 ## HUNDRED-AND-FIFTY-SECOND UPDATE — **`batch-preview-1` LANDS: the engine's batch surface is CONSUMED, preview-only — one tool, one leaf, one bridge arm, and a `kind` discriminator on a pair that was never meant to carry two asks** (2026-12-20)
 
 **The unit.** `SPEC-batched-commit` §6's Unit 1 as corrected by §8/v2.1 (gate 3's names lose to the code's: `commitIntent` not

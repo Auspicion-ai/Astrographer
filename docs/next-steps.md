@@ -3,6 +3,21 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ DONE `2026-12-20` — `POL1` (`SPEC-batched-commit` §10.1/§10.2/§10.3): the authority is a record, the commit prepares itself, the act is receipted first
+
+**Three decided items, three red→green sets** (the full tables are `app/SPEC-batched-commit.md` §11 (Part 1) and §12 (Parts 2–3)):
+**§10.1** `verify-gnosis-unit` **10 FAIL / 31 PASS** → **42/42**; `verify-corpus-unit` POL-AUDIT red → green; `verify` POL1 +9,
+`verify:rich` POL1-live +5, `verify:auth` +1 (guest census 109 → 108). **§10.2** `verify-corpus-unit` **16 FAIL** (every commit
+answered `cascade-prepare-failed` with no mirror owner in the harness) → **125/125** with the 8 PREPARE rows;
+`verify-gnosis-unit` +5 PREP rows. **§10.3** the 6 INTENT rows red against the pre-intent code → green, `verify-corpus-unit`
+**131/131**. **Gate:** typecheck, paths 25/25, corpus-unit 131/131, gnosis-unit 47/47, event, cascade-persist 10/10, template 14/14,
+panes 4/4, display 11/11, release 44/44, rich 222/222, auth 21/21, verify with ONE red (`rag_replace_in_corpus`, measured red at the
+baseline commit too — D-100, fixed in this pass). **Two rows re-stated, deliberately** (their subjects moved with the decision):
+`verify-corpus-unit` S0-a22 (the second overlapping commit is now `cascade-committing`, the state refusal, not the busy gate) and
+D-79-10 (the `commitIntent` is the record write that comes FIRST, so a refused record refuses the commit — "committed with a named
+failed half" is unreachable now). **Reviews:** adversarial (the branch/leaf reader bug, two rows for one press, a top-K write that
+dropped the policy) and documentation, both after the greens, findings fixed in the same pass. **No package defect.**
+
 ### ⟶ DONE `2026-12-20` — `batch-preview-1` (`SPEC-batched-commit` §6, unit 1): the engine's batch surface is CONSUMED, preview-only
 
 **Red → green, per step, each run and recorded** (`app/SPEC-batched-commit.md` §9.1): **S1** `verify-gnosis-unit` **14 FAIL / 14 PASS**, every red

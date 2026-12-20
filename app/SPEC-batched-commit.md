@@ -359,3 +359,76 @@ A `commitIntent` **object** member on the bundle (`{operations, corpusRevision, 
 5. **The settings pane had to grow** (160 → 380 px, i.e. a 352 px body) for the two groups to sit in the body's first viewport: a control below the fold is the G2 failure. Re-measured live (mode group 118 px, policy group 207 px, the value row wrapping to three lines in the 60 px-wide body) and the pins in `verify` A1 and `verify:rich` were re-stated.
 
 **No package defect was found** (`provident-electron@0.3.0`) — the `ctx.auth` seam (`roles`/`has`/`onChange`) is exactly what this rule needed, and a role gate on one tool removes it from the guest's list without touching any other surface.
+
+---
+
+## 12. AS BUILT — Parts 2 and 3 (§10.2 automatic preparation, §10.3 `commitIntent` + `committing`), `2026-12-20`
+
+### 12.1 The red→green set
+
+| step | red (measured) | green (measured) |
+|---|---|---|
+| **the pre-phase's arrival** | `verify-corpus-unit` **16 FAIL** the hour the phase shipped — every engine-free commit answered `cascade-prepare-failed` because the harness's world had no mirror owner to ask | with the harness peer + the 8 rows below: **125/125** |
+| **PREPARE-1..4** | red (no ask, no receipt, no `prepared` on the answer) | one ask per commit on the existing pair with the sync's two bounds; the answer carries `{documents, durationMs, conflicts}`; the commit lands one durable write and bumps the revision once; the corpus never asks twice |
+| **PREPARE-5..8** | red | a broken target refuses `cascade-deferred` `broken-link-skipped`; a sync refusal answers `cascade-prepare-failed` naming the document and the reason; an item still unmirrored refuses `cascade-deferred` `target-not-mirrored` (receipt with D-98's `conflicts`); the deferred set is SCOPED TO THE WRITES |
+| **PREP-1..3** (gnosis) | red (no prepare answer existed: the ask fell through to "an unrecognised kind") | coordinates from the mirror with zero engine calls when everything is mirrored; a bounded sync honouring BOTH bounds with the ONE mirror re-read; `sync-failed` naming the document |
+| **INTENT-1..3** | red (no `committing` snapshot, no `commitIntent`) | the intent is persisted and receipted BEFORE the corpus leg, complete and pre-image-free, with the engine bases and the bundle's `intent` string untouched |
+| **INTENT-4..6** | red (no `stateNote`, no `cascade-committing`, no `prepared.unavailable`) | a `committing` record is nameable across a relaunch ("started, unconfirmed"); a re-commit refuses `cascade-committing` and keeps the FIRST intent; a mirror owner with no store is absent and the corpus leg commits |
+
+**Two rows re-stated deliberately, because the decision moved their subject.** `verify-corpus-unit`'s **S0-a22** ("two overlapping
+commits: the second answers `corpus-busy`") now reads `cascade-committing`: the first commit's `commitIntent` is written and the
+bundle flipped to `committing` BEFORE the corpus leg, so the second commit meets a STATE, not just a busy door — it is refused by
+the more precise word and still lands nothing. **D-79-10** ("a commit whose RECORD write is refused names `cascade-record-failed`
+on a `committed` answer") is unreachable by design now: the intent IS the record write that comes first, so a refused record refuses
+the COMMIT and the corpus never lands with an unrecorded act.
+
+**Measured counts.** `verify-gnosis-unit` **42 → 47** (5 PREP), `verify-corpus-unit` **117 → 131** (8 PREPARE + 6 INTENT + 1
+unavailable row folded into INTENT-6), `astrographer-gnosis` **1.9.0 → 2.0.0**, `astrographer-corpus` **1.9.0 → 1.10.0**. No tool,
+leaf, pane, `requests` entry or family is added by either part: the census does not move.
+
+### 12.2 The boundary this unit drew, and why it is recorded rather than hidden
+
+§10.2 says a failed sync "aborts before anything commits". It does not say what a mirror owner with **no store at all** should
+answer, and the two cases are different facts:
+
+- **the engine REFUSED** a sync write → `{status:'refused', reason:'sync-failed', documentId, message}` → the corpus answers
+  `cascade-prepare-failed` and nothing commits (decided; PREPARE-6);
+- **the mirror owner has no store to prepare against** (no wiki the engine will accept) → `{status:'answered', unavailable:true,
+  sync:{unavailable:true}}` → the corpus commits ITS OWN leg and reports the engine leg as outstanding
+  (`prepared.unavailable:true`; INTENT-6). This is the one case the decision does not name, and it is the case D-79 already rules
+  on ("the corpus leg makes zero engine calls" — an engine-less deployment still commits), so the unit keeps D-79 and names the
+  absence on the receipt instead of turning a missing engine into a refusal that says "the engine refused".
+
+**Consequence, stated:** with §10.2's phase in place, a bundle whose items are unmirrored and whose engine REFUSES the sync cannot
+be committed. That is the decided cost (the commit's engine leg must not silently diverge), and `verify:cascade-persist` — which
+proves the corpus leg's durability with no engine at all — stays green because that arm is the ABSENT one.
+
+### 12.3 Part 3's shape, and what it does NOT ship
+
+`commitIntent` = `{operations, corpusRevision, engineBases, deferred, prepared, at}`; `state:'committing'` beside it, both written
+by `persistCascades` and receipted (`intentWrite`) before the corpus leg. `operations` is the CORPUS projection of the writes
+(`cascadeWriteOps` flattened, `{op, documentId, …}`), `corpusRevision` the revision the intent was prepared at, `engineBases` the
+mirror's coordinates keyed by CORPUS id (`{<corpusId>:{documentId, revision}}`), `deferred` present and empty (a bundle that carries
+a deferred item is refused at PREPARE, before the intent), `prepared` the pre-phase's receipt.
+
+**The engine's batch COMMIT is NOT shipped.** The bridge still refuses a `/batch` body whose `payload.dryRun` is not `true`
+(§9.2 finding 9), so the corpus → engine leg of option A has no transport: the bundle reaches `committed` when the CORPUS leg lands
+(and the engine leg is the prepare's own projection, pre-commit). **The unit that lands the batch commit deletes that bridge guard
+and adds its own deliberate arm** — a commit sent over this app's bus inherits `batch-commit-timeout` and a NO-RETRY rule
+(`createDocument` mints its own id, so a retry after a lost reply creates a second document silently).
+
+### 12.4 Adversarial findings (read-only, after the greens) — fixed in the same pass
+
+1. **The prepare answer's `kind` could be rewritten by the copy loop** — it cannot: the responder stamps `kind`/`requestId`/`phase`
+   AFTER copying the payload (the S5 rule, reused).
+2. **A prepare reply could be adopted as a chunk neighbourhood** — the corpus's reply handler settles `kind === 'batch-preview'`
+   BEFORE the chunk arms, with no watermark move and no cache put; a stray prepare reply for an un-issued id is ignored.
+3. **The bounded sync could exceed its own bound** — the cap is `min(maxDocuments, documents.length)` and the deadline is checked
+   BEFORE each document; what the bound leaves unmirrored is REPORTED, never silently dropped (PREP-2b).
+4. **A sync's "nothing to send" and "the write did not land" were the same row shape** — `gnosisSyncDoc` now sets `refused:true`
+   when the engine answered nothing, which is what makes `sync-failed` possible (and what keeps a failed document from being
+   counted as sent).
+5. **An engine-free commit had two possible wrong answers** (a silent commit or a false "refused") — named apart: absent vs
+   refused (`unavailable`), recorded in §12.2.
+6. **`commitIntent` could be adopted from a malformed record** — `adoptCascades` validates it when present (an object with a
+   numeric `at` and an `operations` array) and refuses the record by name otherwise; the bundle's `intent` STRING is untouched.

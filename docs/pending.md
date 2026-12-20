@@ -1,5 +1,16 @@
 # Astrographer — Pending / Parked / Speculative
 
+### PARKED `2026-12-20` (`POL1`) — the POLICY RECORD is `module+agent`, so an AGENT can write it (the ceiling holds; the change is audited)
+
+**The fact.** `workspace` is declared `authority:'module+agent'` (the agent's data route may write it — S1's measured behaviour), and
+§10.1 put the approval policy ON that family. The shell is its ONLY WRITER by design, but not by the family's authority: an agent's
+`provident.data.write` on `['workspace','policy']` is accepted. **What holds anyway (measured):** the approval module checks the
+declarative ceiling (`user|admin`) BEFORE the policy, so a record widened to `direct`/`requireSession:false` cannot admit a session
+the manifest gate refuses (`verify-gnosis-unit` POL-6); and the shell's store delivery SEES the agent's write, so the change lands a
+`policy-changed` audit row attributed to `who: agent` (`verify.mjs` POL1, `verify-corpus-unit` POL-AUDIT). **What would close it
+fully:** a module-only family for the policy (a second family for one member), or a store-level writer identity the constraint
+context does not carry today (the context is `{address, tier, value, attempt, op}` — no actor). Neither is this unit's to decide.
+
 ### PARKED `2026-12-18` (P30) — FR-24 C1: OUR module tools are UNGATED for a guest, and `provident-electron@0.3.0`'s guest tier is now the ENABLER
 
 **The decision is ours, not the release's, so the bump did not change it.** `0.3.0`'s `allowGuest` tier lets a token-configured

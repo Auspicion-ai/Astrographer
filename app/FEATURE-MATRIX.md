@@ -1,5 +1,51 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-FIFTY-THIRD UPDATE `2026-12-20` (`POL1` — authority is CONFIGURABLE, the commit is PREPARED and the act is
+> RECEIPTED FIRST: `SPEC-batched-commit` §10.1/§10.2/§10.3 landed, the three open questions answered).** Three decided items in one
+> pass, each with its own red→green set. **(1) §10.1 — the approval authority is a RECORD, not a constant.** `astrographer-gnosis`
+> **1.8.0 → 1.9.0** declares `capabilities.auth.gates.tools.gnosis_batch_preview: ['user','admin']` — the DECLARATIVE CEILING — and
+> reads the shell's `workspace.policy` over the bus (`module:astrographer-gnosis.policy-request` →
+> `module:astrographer-shell.policy-reply`), cached WITH THE SESSION IDENTITY (`ctx.auth.roles()`'s sorted signature, dropped on
+> `ctx.auth.onChange`); an absent or malformed policy is **`policy-unavailable`** at the op index, never a permissive default. The
+> three refusals are LOCAL and at the op index with **zero requests**: **`approval-denied`** (the knob says `deny`, or the session
+> fails the ceiling), **`approval-needs-human`** (`propose`), **`approval-needs-session`** (`requireSession` and no operator
+> session). A caller that supplies its own `caller`/`authorship` is **`value-invalid`** (the module supplies both, capped at
+> `authority:'Agent'`), and a GRANTED op is forwarded in the preview with `dryRun:true` and `approval:{decision:'granted',
+> authority:'Agent'}`. The shell **1.4.0 → 1.5.0** gains the record (`{approval:{requireSession, agentMayApprove}}`, defaults
+> `{true,'propose'}`) behind FIVE authored option buttons in the settings pane (`settings-policy-require-session-on/-off`,
+> `settings-policy-agent-approval-deny/-propose/-direct`), two knob rows (`settings-policy-require-session`,
+> `settings-policy-agent-approval`) and a value row (`settings-policy-value`), each a `list_targets` row with its own handler,
+> `is-selected` painted in place; the family's shape refuses an unactionable value BY NAME — **`policy-invalid`** at both addresses
+> — and the pane grew **160 → 380 px** so BOTH groups stand in its body's first viewport (measured: mode 118 px, policy 207 px).
+> **Every policy change is one durable `policy-changed` audit row** in the corpus journal (who/knob/from→to), emitted by the
+> record's OWN delivery so a pane press (`who: operator`) and an agent's `provident.data.write` (`who: agent`) are attributed by one
+> code path. **(2) §10.2 — the commit PREPARES itself.** Before `commitIntent` is written the corpus asks the mirror's owner for
+> the bundle's coordinates on the SAME `batch-preview` pair (`phase:'prepare'`, the sync's bounds stated by the corpus: 8 documents,
+> 4000 ms), ONE ask per commit; the owner runs a BOUNDED sync of what is unmirrored and re-reads ITS OWN mirror once; a sync the
+> ENGINE refused answers **`cascade-prepare-failed`** (document + reason, nothing committed), an item still unmirrored or a BROKEN
+> target answers **`cascade-deferred`** with the item list, and the answer carries the receipt `{documents, durationMs,
+> conflicts}`. **The boundary this unit drew, recorded:** a mirror owner with NO STORE is ABSENT, not refusing — a sync that could
+> not even be asked is not a sync that failed — so an engine-less deployment still commits the corpus leg and the receipt says
+> `prepared.unavailable:true` (D-79's rule that a corpus commit needs no engine survives; `externalPending` keeps its meaning).
+> **(3) §10.3 — the act is receipted before either leg.** The bundle gains a **`commitIntent` OBJECT**
+> (`{operations, corpusRevision, engineBases, deferred, prepared, at}`, **pre-image-free**) and the state **`committing`**, written
+> and receipted FIRST by the one writer (`persistCascades`); then corpus → engine → `'committed'`. `cascade_get` on a `committing`
+> bundle says **"started, unconfirmed"**, a commit over one refuses **`cascade-committing`** (never a re-snapshot), and a relaunch
+> leaves it nameable. **The engine's batch COMMIT path is still unreachable through the bridge** (`payload.dryRun` must be `true`);
+> a commit, when it ships, needs its own deliberate bridge arm — said here so nobody adds it quietly. **Census unchanged** (no tool,
+> leaf, pane or `requests` entry added: 109 registrations, 189 `publicTools`) **except the guest's**, which loses exactly the gated
+> leaf: **109 → 108** module tools for a tokenless reader. **Rows:** `verify-gnosis-unit` **31 → 47** (10 POL + 5 PREP + the split
+> P13), `verify-corpus-unit` **114 → 131** (8 PREPARE + 6 INTENT + 3 POL-AUDIT), `verify` **+9** POL1, `verify:rich` **217 → 222**
+> (+5 POL1-live), `verify:auth` **20 → 21** (+1 ceiling). **Gate:** typecheck clean, paths, corpus-unit **131/131**, gnosis-unit
+> **47/47**, event, cascade-persist 10/10, template, panes, display, release, rich **222/222**, auth **21/21**, verify — the run's
+> one red is `rag_replace_in_corpus` (**measured RED at the baseline commit too**: the stage's save at `verify.mjs:421` writes the
+> open document's body over `architecture`, whose seed text is that row's needle — a D-16-class row, catalogued as D-100).
+> **LAYER (RCA-12):** POL-0..9, PREP-1..3 and INTENT-1..3 are ENVELOPE rows; POL1, POL1-live and INTENT-4..6 read the ASSEMBLED app
+> (`provident.data.read`, a real mouse press, a relaunch over a durable record). **The unit's adversarial and documentation reviews
+> ran after the greens** (findings fixed in the same pass: the branch/leaf reader bug that answered the defaults over a real record,
+> two audit rows for one press with a wrong `from`, a top-K write that could DROP the policy, and the pane that did not fit its own
+> group). **No package defect** was found: `ctx.auth` (`roles`/`has`/`onChange`) is exactly the seam §10.1 needed.
+
 > **HUNDRED-AND-FIFTY-SECOND UPDATE `2026-12-20` (`batch-preview-1` — the engine's batch surface is CONSUMED, preview-only: one
 > new tool, one new leaf, one bridge arm, and a `kind` discriminator on the chunk pair).** `SPEC-batched-commit` §6's Unit 1, as
 > corrected by §8/v2.1: `astrographer-gnosis` **1.7.0 → 1.8.0** and **22 tools → 23**, **41 leaves → 42**
@@ -1368,6 +1414,30 @@ agent-facing, so a field is SURFACED when the same quantity is on screen from it
 | `cascades` (family) | NON-UI: the bundle table is the module's own durable record; an agent's write answers `read-only` |
 | `rag_impact.counts`/`.path`/`.truncated`/`.directions` | NON-UI: the pane paints reason + title per row; the counts, the chain and the direction set are the agent's answer |
 
+### 2a(ii). The POLICY, the PREPARE and the INTENT (`POL1`, `2026-12-20`) — every new field and word has a ruling
+
+`SPEC-batched-commit` §10.1/§10.2/§10.3 added one record, one bus answer, two bundle members and six words. §2a's rule applies to
+all of them: a field or a word with no ruling is the drift that section exists to catch.
+
+| field / word | surface / ruling |
+| --- | --- |
+| `policy` (`workspace.policy`) | **SURFACED** — two authored controls in the settings pane (`settings-policy-require-session` + `-on`/`-off`, `settings-policy-agent-approval` + `-deny`/`-propose`/`-direct`) and the value row `settings-policy-value` (`session: required · agent: propose`); the standing value is stated by `is-selected` on the option and by `props.data-value` on the knob row, so an agent's `list_targets` read sees the same words the operator does |
+| `policy-invalid` | NON-UI — **a REFUSAL WORD** — the family's shape refuses a value the module could not act on (`requireSession` not a boolean, `agentMayApprove` outside `deny`/`propose`/`direct`, an unknown knob member), at BOTH addresses (`['workspace']` and `['workspace','policy']`), naming the member; the standing policy survives |
+| `policy-changed` (journal `action`) | **SURFACED** — the corpus History pane's rows (`corpus-journal-slot-*`); the detail is `<knob>: <from> → <to> (who: <who>)`, written by the corpus when the shell announces a change |
+| `approval-denied` | NON-UI — **a REFUSAL WORD** — the approval is refused: `agentMayApprove:'deny'` (the admin narrowed it shut) or a session that fails the declarative ceiling (`ceiling:'user|admin'` rides the answer). At the op index, zero requests |
+| `approval-needs-human` | NON-UI — **a REFUSAL WORD** — `agentMayApprove:'propose'` (the decided DEFAULT): an agent may stage an approval, the op that lands it needs a human act and none is recorded. At the op index, zero requests |
+| `approval-needs-session` | NON-UI — **a REFUSAL WORD** — `approval.requireSession` is true and the request carries no authenticated operator session. At the op index, zero requests |
+| `policy-unavailable` | NON-UI — **a REFUSAL WORD** — the shell answered no usable policy (no reply inside 1500 ms, a malformed record, a knob value the shape would refuse). Never a permissive fallback |
+| `approval` (the answer) | NON-UI — the GRANTED marker (`{decision:'granted', authority:'Agent', ceiling:'user|admin'}`) on a preview that carried an approval; the authority is the cap, never the caller's and never the policy's |
+| `commitIntent` (bundle member) | NON-UI — the durable act record (`{operations, corpusRevision, engineBases, deferred, prepared, at}`, PRE-IMAGE-FREE, one writer, one receipt). It is read by `cascade_get` (the full bundle), by an agent's probe after a relaunch and by the `cascade-committing` refusal; **`intent` (the bundle's `'edit'|'delete'` STRING) is a different member and is untouched** |
+| `committing` (bundle `state`) | **SURFACED** — the corpus pane's cascade rows (`state`), and `cascade_get` on one answers `stateNote:'started, unconfirmed'` + a message saying the intent names what the attempt was made with. A re-commit refuses; a rollback is not available for an unconfirmed act |
+| `cascade-committing` | NON-UI — **a REFUSAL WORD** — a commit over a `committing` bundle: the act was started and not confirmed, so it is NEVER re-snapshotted (`commitIntent` names the first attempt's ops and bases) |
+| `cascade-prepare-failed` | NON-UI — **a REFUSAL WORD** — the prepare phase could not complete: the mirror owner refused the sync (`prepareReason` + `documentId`), or did not answer inside 6000 ms. Nothing is committed; the corpus, the journal and the bundle stand |
+| `cascade-deferred` | NON-UI — **a REFUSAL WORD** — preparation could not make the bundle expressible: an item still unmirrored after the sync (`target-not-mirrored`) or a broken target (`broken-link-skipped`), scoped to what this commit WRITES, with the item list (option B's shape, now reached only when automatic preparation cannot succeed) |
+| `prepared` (the answer) | NON-UI — the pre-phase's receipt on the commit's answer AND on every refusal it caused: `{documents, durationMs, conflicts}` (+ `unavailable:true` when the mirror owner had no store to prepare against). The commit's budget is stated as **prepare + batch** |
+| `stateNote` (`cascade_get`) | **SURFACED** — through the message the tool answers (there is no pane row for it: `cascade_get` is the agent's read). `'started, unconfirmed'` is the only value it takes today |
+| `engineBases` (inside `commitIntent`) | NON-UI — the ENGINE side of the stamp, keyed by CORPUS id (`{<corpusId>:{documentId, revision}}`), read from the mirror at prepare time: the engine has a second revision space this corpus's stamp cannot see, so the commit records both |
+
 ### 2a(i). The batch preview's ANSWER FIELDS and REFUSAL WORDS (`gnosis_batch_preview`, `batch-preview-1`)
 
 The preview writes nothing and no pane reads it, so **every row below is NON-UI** — ruled explicitly here, because a field or a
@@ -1390,7 +1460,7 @@ are the record.
 | `requestId` (bus) | NON-UI — the correlation id the corpus mints for a chunk-impact or batch-preview ask; a reply that does not name one this half issued is ignored |
 | `kind` (bus) | NON-UI — the shared pair's discriminator (`'chunk-impact'` / `'batch-preview'`), read on BOTH halves; an ABSENT kind is `'chunk-impact'`, and the corpus checks it before any cache put, so a preview reply can never be served later as a chunk neighbourhood |
 | `op-not-allowed` | NON-UI — **a REFUSAL WORD** — an operation method outside the wire's closed eight, refused LOCALLY with its index and ZERO requests (a claim about the engine's allowlist, not about this unit's policy) |
-| `approval-deferred` | NON-UI — **a REFUSAL WORD** — `{method:'approveFact'}`, refused in the LOCAL ops table until the approval authority is decided (`SPEC-batched-commit` §4.4); the engine would accept the op and record an unrevocable attestation, so no attestation member exists anywhere in this module |
+| `approval-deferred` | **SUPERSEDED `2026-12-20` by §10.1** (the row is kept as filed): `{method:'approveFact'}` is a DECIDABLE op now — see §2a(ii)'s `approval-denied`/`approval-needs-human`/`approval-needs-session` — and the word no longer exists in the module. The refusal is still LOCAL and still writes nothing |
 | `not-implemented` | NON-UI — **a REFUSAL WORD** — `dryRun:false`: this unit is preview-only, and the refusal happens BEFORE a commit body is serialized (zero requests) |
 | `cascade-too-large` | NON-UI — **a REFUSAL WORD** — the one size family, now carrying `boundKind` + the numeric `bound` + the measured value; the request bytes are the SERIALIZED body's, because the engine's 1 MiB binds on bytes this app's pre-image cap never sees |
 | `batch-rejected` | NON-UI — **a REFUSAL WORD** — the engine's REQUEST-level `{code,message}` (a malformed envelope, a limit, a missing `operations` array), with `engineCode` and NO `failedOp` |

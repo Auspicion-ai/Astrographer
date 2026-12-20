@@ -5,6 +5,25 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-100 — LOW (OUR BATTERY, not the foundation): `verify.mjs`'s `rag_replace_in_corpus` row is RED BY CONSTRUCTION on a fresh profile — the stage's save at `verify.mjs:421` writes the OPEN document's body over `architecture`, whose seed text is that row's needle (measured RED at the BASELINE commit `164ac90` too; **FIXED IN THE SAME PASS — the needle is now a phrase the row's own fixture owns**)
+
+**STATUS `2026-12-20` — FIXED HERE.** Symptom: on a fresh profile `npm run verify` reported
+`FAIL rag_replace_in_corpus rewrites the corpus — {"replaced":{"status":"empty","documents":[]},"body":"Edited home via the module
+editor.\nAppended by the tool."}`. The row searched the whole corpus for **`markdown import`**, a phrase that exists in exactly one
+place — `modules/shared/corpus.ts:37`, the `architecture` document's seed body — and by that point in the battery the stage has
+OPENED `architecture` (`verify.mjs:371` asserts `session.current === 'architecture'`) and the editor save at `:421` has REPLACED its
+body with the operator's text (`Edited home via the module editor.`). So the needle is gone before the row runs: the row is red by
+construction, and a standing profile could only ever pass it by accident.
+
+**HOW IT WAS FOUND.** The unit's Part 1 gate read this row red, and the row was measured against the BASELINE commit (`git stash` of
+the whole unit, `npm run deploy`, `rm -rf profile`, `node scripts/verify.mjs`): the baseline run answered **the same single red**,
+so the unit did not introduce it. This is the class D-16 named ("a row whose literal is not the seed's own words"), one level deeper:
+the literal IS the seed's, but an EARLIER row in the same battery replaces the document that carried it.
+
+**THE FIX (this pass).** The row no longer depends on `architecture`'s original body: it APPENDS its own needle to a document the
+battery created for the purpose and then replaces THAT (the row's subject — a corpus-wide find/replace rewrites a body and reports
+the document it touched — is unchanged).
+
 ## D-99 — LOW (HOST-PACKAGE, `provident-electron`'s service door vs the engine's batch cap): `SERVICE_BODY_LIMIT` is EXACTLY the batch REQUEST cap (1 MiB), so a legal preview whose RESULT ROWS are large is refused by the service and can only be named `engine-unavailable` (found by the `batch-preview-1` unit's adversarial pass `2026-12-20`; **RECORDED, NOT PATCHED**)
 
 **STATUS `2026-12-20` — OBSERVED, CATALOGUED, NOT FIXED (the package is the owning project's).** The engine's `POST /batch` accepts a request body of

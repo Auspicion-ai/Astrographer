@@ -1027,6 +1027,97 @@ const entry = `function (ctx) {
     }
     return out;
   }
+  // ==== PHASE 0 - PREPARE (SPEC-batched-commit 10.2, decided 2026-12-20) =============================================
+  // A REFUSED BUNDLE THAT MIRRORS NOTHING TEACHES THE OPERATOR TO RUN A COMMAND WE CAN RUN OURSELVES. So before anything is
+  // committed the corpus ASKS the mirror's owner for the bundle's coordinates, on the SAME pair the chunk asks ride (the
+  // kind discriminator, one ask per call, no cache), and the answer decides:
+  //   . every written item mirrored -> the commit proceeds;
+  //   . an item not mirrored -> the MIRROR OWNER runs a BOUNDED sync (document count + stated deadline, both stated HERE so
+  //     the corpus's budget is its own) and re-asks ITS MIRROR once; the answer carries the receipt {documents, durationMs,
+  //     conflicts} (D-98's conflicts, pre-commit);
+  //   . a sync that failed -> cascade-prepare-failed naming the document and the reason, BEFORE anything commits;
+  //   . an item still unmirrored, or a BROKEN target (corpus-knowable: the item already says reason:'broken-link') ->
+  //     cascade-deferred with the item list (the option-B shape, now reached only when preparation cannot succeed).
+  // **ONE BUS ASK PER COMMIT** - the re-ask is the mirror owner's, of its own mirror, so a prepare that syncs and still cannot
+  // express the bundle costs the corpus ONE request, and the commit's budget is stated as PREPARE + BATCH.
+  var PREPARE_KIND = 'batch-preview';
+  var PREPARE_SYNC_MAX_DOCUMENTS = 8;
+  var PREPARE_SYNC_DEADLINE_MS = 4000;
+  // The ask's own clock: the sync (bounded above) + one mirror read must fit inside it.
+  var PREPARE_TIMEOUT_MS = 6000;
+  var prepareSeq = 0;
+  var preparePending = {};
+  function preparePreparedReceipt(value) {
+    var held = value !== null && typeof value === 'object' ? value : {};
+    var conflicts = Object.prototype.toString.call(held.conflicts) === '[object Array]' ? held.conflicts.slice(0, 20) : [];
+    return {
+      documents: typeof held.documents === 'number' && isFinite(held.documents) ? held.documents : 0,
+      durationMs: typeof held.durationMs === 'number' && isFinite(held.durationMs) ? held.durationMs : 0,
+      conflicts: conflicts,
+    };
+  }
+  function prepareAsk(documents) {
+    prepareSeq += 1;
+    var requestId = 'prepare-' + String(prepareSeq) + '-' + EPOCH;
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        delete preparePending[requestId];
+        ctx.log('prepare', 'no answer to ' + requestId + ' inside ' + String(PREPARE_TIMEOUT_MS) + 'ms - answering cascade-prepare-failed (no-reply)');
+        resolve({ ok: false, reason: 'no-reply', documentId: '', message: 'the mirror owner did not answer the coordinates ask inside ' + String(PREPARE_TIMEOUT_MS) + 'ms' });
+      }, PREPARE_TIMEOUT_MS);
+      preparePending[requestId] = function (value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        delete preparePending[requestId];
+        resolve(value);
+      };
+      try {
+        ctx.events.emit(CHUNK_REQUEST, {
+          requestId: requestId,
+          kind: PREPARE_KIND,
+          phase: 'prepare',
+          documents: documents,
+          // THE BOUND IS THE CORPUS'S, STATED: the mirror owner honours both members and reports what it did.
+          sync: { maxDocuments: PREPARE_SYNC_MAX_DOCUMENTS, deadlineMs: PREPARE_SYNC_DEADLINE_MS },
+        }, { quiet: true });
+      } catch (error) {
+        preparePending[requestId]({ ok: false, reason: 'emit-failed', documentId: '', message: String(error) });
+      }
+    });
+  }
+  function prepareSettle(data) {
+    var requestId = typeof data.requestId === 'string' ? data.requestId : '';
+    var pending = preparePending[requestId];
+    if (pending === undefined) return;
+    if (data.status !== 'answered') {
+      pending({
+        ok: false,
+        reason: typeof data.reason === 'string' && data.reason !== '' ? data.reason : 'prepare-refused',
+        documentId: typeof data.documentId === 'string' ? data.documentId : '',
+        message: typeof data.message === 'string' ? data.message : '',
+      });
+      return;
+    }
+    var coordinates = [];
+    var rows = Object.prototype.toString.call(data.coordinates) === '[object Array]' ? data.coordinates : [];
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (row === null || typeof row !== 'object') continue;
+      if (typeof row.documentId !== 'string' || row.documentId === '') continue;
+      var entry = { documentId: row.documentId };
+      if (typeof row.engineId === 'string' && row.engineId !== '') entry.engineId = row.engineId;
+      if (typeof row.baseRevision === 'number' && isFinite(row.baseRevision)) entry.baseRevision = row.baseRevision;
+      coordinates.push(entry);
+    }
+    var unmirrored = [];
+    var missing = Object.prototype.toString.call(data.unmirrored) === '[object Array]' ? data.unmirrored : [];
+    for (var u = 0; u < missing.length; u++) if (typeof missing[u] === 'string' && missing[u] !== '') unmirrored.push(missing[u]);
+    pending({ ok: true, coordinates: coordinates, unmirrored: unmirrored, prepared: preparePreparedReceipt(data.prepared), unavailable: data.unavailable === true });
+  }
   function chunkAskFor(requestId) {
     for (var i = 0; i < chunkAsks.length; i++) if (chunkAsks[i].requestId === requestId) return chunkAsks[i];
     return null;
@@ -1080,6 +1171,12 @@ const entry = `function (ctx) {
       // of them are the three ways a foreign reply could become this cache's truth. The check sits above \`reason === ''\`
       // precisely because that gate is the ONLY thing standing between a reply and the cache.
       var kind = typeof data.kind === 'string' && data.kind !== '' ? data.kind : CHUNK_KIND;
+      if (kind === PREPARE_KIND) {
+        // 10.2's ask rides this pair, and it is settled BEFORE anything is believed: no watermark move, no cache put, no
+        // chunk pending touched. A prepare reply is a coordinate answer, never a chunk neighbourhood.
+        prepareSettle(data);
+        return;
+      }
       if (kind !== CHUNK_KIND) {
         ctx.log('chunks', 'a ' + kind + ' reply arrived on the chunk pair — ignored (no cache put, no watermark move, no settle)');
         return;
@@ -1411,6 +1508,15 @@ const entry = `function (ctx) {
       if (typeof held.id !== 'string' || held.id !== keys[i]) return { ok: false, reason: 'bundle-id-mismatch: ' + keys[i] };
       if (typeof held.epoch !== 'string' || typeof held.state !== 'string') return { ok: false, reason: 'bundle-fields-missing: ' + keys[i] };
       if (Object.prototype.toString.call(held.items) !== '[object Array]') return { ok: false, reason: 'bundle-items-missing: ' + keys[i] };
+      // **THE INTENT IS OPTIONAL AND VALIDATED WHEN PRESENT** (10.3): a record from an activation that died mid-commit carries
+      // it, and a malformed one must not be adopted as if it named an act. A bundle's \`intent\` (the 'edit'/'delete' STRING) is
+      // a different member and is untouched by this rule.
+      if (held.commitIntent !== undefined && held.commitIntent !== null) {
+        var heldIntent = held.commitIntent;
+        if (typeof heldIntent !== 'object' || Object.prototype.toString.call(heldIntent) === '[object Array]') return { ok: false, reason: 'bundle-commit-intent-malformed: ' + keys[i] };
+        if (typeof heldIntent.at !== 'number' || !isFinite(heldIntent.at)) return { ok: false, reason: 'bundle-commit-intent-malformed: ' + keys[i] };
+        if (Object.prototype.toString.call(heldIntent.operations) !== '[object Array]') return { ok: false, reason: 'bundle-commit-intent-malformed: ' + keys[i] };
+      }
       var numbered = /^cs-(\\d+)$/.exec(held.id);
       if (numbered !== null && Number(numbered[1]) > floor) floor = Number(numbered[1]);
     }
@@ -1711,6 +1817,17 @@ const entry = `function (ctx) {
     return whenCascadesLoaded(function () {
       var bundle = bundleOf(args);
       if (bundle === null) return { status: 'refused', reason: 'cascade-unknown' };
+      // **"STARTED, UNCONFIRMED" (10.3).** A \`committing\` bundle is NAMEABLE across a relaunch and says what it is: the
+      // intent is on the record, the corpus leg may or may not have landed, and the engine leg may not have run - so the
+      // reader is told how far it got instead of being left to infer it from a state word alone.
+      if (bundle.state === 'committing') {
+        return {
+          status: 'answered',
+          cascade: bundle,
+          stateNote: 'started, unconfirmed',
+          message: 'started, unconfirmed: this bundle was committing when the process stopped being able to say otherwise. commitIntent holds the operations, the corpus revision and the engine bases the attempt was made with; a re-commit refuses (cascade-committing) and a rollback is not available for an unconfirmed act',
+        };
+      }
       return { status: 'answered', cascade: bundle };
     });
   });
@@ -1736,6 +1853,12 @@ const entry = `function (ctx) {
     if (gate !== null) return gate;
     var bundle = bundleOf(args);
     if (bundle === null) return { status: 'refused', reason: 'cascade-unknown' };
+    // **A BUNDLE ALREADY \`committing\` IS NEVER RE-SNAPSHOTTED (10.3).** Its \`commitIntent\` names the operations and the bases
+    // the earlier attempt carried; a second commit would take NEW pre-images over whatever the corpus now holds and quietly
+    // turn an interrupted act into a different one. The refusal names the state, and \`cascade_get\` says "started, unconfirmed".
+    if (bundle.state === 'committing') {
+      return { status: 'refused', reason: 'cascade-committing', cascadeId: bundle.id, state: bundle.state, commitIntent: bundle.commitIntent === undefined ? null : bundle.commitIntent, message: 'this bundle is already committing: the commit was started and not confirmed, so it is never re-snapshotted - inspect it with cascade_get' };
+    }
     if (bundle.state !== 'open') return { status: 'refused', reason: 'cascade-not-open', state: bundle.state };
     var writes = args && Object.prototype.toString.call(args.writes) === '[object Array]' ? args.writes : [];
     // **NOTHING ASKED IS NOT A WRITE (D-97)**: an empty batch used to take no pre-image, apply nothing, bump the revision,
@@ -1756,8 +1879,76 @@ const entry = `function (ctx) {
       var whyForeign = namedHere === '' ? 'the write names no document' : (find(namedHere) === null ? namedHere + ' is not a corpus document' : namedHere + ' is not an item of ' + bundle.id);
       return { status: 'refused', reason: 'cascade-foreign-document', cascadeId: bundle.id, failedIndex: p, documentId: namedHere === '' ? null : namedHere, message: whyForeign, revision: revision };
     }
+    // **PHASE 0 - PREPARE, THEN COMMIT (10.2).** Nothing below this line runs until the mirror owner has answered the
+    // coordinates ask (and, when it had to, synced): a bundle that cannot be expressed is refused HERE, before any pre-image,
+    // any in-memory apply or any durable write - so a cascade-deferred / cascade-prepare-failed changes NOTHING.
+    return cascadePrepare(bundle, writes).then(function (ready) {
+      if (ready.refusal) return ready.refusal;
+      return cascadeApply(bundle, writes, ready.prepared);
+    });
+  }
+  // THE PRE-PHASE. ONE bus ask (10.2 rule 1): the bundle's coordinates from the mirror's owner, with the sync's two bounds
+  // stated by the CORPUS (the commit's budget is prepare + batch, and this side owns the prepare).
+  function cascadePrepare(bundle, writes) {
+    var documents = [];
+    for (var i = 0; i < bundle.items.length; i++) {
+      var held = bundle.items[i];
+      if (held !== null && typeof held === 'object' && typeof held.documentId === 'string' && held.documentId !== '') documents.push(held.documentId);
+    }
+    return prepareAsk(documents).then(function (answer) {
+      if (answer.ok !== true) {
+        // **A FAILED PREPARATION ABORTS BEFORE ANYTHING COMMITS** (10.2 rule 2): the answer names the document and the reason.
+        return { refusal: {
+          status: 'refused',
+          reason: 'cascade-prepare-failed',
+          cascadeId: bundle.id,
+          documentId: answer.documentId === '' ? null : answer.documentId,
+          prepareReason: String(answer.reason),
+          message: 'preparation could not complete before the commit (' + String(answer.reason) + ')' + (answer.documentId === '' ? '' : ' at ' + answer.documentId) + (answer.message === '' ? '' : ': ' + String(answer.message)),
+        } };
+      }
+      // **THE MIRROR OWNER WITH NO STORE IS ABSENT, NOT REFUSING** (§10.2's boundary, drawn here and recorded in the spec): a
+      // sync that could not even be asked is not a sync that FAILED. The corpus leg commits — D-79's rule that a corpus commit
+      // needs no engine stands — and the receipt says the engine leg is outstanding (\`prepared.unavailable\`), which is exactly
+      // what \`externalPending\` already means. A sync the ENGINE refused is \`sync-failed\` and refuses, as decided.
+      if (answer.unavailable === true) {
+        return { prepared: { documents: 0, durationMs: answer.prepared.durationMs, conflicts: answer.prepared.conflicts, unavailable: true }, coordinates: [], unavailable: true };
+      }
+      // **THE DEFERRED SET IS SCOPED TO WHAT THIS COMMIT WRITES** (an item the operator excluded must not refuse the commit):
+      // target-not-mirrored survives the sync only when preparation genuinely could not express it, and broken-link-skipped
+      // is the corpus's own word for an item the engine would answer 422 on publish - both are option B's shape, and both are
+      // now reached ONLY when automatic preparation could not succeed.
+      var deferred = [];
+      var seen = {};
+      for (var w = 0; w < writes.length; w++) {
+        var write = writes[w];
+        if (write === null || typeof write !== 'object') continue;
+        var id = typeof write.documentId === 'string' ? write.documentId : '';
+        if (id === '' || seen[id] === true) continue;
+        seen[id] = true;
+        var item = null;
+        for (var k = 0; k < bundle.items.length; k++) if (bundle.items[k] && bundle.items[k].documentId === id) { item = bundle.items[k]; break; }
+        if (item === null) continue;
+        if (item.reason === 'broken-link') deferred.push({ documentId: id, reason: 'broken-link-skipped' });
+        else if (answer.unmirrored.indexOf(id) >= 0) deferred.push({ documentId: id, reason: 'target-not-mirrored' });
+      }
+      if (deferred.length > 0) {
+        return { refusal: {
+          status: 'refused',
+          reason: 'cascade-deferred',
+          cascadeId: bundle.id,
+          items: deferred,
+          deferred: deferred.length,
+          prepared: answer.prepared,
+          message: 'preparation could not make this bundle expressible in the engine: ' + deferred.map(function (row) { return row.documentId + ' (' + row.reason + ')'; }).join(', '),
+        } };
+      }
+      return { prepared: { documents: answer.prepared.documents, durationMs: answer.prepared.durationMs, conflicts: answer.prepared.conflicts, coordinates: answer.coordinates } };
+    });
+  }
+  function cascadeApply(bundle, writes, prepared) {
     var before = snapshotText();
-    // THE PRE-IMAGES ARE THE BUNDLE'S OWN WRITTEN ITEMS — never all() (review §7.4).
+    // THE PRE-IMAGES ARE THE BUNDLE'S OWN WRITTEN ITEMS - never all() (review 7.4).
     var preImages = {};
     for (var w = 0; w < writes.length; w++) {
       var write = writes[w];
@@ -1768,62 +1959,126 @@ const entry = `function (ctx) {
       if (!bundleHasItem(bundle, named)) continue;
       preImages[named] = cloneRecord(record);
     }
-    // THE IN-MEMORY APPLY IS SYNCHRONOUS: no await may sit between the snapshot and this loop.
-    var changed = [];
-    var failed = null;
-    for (var i = 0; i < writes.length && failed === null; i++) {
-      var ops = cascadeWriteOps(writes[i]);
-      for (var o = 0; o < ops.length; o++) {
-        var outcome = batchApplyOp(ops[o], i);
-        if (outcome.error) { failed = { index: i, documentId: writes[i] && writes[i].documentId ? writes[i].documentId : null, message: outcome.error }; break; }
-        if (outcome.doc) changed.push(outcome.doc);
-      }
-    }
-    if (failed !== null) {
-      restoreText(before);
-      journalQueue = [];
-      return { status: 'refused', reason: 'cascade-failed', failedIndex: failed.index, documentId: failed.documentId, message: failed.message, revision: revision };
-    }
-    // **NO OP RAN, SO NOTHING WAS ASKED (D-97, the same rule as \`writes: []\`)**: a list of non-writes (\`[null]\`, an empty
-    // object) builds no op, so the loop above changed nothing — that is not a commit either, and it must not bump a
-    // revision or journal one.
-    if (changed.length === 0) {
-      restoreText(before);
-      journalQueue = [];
-      return { status: 'refused', reason: 'cascade-empty', cascadeId: bundle.id, writes: writes.length, applied: 0, revision: revision };
-    }
     if (JSON.stringify(preImages).length > CASCADE_BYTE_CAP) {
       restoreText(before);
       journalQueue = [];
       return { status: 'refused', reason: 'cascade-too-large', bytes: JSON.stringify(preImages).length, bound: CASCADE_BYTE_CAP };
     }
-    bundle.preImages = preImages;
-    bundle.commitRevision = revision + 1;
-    bundle.state = 'committed';
-    bundle.externalPending = 0;
-    // **A COMMIT IS THIS ACTIVATION'S OWN ACT, SO THE BUNDLE TAKES THIS ACTIVATION'S EPOCH (D-79).** The pre-images above
-    // were taken NOW, from the corpus this activation holds, so nothing stale is trusted: re-stamping lets an OPEN bundle
-    // restored from another activation be committed and then rolled back. A bundle ALREADY committed in another activation
-    // keeps its foreign epoch, so its rollback stays refused \`cascade-stale\` (the F2 rule is unchanged).
+    // **THE INTENT GOES DOWN FIRST, AND IT IS RECEIPTED (10.3, option A).** \`state:'committing'\` plus the durable
+    // \`commitIntent\` are written BEFORE either leg, so a death between the corpus write and the record's own update leaves a
+    // bundle that can be NAMED ("started, unconfirmed") instead of one that reads \`committed\` with the engine unwritten (or,
+    // worse, an \`open\` bundle whose corpus has already moved and whose re-commit would re-snapshot the post-commit corpus).
+    // ONE WRITER (\`persistCascades\`), ONE RECEIPT. The intent carries NO pre-images: they are this activation's in-memory
+    // recovery datum, and a record that carried them would be a second, stale copy of the corpus's own text.
+    var intent = {
+      operations: cascadeIntentOperations(writes),
+      corpusRevision: revision,
+      engineBases: cascadeEngineBases(prepared, writes),
+      deferred: [],
+      prepared: prepared,
+      at: Date.now(),
+    };
+    bundle.commitIntent = intent;
+    bundle.state = 'committing';
     bundle.epoch = EPOCH;
-    journalAdd('cascade-committed', find(bundle.rootDocumentId), bundle.id + ': ' + String(writes.length) + ' write(s)');
-    return commitDurable({ changed: changed, cascade: bundleView(bundle) }, before).then(function (receipt) {
-      if (!receipt.ok) {
-        // A REFUSED CORPUS WRITE LEAVES NOTHING CHANGED: the in-memory apply is restored and the bundle is re-marked open.
+    return persistCascades().then(function (first) {
+      if (!first.ok) {
+        // THE INTENT DID NOT LAND: nothing has been written anywhere, and the bundle is open again BY NAME.
         bundle.state = 'open';
-        bundle.preImages = null;
-        bundle.commitRevision = null;
-        return persistCascades().then(function (record) {
+        bundle.commitIntent = null;
+        return persistCascades().then(function (undone) {
           emitChanged({ cascade: bundleView(bundle) });
-          return { status: 'refused', reason: 'corpus-write-failed', hostReason: receipt.hostReason, cascadeId: bundle.id, recordWrite: record };
+          return { status: 'refused', reason: 'cascade-record-failed', hostReason: first.hostReason, cascadeId: bundle.id, recordWrite: first, undone: undone };
         });
       }
-      // **THE CORPUS BYTES HAVE LANDED; THE BUNDLE'S OWN RECORD IS THE SECOND DURABLE ARTIFACT (D-79)** — so a refused
-      // record write is NAMED on this answer (\`recordWrite\`) rather than turning a committed corpus into a "refused".
-      return persistCascades().then(function (record) {
-        return { status: 'committed', cascadeId: bundle.id, cascade: bundle, committed: changed.length, externalPending: bundle.externalPending, revision: receipt.revision, epoch: EPOCH, recordWrite: record };
+      // THE CORPUS LEG. The in-memory apply is SYNCHRONOUS: no await may sit between the snapshot and this loop.
+      var changed = [];
+      var failed = null;
+      for (var i = 0; i < writes.length && failed === null; i++) {
+        var ops = cascadeWriteOps(writes[i]);
+        for (var o = 0; o < ops.length; o++) {
+          var outcome = batchApplyOp(ops[o], i);
+          if (outcome.error) { failed = { index: i, documentId: writes[i] && writes[i].documentId ? writes[i].documentId : null, message: outcome.error }; break; }
+          if (outcome.doc) changed.push(outcome.doc);
+        }
+      }
+      if (failed !== null) {
+        restoreText(before);
+        journalQueue = [];
+        bundle.state = 'open';
+        bundle.commitIntent = null;
+        return persistCascades().then(function (undone) {
+          emitChanged({ cascade: bundleView(bundle) });
+          return { status: 'refused', reason: 'cascade-failed', failedIndex: failed.index, documentId: failed.documentId, message: failed.message, revision: revision, recordWrite: undone };
+        });
+      }
+      // **NO OP RAN, SO NOTHING WAS ASKED (D-97, the same rule as \`writes: []\`)**: a list of non-writes (\`[null]\`, an empty
+      // object) builds no op, so the loop above changed nothing - that is not a commit either, and it must not bump a
+      // revision or journal one.
+      if (changed.length === 0) {
+        restoreText(before);
+        journalQueue = [];
+        bundle.state = 'open';
+        bundle.commitIntent = null;
+        return persistCascades().then(function (undone) {
+          emitChanged({ cascade: bundleView(bundle) });
+          return { status: 'refused', reason: 'cascade-empty', cascadeId: bundle.id, writes: writes.length, applied: 0, revision: revision, recordWrite: undone };
+        });
+      }
+      bundle.preImages = preImages;
+      bundle.commitRevision = revision + 1;
+      bundle.state = 'committed';
+      bundle.externalPending = 0;
+      // **A COMMIT IS THIS ACTIVATION'S OWN ACT, SO THE BUNDLE TAKES THIS ACTIVATION'S EPOCH (D-79).** The pre-images above
+      // were taken NOW, from the corpus this activation holds, so nothing stale is trusted: re-stamping lets an OPEN bundle
+      // restored from another activation be committed and then rolled back. A bundle ALREADY committed in another activation
+      // keeps its foreign epoch, so its rollback stays refused \`cascade-stale\` (the F2 rule is unchanged).
+      bundle.epoch = EPOCH;
+      journalAdd('cascade-committed', find(bundle.rootDocumentId), bundle.id + ': ' + String(writes.length) + ' write(s)');
+      return commitDurable({ changed: changed, cascade: bundleView(bundle) }, before).then(function (receipt) {
+        if (!receipt.ok) {
+          // A REFUSED CORPUS WRITE LEAVES NOTHING CHANGED: the in-memory apply is restored and the bundle is re-marked open.
+          bundle.state = 'open';
+          bundle.preImages = null;
+          bundle.commitRevision = null;
+          bundle.commitIntent = null;
+          return persistCascades().then(function (record) {
+            emitChanged({ cascade: bundleView(bundle) });
+            return { status: 'refused', reason: 'corpus-write-failed', hostReason: receipt.hostReason, cascadeId: bundle.id, recordWrite: record, intentWrite: first };
+          });
+        }
+        // **THE CORPUS BYTES HAVE LANDED; THE BUNDLE'S OWN RECORD IS THE SECOND DURABLE ARTIFACT (D-79)** - so a refused
+        // record write is NAMED on this answer (\`recordWrite\`) rather than turning a committed corpus into a "refused".
+        return persistCascades().then(function (record) {
+          return { status: 'committed', cascadeId: bundle.id, cascade: bundle, committed: changed.length, externalPending: bundle.externalPending, revision: receipt.revision, epoch: EPOCH, prepared: prepared, intent: intent, intentWrite: first, recordWrite: record };
+        });
       });
     });
+  }
+  // THE INTENT'S OWN PROJECTION (10.3): the corpus operations this commit lands, in order, as the bundle's record states them.
+  function cascadeIntentOperations(writes) {
+    var out = [];
+    for (var i = 0; i < writes.length; i++) {
+      var ops = cascadeWriteOps(writes[i]);
+      for (var o = 0; o < ops.length; o++) out.push(ops[o]);
+    }
+    return out;
+  }
+  // THE ENGINE SIDE OF THE STAMP (10.3): the coordinates the prepare phase answered, keyed by the CORPUS id (the corpus is the
+  // writer, and its id is the one a reader of this record holds). A document the prepare could not place is absent - the
+  // record never invents a base.
+  function cascadeEngineBases(prepared, writes) {
+    void writes;
+    var bases = {};
+    var coordinates = prepared !== null && typeof prepared === 'object' && Object.prototype.toString.call(prepared.coordinates) === '[object Array]' ? prepared.coordinates : [];
+    for (var i = 0; i < coordinates.length; i++) {
+      var row = coordinates[i];
+      if (row === null || typeof row !== 'object') continue;
+      if (typeof row.documentId !== 'string' || row.documentId === '') continue;
+      if (typeof row.engineId !== 'string' || row.engineId === '') continue;
+      bases[row.documentId] = { documentId: row.engineId, revision: typeof row.baseRevision === 'number' && isFinite(row.baseRevision) ? row.baseRevision : 0 };
+    }
+    return bases;
   }
   ctx.tool('cascade_commit', function (args) { return whenCascadesLoaded(function () { return cascadeCommit(args); }); });
   function cascadeRollback(args) {
@@ -3097,7 +3352,7 @@ const manifest: AppModuleManifest = {
   // answering `committed`. The pane's Commit control now sends the bundle's OWN items (one body-less write per writable item) rather
   // than the hard-coded `writes: []`; a truncated view or an empty item set is refused IN THE PANE. No new tool, no new pane, no new
   // event; two new refusal shapes on one existing tool's answer.
-  version: '1.9.0',
+  version: '1.10.0',
   // THE DEPENDENCY EDGE THE MENU CONTRIBUTION NEEDS (C-6/CH-185): a module may inject items into the 'menus' pane's slots
   // only when it requires 'menus', and the item's role must be one of its OWN declared tools.
   requires: { modules: [{ name: 'menus', versionRange: '>=1' }] },

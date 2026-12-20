@@ -1051,10 +1051,19 @@ async function main() {
     // searched for `module editor`, a phrase that exists NOWHERE in `modules/shared/corpus.ts` — it could only be found in a
     // profile seeded by an OLDER corpus text, so a `rm -rf profile` run was red by construction while a standing profile
     // passed. The subject is unchanged (a corpus-wide find/replace rewrites a body); the needle is now the seed's own words.
-    const replaced = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_replace_in_corpus', arguments: { find: 'markdown import', replace: 'markdown import (replaced)' } }))
-    const replacedRead = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_get_document', arguments: { documentId: 'architecture' } }))
-    check('rag_replace_in_corpus rewrites the corpus', replaced.status === 'applied' && String(replacedRead.document?.body).includes('markdown import (replaced)'),
+    // **THE NEEDLE IS THE ROW'S OWN FIXTURE'S (D-100, `2026-12-20`)**: this row used the seed's `markdown import`, which lives in
+    // the `architecture` body — and by this point the stage has OPENED `architecture` and the editor save above has REPLACED its
+    // body, so the row was red by construction on a fresh profile (measured red at the baseline commit too). The row's SUBJECT is
+    // unchanged (a corpus-wide find/replace rewrites a body and names the document it touched): it appends its own needle to a
+    // document it creates, replaces it, and reads THAT back.
+    const replaceProbe = textOf(await client.callTool({ name: 'module:astrographer-corpus.create_document', arguments: { title: 'Replace Probe' } }))
+    const replaceProbeId = replaceProbe?.document?.id
+    await client.callTool({ name: 'module:astrographer-corpus.edit_set_content', arguments: { documentId: replaceProbeId, body: 'the needle lives here: replace-me please' } })
+    const replaced = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_replace_in_corpus', arguments: { find: 'replace-me please', replace: 'replace-me (replaced)' } }))
+    const replacedRead = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_get_document', arguments: { documentId: replaceProbeId } }))
+    check('rag_replace_in_corpus rewrites the corpus', replaced.status === 'applied' && (replaced.documents ?? []).includes(replaceProbeId) && String(replacedRead.document?.body).includes('replace-me (replaced)'),
       JSON.stringify({ replaced, body: String(replacedRead.document?.body ?? '').slice(0, 120) }).slice(0, 320))
+    await client.callTool({ name: 'module:astrographer-corpus.delete_document', arguments: { documentId: replaceProbeId } })
     const bulkDelete = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_bulk_delete', arguments: { documentIds: ['architecture-copy'] } }))
     check('rag_bulk_delete removes the set', bulkDelete.status === 'deleted' && (bulkDelete.documents ?? []).includes('architecture-copy'), JSON.stringify(bulkDelete).slice(0, 200))
     const health = textOf(await client.callTool({ name: 'module:astrographer-corpus.rag_health', arguments: {} }))

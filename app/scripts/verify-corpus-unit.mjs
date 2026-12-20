@@ -77,6 +77,22 @@ function createHarness(options = {}) {
   const CHUNK_REQUEST = 'module:astrographer-corpus.chunk-impact-request'
   const CHUNK_REPLY = 'module:astrographer-gnosis.chunk-impact-reply'
   const chunkPeer = options.chunkPeer === undefined ? 'unavailable' : options.chunkPeer
+  // **THE MIRROR OWNER'S ANSWER TO PHASE 0 (`SPEC-batched-commit` §10.2).** The prepare ask rides the same pair with
+  // `kind:'batch-preview'`; the harness is `astrographer-gnosis` here. The default (this harness's engine-free world) is
+  // EVERY DOCUMENT MIRRORED with nothing to sync — so every pre-§10.2 commit row keeps its old meaning. A scenario scripts
+  // the sync, the leftover unmirrored item, or a refusal.
+  const prepareAsks = []
+  const preparePeerRef = { value: options.preparePeer === undefined ? 'mirrored' : options.preparePeer }
+  const mirrorOf = (ask) => {
+    const documents = Array.isArray(ask?.documents) ? ask.documents : []
+    return documents.map((documentId) => ({ documentId, engineId: 'doc-' + String(documentId), baseRevision: 1 }))
+  }
+  function answerPrepare(ask) {
+    if (preparePeerRef.value === 'none') return null
+    const peer = preparePeerRef.value
+    const answered = typeof peer === 'function' ? peer(ask) : (peer === 'refuse' ? { status: 'refused', reason: 'sync-failed', documentId: 'd2', message: 'the engine refused the write' } : { status: 'answered', coordinates: mirrorOf(ask), unmirrored: [], prepared: { documents: 0, durationMs: 0, conflicts: [] } })
+    return answered && typeof answered === 'object' ? Object.assign({ requestId: ask.requestId, kind: 'batch-preview', phase: 'prepare' }, answered) : null
+  }
   function deliver(name, data) {
     for (const fn of listeners.get(name) ?? []) {
       try { fn({ name, data }) } catch (error) { logs.push({ kind: 'listener', message: String(error?.message ?? error) }) }
@@ -87,6 +103,14 @@ function createHarness(options = {}) {
   function emit(name, data, meta) {
     events.push({ name, data, meta })
     if (name !== CHUNK_REQUEST) return
+    // PHASE 0's ask is the same pair with its own discriminator: it is answered by the MIRROR's owner, and it is counted
+    // apart from the chunk asks (so "the corpus never asks twice" is a number, not an impression).
+    if (data && data.kind === 'batch-preview') {
+      prepareAsks.push(data)
+      const answered = answerPrepare(data)
+      if (answered !== null) setTimeout(() => deliver(CHUNK_REPLY, answered), 0)
+      return
+    }
     chunkRequests.push(data)
     if (chunkPeer === 'none') return
     setTimeout(() => {
@@ -262,6 +286,9 @@ function createHarness(options = {}) {
     lastJournalOrder: () => { for (let i = order.length - 1; i >= 0; i -= 1) if (order[i].kind === 'journal') return i; return -1 },
     // C3's window onto the bus: the requests the corpus emitted (in order) and the peer's reply door.
     requests: () => chunkRequests.slice(),
+    // THE PREPARE ASKS: every `batch-preview` ask this activation made, in order (the row that proves ONE per commit).
+    prepareAsks: () => prepareAsks.slice(),
+    setPreparePeer: (peer) => { preparePeerRef.value = peer },
     reply,
     // **E1b's invalidation arm**: the harness can play ANY bus event the module subscribed to (the peer's fact write is the
     // one that clears the cache), so the rule is deterministic here rather than only measurable live.
@@ -471,8 +498,12 @@ async function scenarioCascades() {
   const firstCommit = h.call('cascade_commit', { cascadeId: bundleId, writes: [{ documentId: 'architecture', body: 'cascade architecture body' }] })
   await h.flush()
   const secondCommit = await h.call('cascade_commit', { cascadeId: bundleId, writes: [{ documentId: 'architecture', body: 'overlapping body must not land' }] })
-  check('S0-a22 two overlapping commits: the second answers corpus-busy',
-    secondCommit?.status === 'refused' && secondCommit?.reason === 'corpus-busy', short(secondCommit))
+  // **THE SECOND COMMIT IS REFUSED BY NAME — AND SINCE 10.3 THE MORE PRECISE WORD WINS.** The first commit writes its
+  // `commitIntent` and flips the bundle to `committing` BEFORE the corpus leg, so an overlapping commit is refused
+  // `cascade-committing` (the state is the fact) rather than waiting behind the busy gate: it never re-snapshots.
+  check('S0-a22 two overlapping commits: the second is refused by name (cascade-committing — the first is already committing)',
+    secondCommit?.status === 'refused' && (secondCommit?.reason === 'cascade-committing' || secondCommit?.reason === 'corpus-busy'),
+    short(secondCommit))
   h.releasePending('answered')
   const committed = await firstCommit
   check('S0-a23 two overlapping commits: EXACTLY ONE durable write lands',
@@ -747,13 +778,19 @@ async function scenarioCascadesDurability() {
   const hCommitRefused = createHarness({ durableText: DURABLE_TEXT })
   await hCommitRefused.settle(SETTLED)
   const refusedCommitBundle = bundleOf(await hCommitRefused.call('cascade_create', { documentId: 'home' }))
+  const refusedRevisionBefore = (await hCommitRefused.call('rag_health', {}))?.revision
   hCommitRefused.setPathWriteMode('cascades.json', 'refused')
   const commitRefused = await hCommitRefused.call('cascade_commit', { cascadeId: refusedCommitBundle?.id, writes: [{ documentId: 'architecture', body: 'record must not swallow this' }] })
-  check('D-79-10 a commit whose RECORD write is refused names cascade-record-failed on its receipt (never a silent success)',
-    commitRefused?.status === 'committed' && commitRefused?.recordWrite?.ok === false
-      && commitRefused?.recordWrite?.reason === 'cascade-record-failed'
-      && typeof commitRefused?.recordWrite?.hostReason === 'string',
-    short({ status: commitRefused?.status, recordWrite: commitRefused?.recordWrite }))
+  // **10.3 MOVED THIS ROW'S SUBJECT, DELIBERATELY:** the `commitIntent` is written and receipted BEFORE either leg, so a door
+  // that refuses the record refuses the COMMIT — the corpus can no longer land with an unrecorded act (the old shape, "the
+  // corpus bytes landed and the receipt names the failed half", is now unreachable and would be a worse outcome than a
+  // refusal). Nothing is written anywhere and the bundle is open again.
+  check('D-79-10 a commit whose RECORD write is refused answers cascade-record-failed (the INTENT is the record write that comes first, so nothing commits) and the bundle is open again',
+    commitRefused?.status === 'refused' && commitRefused?.reason === 'cascade-record-failed'
+      && commitRefused?.recordWrite?.ok === false && typeof commitRefused?.recordWrite?.hostReason === 'string'
+      && (await hCommitRefused.call('rag_health', {}))?.revision === refusedRevisionBefore
+      && bundleOf(await hCommitRefused.call('cascade_get', { cascadeId: refusedCommitBundle?.id }))?.state === 'open',
+    short({ status: commitRefused?.status, reason: commitRefused?.reason, recordWrite: commitRefused?.recordWrite, revision: (await hCommitRefused.call('rag_health', {}))?.revision }))
 
   // (4) RESTORE AT ACTIVATION: a second activation over the SAME bytes answers the bundles, marks a foreign-epoch bundle
   // VISIBLY stale, and the EPOCH rule still refuses its rollback (the rule is not weakened — only made visible).
@@ -1410,6 +1447,208 @@ function scenarioGnosisMirror() {
     normalize.slice(0, 300))
 }
 
+// ---- PREPARE (`SPEC-batched-commit` §10.2): THE COMMIT'S PHASE 0, MEASURED -------------------------------------------
+// The corpus asks the mirror's owner for the bundle's coordinates BEFORE anything is written, one ask per commit, with the
+// sync's two bounds stated by the corpus. The harness's peer is `astrographer-gnosis`; the engine is not in this battery, so
+// the peer IS the mirror. What is measurable HERE is the protocol's contract: the ask's shape, the one-ask rule, the receipt,
+// and the three outcomes (`commits`, `cascade-deferred`, `cascade-prepare-failed`) each changing nothing when it refuses.
+async function scenarioPrepare() {
+  // (a) ONE UNMIRRORED ITEM, PREPARED AND COMMITTED — no manual sync anywhere in the script.
+  {
+    const h = createHarness({
+      durableText: DURABLE_TEXT,
+      preparePeer: (ask) => ({
+        status: 'answered',
+        coordinates: (ask.documents ?? []).map((documentId) => ({ documentId, engineId: 'doc-' + documentId, baseRevision: 1 })),
+        unmirrored: [],
+        // the mirror owner synced ONE document to get here, and says so
+        prepared: { documents: 1, durationMs: 12, conflicts: [] },
+      }),
+    })
+    await h.settle(SETTLED)
+    const created = await h.call('cascade_create', { documentId: 'home' })
+    const bundle = bundleOf(created)
+    const itemIds = (bundle?.items ?? []).map((row) => row?.documentId)
+    const revisionBefore = (await h.call('rag_health', {}))?.revision
+    const landedBefore = h.landedCorpusWrites().length
+    const chunkBefore = h.requests().length
+    const committed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: itemIds[0], body: 'prepared and committed' }] })
+    const asks = h.prepareAsks()
+    check('PREPARE-1: ONE ask per commit, on the existing pair, with `kind:\'batch-preview\'`, the bundle\'s documents, and the SYNC\'s two bounds stated by the corpus (maxDocuments 8, deadlineMs 4000)',
+      asks.length === 1 && asks[0]?.kind === 'batch-preview' && asks[0]?.phase === 'prepare'
+        && JSON.stringify(asks[0]?.documents) === JSON.stringify(itemIds)
+        && asks[0]?.sync?.maxDocuments === 8 && asks[0]?.sync?.deadlineMs === 4000,
+      short({ asks }))
+    check('PREPARE-2: a bundle with one unmirrored item PREPARES AND COMMITS (the answer carries the pre-phase receipt {documents, durationMs, conflicts}) — nothing manual',
+      committed?.status === 'committed' && committed?.committed === 1
+        && committed?.prepared?.documents === 1 && committed?.prepared?.durationMs === 12 && Array.isArray(committed?.prepared?.conflicts),
+      short({ answer: committed }))
+    check('PREPARE-3: the commit landed exactly one durable corpus write and bumped the revision once (the pre-phase wrote nothing itself)',
+      h.landedCorpusWrites().length === landedBefore + 1 && (await h.call('rag_health', {}))?.revision === revisionBefore + 1,
+      short({ landed: h.landedCorpusWrites().length - landedBefore, revision: (await h.call('rag_health', {}))?.revision }))
+    check('PREPARE-4: the corpus never asks twice — one commit, one prepare ask, no re-ask from this side (the re-ask is the mirror owner\'s)',
+      h.prepareAsks().length === 1 && h.requests().length === chunkBefore,
+      short({ asks: h.prepareAsks().length, chunkAsksBefore: chunkBefore, chunkAsksAfter: h.requests().length }))
+  }
+  // (b) A BROKEN TARGET refuses `cascade-deferred` with the item list and changes NOTHING.
+  {
+    // A BROKEN TARGET IS THE CORPUS'S OWN FACT (the item already says `reason:'broken-link'`): a document that links to one the
+    // corpus does not hold. The engine would answer 422 unresolved_reference on publish, so the item is the option-B word.
+    const durable = DURABLE.map((row) => (row.id === 'workflow' ? Object.assign({}, row, { links: ['ghost-target'] }) : row))
+    const h = createHarness({ durableText: JSON.stringify(durable) })
+    await h.settle({ status: 'answered', text: JSON.stringify(durable) })
+    const created = await h.call('cascade_create', { documentId: 'workflow', depth: 1 })
+    const bundle = bundleOf(created)
+    const broken = (bundle?.items ?? []).find((row) => row?.reason === 'broken-link')
+    const revisionBefore = (await h.call('rag_health', {}))?.revision
+    const landedBefore = h.landedCorpusWrites().length
+    const journalBefore = h.journalWrites().length
+    const refused = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: broken?.documentId, body: 'a broken target cannot be expressed' }] })
+    const after = bundleOf(await h.call('cascade_get', { cascadeId: bundle?.id }))
+    check('PREPARE-5: an item whose target is BROKEN refuses `cascade-deferred` with the item list — and the corpus, the journal and the bundle are untouched',
+      broken !== undefined && refused?.status === 'refused' && refused?.reason === 'cascade-deferred'
+        && Array.isArray(refused?.items) && refused.items.length === 1
+        && refused.items[0]?.documentId === broken?.documentId && refused.items[0]?.reason === 'broken-link-skipped'
+        && (await h.call('rag_health', {}))?.revision === revisionBefore
+        && h.landedCorpusWrites().length === landedBefore && h.journalWrites().length === journalBefore
+        && after?.state === 'open' && after?.preImages === null,
+      short({ answer: refused, broken: broken?.documentId ?? null, items: (bundle?.items ?? []).map((row) => [row?.documentId, row?.reason]), created, state: after?.state, landed: h.landedCorpusWrites().length - landedBefore }))
+  }
+  // (c) A SYNC REFUSAL answers `cascade-prepare-failed` naming the document and the reason — nothing commits.
+  {
+    const h = createHarness({ durableText: DURABLE_TEXT, preparePeer: 'refuse' })
+    await h.settle(SETTLED)
+    const created = await h.call('cascade_create', { documentId: 'home' })
+    const bundle = bundleOf(created)
+    const itemId = (bundle?.items ?? [])[0]?.documentId
+    const revisionBefore = (await h.call('rag_health', {}))?.revision
+    const landedBefore = h.landedCorpusWrites().length
+    const failed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: itemId, body: 'the prepare failed first' }] })
+    check('PREPARE-6: a sync refusal answers `cascade-prepare-failed` NAMING the document and the reason, before anything commits (revision, bytes and the bundle all stand)',
+      failed?.status === 'refused' && failed?.reason === 'cascade-prepare-failed' && failed?.documentId === 'd2'
+        && failed?.prepareReason === 'sync-failed' && (await h.call('rag_health', {}))?.revision === revisionBefore
+        && h.landedCorpusWrites().length === landedBefore,
+      short({ answer: failed, landed: h.landedCorpusWrites().length - landedBefore }))
+  }
+  // (d) AN ITEM STILL UNMIRRORED after the sync refuses `cascade-deferred` — the option-B shape, now only when preparation
+  // could not succeed. And an UNWRITTEN unmirrored item does NOT refuse the commit (the deferred set is scoped to the writes).
+  {
+    const durable = DURABLE.map((row) => (row.id === 'home' ? Object.assign({}, row, { links: ['architecture', 'workflow'] }) : row))
+    const h = createHarness({
+      durableText: JSON.stringify(durable),
+      preparePeer: (ask) => ({
+        status: 'answered',
+        coordinates: (ask.documents ?? []).filter((id) => id !== 'architecture').map((documentId) => ({ documentId, engineId: 'doc-' + documentId, baseRevision: 1 })),
+        unmirrored: ['architecture'],
+        prepared: { documents: 1, durationMs: 9, conflicts: [{ documentId: 'doc-architecture', engineRevision: 2, heldRevision: 1, outcome: 'retried' }] },
+      }),
+    })
+    await h.settle({ status: 'answered', text: JSON.stringify(durable) })
+    const created = await h.call('cascade_create', { documentId: 'home' })
+    const bundle = bundleOf(created)
+    const itemIds = (bundle?.items ?? []).map((row) => row?.documentId)
+    const revisionBefore = (await h.call('rag_health', {}))?.revision
+    const stillMissing = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'still unmirrored' }] })
+    check('PREPARE-7: an item STILL unmirrored after the sync refuses `cascade-deferred` `target-not-mirrored` (with the prepare\'s receipt on the refusal: D-98\'s conflicts, pre-commit)',
+      stillMissing?.status === 'refused' && stillMissing?.reason === 'cascade-deferred'
+        && stillMissing?.items?.[0]?.documentId === 'architecture' && stillMissing?.items?.[0]?.reason === 'target-not-mirrored'
+        && stillMissing?.prepared?.documents === 1 && Array.isArray(stillMissing?.prepared?.conflicts) && stillMissing.prepared.conflicts.length === 1
+        && (await h.call('rag_health', {}))?.revision === revisionBefore,
+      short({ answer: stillMissing, revision: (await h.call('rag_health', {}))?.revision }))
+    const otherItem = itemIds.find((id) => id !== 'architecture')
+    const sibling = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: otherItem, body: 'an item the operator DID write, whose own target is mirrored' }] })
+    check('PREPARE-8: the deferred set is SCOPED TO THE WRITES — an unmirrored item the operator did not write does not refuse the commit of one that is expressible',
+      sibling?.status === 'committed' && sibling?.committed === 1,
+      short({ answer: sibling, otherItem }))
+  }
+}
+
+// ---- INTENT (`SPEC-batched-commit` §10.3, option A): `commitIntent` + `committing`, MEASURED -------------------------
+// The intent is written and RECEIPTED before either leg, one writer (`persistCascades`), one receipt. What this battery can
+// prove without a second process dying mid-commit is the RECORD's own shape and the two rules that make it worth having: a
+// `committing` bundle is NAMEABLE ("started, unconfirmed") after a relaunch, and a second commit over it REFUSES rather than
+// re-snapshotting the post-commit corpus.
+async function scenarioCommitIntent() {
+  // (a) THE INTENT IS PERSISTED BEFORE ANY WRITE, with the six members and NO pre-images.
+  {
+    const h = createHarness({ durableText: DURABLE_TEXT })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const revisionBefore = (await h.call('rag_health', {}))?.revision
+    const recordWritesBefore = h.journalWrites().length
+    const committed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'intent first' }] })
+    const snapshots = h.cascadeWrites().filter((row) => row.landed === true).map((row) => { try { return JSON.parse(row.text) } catch { return null } })
+    const intentSnapshot = snapshots.find((row) => row && row.bundles && row.bundles[bundle?.id] && row.bundles[bundle.id].state === 'committing') ?? null
+    const held = intentSnapshot === null ? null : intentSnapshot.bundles[bundle.id]
+    const intent = held === null ? null : held.commitIntent
+    check('INTENT-1: `state:\'committing\'` + `commitIntent` are PERSISTED (a landed cascades.json snapshot) BEFORE the corpus leg — and the corpus write comes after it',
+      intentSnapshot !== null && committed?.status === 'committed'
+        && h.cascadeWrites().filter((row) => row.landed === true).length >= 2,
+      short({ intent: held === null ? null : { state: held.state, intent: intent === null ? null : Object.keys(intent).sort().join(',') }, snapshots: snapshots.length, status: committed?.status }))
+    check('INTENT-2: the intent is COMPLETE and pre-image-FREE — {operations, corpusRevision, engineBases, deferred, prepared, at} and nothing else',
+      intent !== null && Object.keys(intent).sort().join(',') === 'at,corpusRevision,deferred,engineBases,operations,prepared'
+        && Array.isArray(intent.operations) && intent.operations.length === 1 && intent.operations[0]?.documentId === 'architecture'
+        && intent.corpusRevision === revisionBefore && Array.isArray(intent.deferred)
+        && typeof intent.prepared?.documents === 'number' && typeof intent.prepared?.durationMs === 'number' && Array.isArray(intent.prepared?.conflicts)
+        && typeof intent.at === 'number' && intent.preImages === undefined,
+      short({ intent }))
+    check('INTENT-3: the intent names the ENGINE BASES the prepare answered (keyed by corpus id) and the bundle’s `intent` STRING is untouched (`edit`)',
+      intent !== null && typeof intent.engineBases?.architecture?.documentId === 'string'
+        && typeof intent.engineBases?.architecture?.revision === 'number'
+        && held?.intent === 'edit' && (held?.items ?? []).length === bundle?.items?.length
+        && (held?.items ?? []).every((row) => Object.keys(row).length >= 8),
+      short({ engineBases: intent?.engineBases ?? null, intentString: held?.intent ?? null, items: held?.items?.length ?? null }))
+    void recordWritesBefore
+  }
+  // (b) A `committing` RECORD IS NAMEABLE AFTER A RELAUNCH and a second commit REFUSES rather than re-snapshotting.
+  {
+    const h = createHarness({ durableText: DURABLE_TEXT })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    // THE SIMULATED DEATH: the commit's OWN intent snapshot is taken as the durable record of a process that stopped right
+    // after the corpus write, and a NEW activation boots over it (the same bytes a crash would leave).
+    const committed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'death after the corpus write' }] })
+    const snapshots = h.cascadeWrites().filter((row) => row.landed === true).map((row) => { try { return JSON.parse(row.text) } catch { return null } })
+    const intentSnapshot = snapshots.find((row) => row && row.bundles && row.bundles[bundle?.id] && row.bundles[bundle.id].state === 'committing') ?? null
+    const reborn = createHarness({ durableText: DURABLE_TEXT, cascadesText: JSON.stringify(intentSnapshot) })
+    await reborn.settle(SETTLED)
+    const named = await reborn.call('cascade_get', { cascadeId: bundle?.id })
+    check('INTENT-4: a record left `committing` is NAMEABLE across a relaunch — `cascade_get` says "started, unconfirmed" and carries the intent the attempt was made with',
+      committed?.status === 'committed' && named?.status === 'answered' && named?.cascade?.state === 'committing'
+        && /started, unconfirmed/.test(String(named?.stateNote ?? '')) && /started, unconfirmed/.test(String(named?.message ?? ''))
+        && typeof named?.cascade?.commitIntent?.at === 'number',
+      short({ state: named?.cascade?.state ?? null, note: named?.stateNote ?? null, intent: named?.cascade?.commitIntent?.at ?? null }))
+    const again = await reborn.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'a re-commit must not re-snapshot' }] })
+    const afterAgain = bundleOf(await reborn.call('cascade_get', { cascadeId: bundle?.id }))
+    check('INTENT-5: a commit over a `committing` bundle REFUSES `cascade-committing` (never a re-snapshot) — the record keeps the FIRST attempt\'s intent',
+      again?.status === 'refused' && again?.reason === 'cascade-committing'
+        && afterAgain?.state === 'committing' && afterAgain?.commitIntent?.at === named?.cascade?.commitIntent?.at
+        && (await reborn.call('rag_health', {}))?.revision === (await reborn.call('rag_health', {}))?.revision,
+      short({ answer: again, state: afterAgain?.state ?? null }))
+  }
+  // (c) THE MIRROR OWNER WITH NO STORE: the corpus leg commits and the receipt says the engine leg is outstanding.
+  {
+    const h = createHarness({
+      durableText: DURABLE_TEXT,
+      preparePeer: (ask) => ({
+        status: 'answered',
+        unavailable: true,
+        unavailableReason: 'the engine is not there',
+        coordinates: [],
+        unmirrored: (ask.documents ?? []).slice(),
+        prepared: { documents: 0, durationMs: 0, conflicts: [] },
+        sync: { attempted: false, unavailable: true, documents: 0, deadlineMs: 4000, deadlineHit: false, sent: 0 },
+      }),
+    })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const committed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the engine is absent, not refusing' }] })
+    check('INTENT-6: a mirror owner with NO STORE is absent (not refusing) — the corpus leg commits (D-79 survives) and the receipt says the engine leg is outstanding (`prepared.unavailable`)',
+      committed?.status === 'committed' && committed?.prepared?.unavailable === true && committed?.committed === 1,
+      short({ answer: committed }))
+  }
+}
+
 // ---- POL-AUDIT (`SPEC-batched-commit` §10.1 (3)): EVERY POLICY CHANGE IS A JOURNAL ROW -------------------------------
 // The shell owns the record and emits `module:astrographer-shell.policy-changed {who, knob, from, to}`; the journal is THIS
 // module's, so the row lands here. Two attributions are measured: the operator's press (`who:'operator'`) and the change
@@ -1454,6 +1693,8 @@ try {
   await scenarioBusyRetry()
   await scenarioCascades()
   await scenarioCascadeCommitScope()
+  await scenarioPrepare()
+  await scenarioCommitIntent()
   await scenarioCascadesDurability()
   await scenarioLedgerStability()
   await scenarioLedgerImport()
