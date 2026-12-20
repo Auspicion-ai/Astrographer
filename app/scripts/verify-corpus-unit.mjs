@@ -1165,8 +1165,43 @@ async function scenarioChunkTimeout() {
     short({ cache: afterBogus?.cache, watermark: afterBogus?.watermark, ids: itemIds(afterBogus) }))
 }
 
-async function scenarioChunkCascadeEngineState() {
-  const off = createHarness({ durableText: DURABLE_TEXT })
+// ---- C3-18..20: THE `kind` DISCRIMINATOR ON THE SHARED PAIR (unit `batch-preview-1` S5, `SPEC-batched-commit` §3/§8) ----
+// The pair is SHARED now: `astrographer-gnosis` answers a `batch-preview` ask on the same two events (no new pair — a second
+// one would restate three rules and inherit D-58), so a reply can be a PREVIEW's (`status`/`results`, no neighbourhood at all)
+// rather than a chunk answer. The cache put is gated on `reason === ''` ALONE, so without the discriminator a preview reply
+// would be stored as this document's chunk neighbourhood and served later as one — with a green suite, because the shape it
+// stores is well-typed and every row above would still pass. The rows below pin both halves of the rule: a FOREIGN kind is
+// ignored WHOLE (no cache put, no watermark move, no settle), and an ABSENT kind is still this pair's, because the word is new
+// and every message already in the field carries none.
+async function scenarioChunkKindDiscriminator() {
+  const h = createHarness({ durableText: DURABLE_TEXT, chunkPeer: 'none' })
+  await h.settle(SETTLED)
+  await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  const request = h.requests()[0] ?? { requestId: '' }
+  check('C3-18 the ask NAMES ITSELF: the request carries `kind:\'chunk-impact\'` beside {requestId, documentId, nodeId, depth:1}',
+    request?.kind === 'chunk-impact' && h.requests().length === 1 && typeof request?.requestId === 'string'
+      && typeof request?.documentId === 'string' && request?.depth === 1,
+    short({ requests: h.requests() }))
+  // THE FOREIGN REPLY: the SAME requestId (so correlation alone would accept it) and a watermark that would otherwise move the
+  // epoch, carrying a preview's shape plus a neighbour row a naive reader would cache.
+  h.reply({ requestId: request.requestId, kind: 'batch-preview', status: 'answered', results: [], watermark: 'w-foreign', neighbours: [{ documentId: 'workflow', nodeId: 'workflow/c1', kind: 'Link', direction: 'out' }] })
+  await h.flush()
+  const afterForeign = await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  check('C3-19 a reply carrying ANOTHER kind is ignored WHOLE before any cache put: no cache entry, no epoch move, no item (the next call asks again)',
+    afterForeign?.cache === 'miss' && afterForeign?.watermark !== 'w-foreign'
+      && itemOf(afterForeign, 'workflow') === undefined && h.requests().length === 2,
+    short({ cache: afterForeign?.cache, watermark: afterForeign?.watermark, items: itemIds(afterForeign), requests: h.requests().length }))
+  // THE TOLERANT DEFAULT: the same pair with NO discriminator — exactly what every peer in the field still sends.
+  h.reply({ requestId: h.requests()[1]?.requestId ?? '', watermark: 'w-absent-kind', neighbours: [{ documentId: 'workflow', nodeId: 'workflow/c1', kind: 'Link', direction: 'out' }] })
+  await h.flush()
+  const afterAbsent = await h.call('rag_impact', { documentId: 'home', basis: ['chunks'] })
+  check('C3-20 an ABSENT kind is still this pair\'s: a peer that has not been updated is ANSWERED and CACHED, never starved by the new discriminator',
+    afterAbsent?.cache === 'hit' && afterAbsent?.watermark === 'w-absent-kind'
+      && itemOf(afterAbsent, 'workflow') !== undefined && h.requests().length === 2,
+    short({ cache: afterAbsent?.cache, watermark: afterAbsent?.watermark, items: itemIds(afterAbsent), requests: h.requests().length }))
+}
+
+async function scenarioChunkCascadeEngineState() {  const off = createHarness({ durableText: DURABLE_TEXT })
   await off.settle(SETTLED)
   const partial = bundleOf(await off.call('cascade_create', { documentId: 'home' }))
   check('C3-16 a cascade created while the engine cannot answer RECORDS engineState/engineReason on the bundle (M4: a partial cascade says so)',
@@ -1395,6 +1430,7 @@ try {
   await scenarioChunkUnstable()
   await scenarioChunkCacheStale()
   await scenarioChunkTimeout()
+  await scenarioChunkKindDiscriminator()
   await scenarioChunkCascadeEngineState()
   await scenarioFactsBasis()
   scenarioGnosisMirror()

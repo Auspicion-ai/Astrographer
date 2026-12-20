@@ -199,7 +199,7 @@ filed in `engine-requests/ER-01-fact-read-surface.md`.
 **`ed6362b`** (PR #11) and both halves of the limit above are gone: **the create's home node is settable** (`createFact`'s optional
 `nodeId`, which must resolve inside the home document — "fact home node does not resolve in the home document" is the citation-miss
 `validation_error`), and **the fact UPDATE/DELETE routes exist** (`POST /graph/facts/:fact_key/{update,delete}`; the delete's
-`delete_fact` row is the closed `kind` set's **20 → 21** growth). `astrographer-gnosis` **1.7.0** consumes all of it:
+`delete_fact` row is the closed `kind` set's **20 → 21** growth). `astrographer-gnosis` **1.7.0** consumes all of it ⟨CORRECTED `2026-12-20`: `astrographer-gnosis` is **1.8.0 / 23 tools / 42 leaves** since `batch-preview-1`⟩:
 `gnosis_fact_create {nodeId}` now FORWARDS the home, and two tools join it — `gnosis_fact_update {factKey, value?, citations?,
 precondition?, authorship?}` (the engine REPLACES `value` + `citations`, so an omitted member is filled from ONE read of the stored fact)
 and `gnosis_fact_delete {factKey, precondition?}` (answers the **retired** FactView; a deleted fact's references read **`BROKEN`** —
@@ -213,7 +213,7 @@ delete (`P-SM-4` amended to "cites **or homes**", decision 4's option A), and th
 **Cache rule, widened not changed:** the same quiet `gnosis-changed` event now carries three fact ops (`createFact`/`updateFact`/
 `deleteFact`) and the corpus drops its cached replies on any of them — a re-point moves a citation the cached reply names, and a retire
 removes the fact outright (`verify-corpus-unit` E1b-13; `updateDocument` remains the negative control). No new event, no pane, no
-`requests` entry: **22 tools / 41 leaves**. The residual, not covered here: the engine's 409 text is the SAME string for the create's
+`requests` entry: **22 tools / 41 leaves** ⟨CORRECTED `2026-12-20`: `astrographer-gnosis` is **1.8.0 / 23 tools / 42 leaves** since `batch-preview-1`⟩. The residual, not covered here: the engine's 409 text is the SAME string for the create's
 duplicate key and the lifecycle's stale precondition ("optimistic-concurrency conflict: stale base revision"), and the word is told
 apart by the ROUTE (the engine's `payload.method` names it; a create has no precondition, update/delete have no duplicate key).
 **The cache rule, and the fact-create MISS.** The per-document cache is still keyed `(corpusRevision, watermark)`; the reply's `watermark`

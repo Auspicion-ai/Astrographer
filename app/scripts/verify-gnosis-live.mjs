@@ -1375,8 +1375,106 @@ try {
       [bridgeBatchSlash, bridgeBatches, bridgeBatchQuery].every((row) => row.status === 404 && /bridge_path_refused/.test(row.text))
         && [bridgeBatchSlash, bridgeBatches, bridgeBatchQuery].every((row) => !/opaque-string-v1/.test(row.text)),
       JSON.stringify({ slash: { status: bridgeBatchSlash.status, body: bridgeBatchSlash.text.slice(0, 100) }, batches: { status: bridgeBatches.status, body: bridgeBatches.text.slice(0, 100) }, query: { status: bridgeBatchQuery.status, body: bridgeBatchQuery.text.slice(0, 100) } }).slice(0, 460))
+    // **THE PREVIEW-ONLY GUARD AT THE TRANSPORT (adversarial finding): a loopback client can bypass the module entirely, and the
+    // wire's `dryRun` DEFAULT is a COMMIT whose `approveFact` op writes an attestation nothing can revoke.** While §4.4's
+    // authority is undecided the host refuses a `/batch` body that is not a preview, so the deferred op is unreachable BELOW the
+    // module too. Three shapes: the wire's commit (an explicit `false`), the wire's default (no `dryRun` at all), and a GET.
+    const commitBody = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { operations: [{ method: 'approveFact', args: { wikiId: factHome, factKey: 'never', reason: 'a loopback client', caller: 'operator:alice', authorship: { source: 'Human', authority: 'HumanSenior' } } }], dryRun: false } })
+    const defaultBody = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { operations: [{ method: 'createDocument', args: { wikiId: factHome, body: { title: 'never lands' } } }] } })
+    const bridgeCommit = await bridgeProbe('/batch', commitBody)
+    const bridgeDefault = await bridgeProbe('/batch', defaultBody)
+    const bridgeGet = await (async () => {
+      try { const answer = await fetch('http://127.0.0.1:3788/batch'); return { status: answer.status, text: await answer.text() } } catch (error) { return { status: 0, text: String(error?.message ?? error) } }
+    })()
+    check('batch-preview-1 live (bridge, PREVIEW-ONLY): an explicit `dryRun:false` and an ABSENT `dryRun` (the wire\'s default is a COMMIT) are both REFUSED by the host as `bridge_commit_refused`, a GET as `bridge_method_refused` — the deferred approval op is unreachable below the module too',
+      bridgeCommit.status === 403 && /bridge_commit_refused/.test(bridgeCommit.text) && !/opaque-string-v1/.test(bridgeCommit.text)
+        && bridgeDefault.status === 403 && /bridge_commit_refused/.test(bridgeDefault.text)
+        && bridgeGet.status === 405 && /bridge_method_refused/.test(bridgeGet.text),
+      JSON.stringify({ commit: { status: bridgeCommit.status, body: bridgeCommit.text.slice(0, 120) }, absent: { status: bridgeDefault.status, body: bridgeDefault.text.slice(0, 120) }, get: { status: bridgeGet.status, body: bridgeGet.text.slice(0, 120) } }).slice(0, 520))
+
+    // ---- P7 / P15: THE PREVIEW AGAINST THE LIVE ENGINE (`SPEC-batched-commit` §6, unit `batch-preview-1`, S6) -------------
+    // Still above the stub bind: the REAL engine is on the other side of the real bridge, so these rows measure what the
+    // engine actually does with the body this module serializes — and nothing about the module's reading of a scripted one.
+    //
+    // LAYER (RCA-12): LIVE. The envelope rows (verify-gnosis-unit) prove the mapping; these prove the wire.
+    //   · P7  — a REAL stale `body.base_revision` at op 2 of a 3-op batch answers the engine's op-level 409 at THAT index, and
+    //           the module names it `batch-conflict` (the one op-level arm that is repairable) with `applied:false`.
+    //   · P15 — a preview writes NOTHING: the engine's nodes, edges AND revision are identical after it. All three, because a
+    //           rollback that restored the revision but left a graph row behind would pass a revision-only row.
+    const batchFixture = await corpusCall('create_document', { title: 'Batch Preview Probe', folder: 'Guides' })
+    const batchFixtureId = batchFixture?.document?.id ?? ''
+    await corpusCall('edit_set_content', { documentId: batchFixtureId, body: '# Gamma\ngamma body\n\n## Gamma Child\nchild body' })
+    await corpusCall('set_doc_links', { documentId: batchFixtureId, links: ['home'] })
+    await sleep(1_200)
+    let batchEngineId = ''
+    for (let attempt = 0; attempt < 12 && batchEngineId === ''; attempt += 1) {
+      await syncNow()
+      batchEngineId = await engineDocByTitle('Batch Preview Probe')
+      if (batchEngineId === '') await sleep(400)
+    }
+    // THE ENGINE'S OWN GRAPH, RE-SENT VERBATIM: `updateDocument` requires a `graph`, and the row is honest only if the ops it
+    // asks the engine to preview are ops that would really land — so the graph is the one the engine already holds, read back
+    // on the module's own read tools and mapped to the wire's snake_case.
+    const batchGraphOf = async (documentId) => {
+      const nodes = ((await walkLive('gnosis_nodes', 100, true)).items ?? []).filter((row) => row.documentId === documentId)
+      const edges = ((await walkLive('gnosis_edges', 100)).items ?? []).filter((row) => row.source?.[0] === documentId)
+      return {
+        nodes: nodes.map((row) => ({ document_id: row.documentId, node_id: row.nodeId, kind: row.kind, value: row.value === undefined ? null : row.value, fact_key: row.factKey === undefined ? null : row.factKey, target: Array.isArray(row.target) ? row.target : null })),
+        edges: edges.map((row) => ({ source: row.source, target: row.target, kind: row.kind, state: row.state === undefined ? null : row.state, cross_wiki: row.crossWiki === true, relation_type: row.relationType === undefined ? null : row.relationType })),
+      }
+    }
+    const batchStateOf = async (documentId) => {
+      const read = await engineCall('gnosis_document_get', { documentId: documentId })
+      const graph = await batchGraphOf(documentId)
+      return {
+        revision: read?.value?.revision ?? null,
+        nodes: JSON.stringify(graph.nodes),
+        edges: JSON.stringify(graph.edges),
+        nodeCount: graph.nodes.length,
+        edgeCount: graph.edges.length,
+      }
+    }
+    const batchBefore = await batchStateOf(batchEngineId)
+    // P15's OWN PREVIEW: one op that WOULD move the title of a real document. Nothing may persist.
+    const batchPreviewGraph = await batchGraphOf(batchEngineId)
+    const p15 = await engineCall('gnosis_batch_preview', {
+      operations: [{ method: 'updateDocument', args: { documentId: batchEngineId, body: { base_revision: batchBefore.revision, graph: batchPreviewGraph, title: 'Batch Preview Probe (previewed)', tags: [] } } }],
+      dryRun: true,
+    })
+    // P7's BATCH: THREE real document writes, op 0 and op 1 valid in order (rev, rev+1), op 2 carrying a base two hundred
+    // revisions in the future — the engine applies 0 and 1 inside its transaction, refuses at 2, and rolls the whole thing back.
+    const p7 = await engineCall('gnosis_batch_preview', {
+      operations: [
+        { method: 'updateDocument', args: { documentId: batchEngineId, body: { base_revision: batchBefore.revision, graph: batchPreviewGraph, title: 'op 0', tags: [] } } },
+        { method: 'updateDocument', args: { documentId: batchEngineId, body: { base_revision: batchBefore.revision + 1, graph: batchPreviewGraph, title: 'op 1', tags: [] } } },
+        { method: 'updateDocument', args: { documentId: batchEngineId, body: { base_revision: batchBefore.revision + 99, graph: batchPreviewGraph, title: 'op 2 (stale)', tags: [] } } },
+      ],
+      dryRun: true,
+    })
+    const batchAfter = await batchStateOf(batchEngineId)
+    check('batch-preview-1 live (P7): a REAL stale `body.base_revision` at op 2 answers the engine\'s op-level 409 at that index, named `batch-conflict` with `applied:false` and the engine\'s own code beside it',
+      p7?.status === 'refused' && p7?.reason === 'batch-conflict' && p7?.failedOp === 2 && p7?.applied === false
+        && p7?.engineCode === 'conflict' && typeof p7?.message === 'string' && /conflict/i.test(p7.message),
+      JSON.stringify({ answer: p7, revision: batchBefore.revision }).slice(0, 460))
+    check('batch-preview-1 live (P15): after a SUCCESSFUL preview and a REFUSED 3-op batch the engine\'s nodes, edges AND revision are unchanged — the preview persists nothing at all',
+      p15?.status === 'answered' && Array.isArray(p15?.results) && p15.results.length === 1
+        && p15?.results?.[0]?.document_id === batchEngineId && p15?.results?.[0]?.title === 'Batch Preview Probe (previewed)'
+        && batchBefore.revision !== null && batchBefore.nodeCount > 0 && batchBefore.edgeCount > 0
+        && batchAfter.revision === batchBefore.revision
+        && batchAfter.nodes === batchBefore.nodes && batchAfter.edges === batchBefore.edges,
+      JSON.stringify({ before: { revision: batchBefore.revision, nodes: batchBefore.nodeCount, edges: batchBefore.edgeCount }, after: { revision: batchAfter.revision, nodes: batchAfter.nodeCount, edges: batchAfter.edgeCount }, sameNodes: batchAfter.nodes === batchBefore.nodes, sameEdges: batchAfter.edges === batchBefore.edges, preview: p15?.status ?? null }).slice(0, 520))
+    // P15's PRESENCE HALF: the answer carries `results` and NOTHING of the commit vocabulary (the engine's own `valid:true` is
+    // not forwarded — the status carries validity — and a preview has no tokens and no cursor at all).
+    check('batch-preview-1 live (P15/P12): the live preview answer carries `results` and NO `commitTokens`/`cursor`/`valid` member anywhere',
+      p15?.status === 'answered' && p15?.commitTokens === undefined && p15?.cursor === undefined && p15?.valid === undefined
+        && !JSON.stringify(p15).includes('commitTokens') && !JSON.stringify(p15).includes('"cursor"'),
+      JSON.stringify(p15).slice(0, 320))
+    // CLEANUP: the fixture is this block's, so it goes with it (the corpus record first: the engine document is a projection of it).
+    if (batchFixtureId !== '') await corpusCall('delete_document', { documentId: batchFixtureId })
+    if (batchEngineId !== '') await engineCall('gnosis_document_delete', { documentId: batchEngineId })
 
     // ---- C5 (`SPEC-impact-cascade` §5): THE CASCADE MARKERS IN THE ASSEMBLED APP --------------------------------------
+
     // The unit the node suites can only prove as DATA: the graph view marks the documents a cascade implicates, and here
     // the marks are read out of the ASSEMBLED renderer's DOM (RCA-12: a node-harness green is envelope-green, never
     // app-green). What each row measures, in order:

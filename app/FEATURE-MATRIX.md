@@ -1,5 +1,50 @@
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
+> **HUNDRED-AND-FIFTY-SECOND UPDATE `2026-12-20` (`batch-preview-1` — the engine's batch surface is CONSUMED, preview-only: one
+> new tool, one new leaf, one bridge arm, and a `kind` discriminator on the chunk pair).** `SPEC-batched-commit` §6's Unit 1, as
+> corrected by §8/v2.1: `astrographer-gnosis` **1.7.0 → 1.8.0** and **22 tools → 23**, **41 leaves → 42**
+> (`gnosis_batch_preview` → `rag.gnosis_batch_preview`; **never `rag.batch`**, which is the corpus's `edit_batch` alias). The
+> tool takes `{operations, dryRun?, wikiId?}` and answers the engine's `POST /batch` under `dryRun:true`: the body is
+> `{schemaVersion, idFormat, payload:{operations, atomic:true, dryRun:true}}` with **no `payload.method`**, the `dryRun` stamp is
+> the module's own (an omitted argument still serializes `true`, because the wire's default is the OPPOSITE — a commit), and the
+> answer carries `results`, its own `dryRun:true` marker, and NONE of `commitTokens`/`cursor`/`valid`. **It writes nothing, anywhere**: `dryRun:false` refuses
+> `not-implemented` locally with zero requests, `approveFact` refuses `approval-deferred` in the LOCAL ops table (§4.4's
+> authority question is undecided, and **no attestation member exists anywhere in the module**), a method off the wire's closed
+> eight is `op-not-allowed` at its index, and 101 operations / a > 1 MiB body answer the existing **`cascade-too-large`** family
+> with **`boundKind`** (`'ops'` / `'request-bytes'`) beside the NUMERIC `bound` and the measured value — measured on the REAL
+> serialized request, never on a sum of pre-images. **One refusal name, decided by the BODY before the status:** the engine's
+> request-level `{code,message}` is `batch-rejected` + `engineCode`, an op-level `{failedOp,error,applied}` keeps its index (a
+> `conflict` is `batch-conflict`), and the transport host's `bridge_path_refused`/`bridge_unreachable` — even at the engine's own
+> 400 — is `engine-unavailable`; a 401 `unauthenticated` is that same unserviceable class, never a rejected batch. **The bridge
+> forwards `/batch` by EXACT match** (`/batch/`, `/batches`, `/batch?…` still refuse) — measured at the host, both ways — and it
+> **enforces the same preview-only rule below the module** (a non-POST is `bridge_method_refused`, a body whose `payload.dryRun`
+> is not `true` is `bridge_commit_refused`), because any loopback client can otherwise reach the wire's COMMIT path — and its
+> `approveFact` op — around the module. That arm is the ONE place this bridge inspects a body, and the commit unit deletes it. **The
+> chunk pair gains a `kind` discriminator** (no new event): an ABSENT kind defaults to `'chunk-impact'` on both sides, a
+> `'batch-preview'` ask is answered on the same pair, and the corpus checks the discriminator on the REPLY **before any cache
+> put** (without it a preview reply would be cached as a chunk neighbourhood and served later as one). **Census:** module
+> registrations **108 → 109** (107 distinct BARE tool names; all 109 module-qualified ids are distinct) and the app's `publicTools`
+> **188 → 189**.
+> **Rows:** `verify-gnosis-unit` **12 → 31** (15 P-checks — the 14 the S1 red run reported + P9's mapping row — plus the two `batch.rs`
+> harness-fidelity rows and the two argument rows `S2/argument`/`S2/wikiId`), corpus-unit
+> **111 → 114** (C3-18..20, the `kind` discriminator), `verify:gnosis` **135 → 141 PASS rows** (the bridge positive, exactness and preview-only guard,
+> P7's real stale `base_revision` at op 2, and P15 twice — all three read BACK from the engine: nodes, edges AND revision).
+> **Gate:** typecheck clean, paths 24/24, corpus-unit 114/114, gnosis-unit 31/31, verify **871 PASS / 1 FAIL on a fresh profile**
+> (the standing-profile leg read 867 / 5 — four search-count rows in D-92's profile-history class, plus item 3 and a retryable
+> `realm-timeout`), auth 20/20 (its boot C prints `guest module tools: 109`), release 44/44 (two boots), cascade-persist 10/10,
+> event 15/15, panes 4/4, display 11/11, rich 217/217, gnosis **141 PASS rows**, template 14/14, and
+> **`rm -rf profile && npm run check` = 895 PASS / 1 FAIL, exit 1** (D-92 item 3 alone) — the full entry is
+> `FOUNDATION-UPDATE.md`'s HUNDRED-AND-FIFTY-SECOND. **LAYER (RCA-12):** the tool, its refusals and
+> its envelope are ENVELOPE rows; the bridge arms, P7 and P15 are LIVE ones against a READY engine. **No UI element moved** — this
+> unit adds no pane, no control and no `requests` entry (the four engine panes are unchanged), so the UI-rendering constraint has
+> no subject here and the batch surface is agent-facing by design. **The unit's two review gates ran after the greens and their host
+> findings were FIXED in the same pass** (records in `archive/reviews/2026-12-20-batch-preview-1-{adversarial,doc-review}.md`, and
+> `SPEC-batched-commit.md` §9.2/§9.3 lists them): the reply's copy loop could overwrite `kind`/`requestId` (the S5 hole), the bus
+> branch had no rejection path, `op.method` was read twice, the projected `args` inherited `Object.prototype`, an op-level refusal
+> with no `error` answered a phantom empty `engineCode`, a `valid:false` 200 was reported `answered`, the transport's own refusal
+> reason was dropped, and `wikiId` was documented and unread. **Not fixed, by decision:** the single-write fact tools still forward a
+> caller-named `authority` over five tokens (that cap is §4.4's parked authority decision), and no package defect was found.
+
 > **HUNDRED-AND-FORTY-SEVENTH UPDATE `2026-12-18` (P31 — the vendored bridge is RETIRED: `provident-electron@0.3.0` is the PUBLISHED
 > package, proven byte-identical to the artifact P30 measured).** `0.3.0` is now at the registry (`latest`, published
 > `2026-12-18T16:24:45Z`, `gitHead` `b3dd10a4` = `CH-325`, `dist.fileCount` 24), so `package.json` declares **`^0.3.0`** and the
@@ -1153,12 +1198,12 @@ no module seam; **FOUNDATION** = retained from the shell, not re-implemented.
 |---|---|---|---|
 | `astrographer-corpus` | 1.9.0 | full-stack | the durable corpus family, links/tags/folders, the journal address, the `corpus-view` and `cascades` families; the documents, cross-links and history panes; 62 tools / 119 leaves |
 | `astrographer-retrieval` | 1.0.0 | full-stack | the query audit root and the search result list; 3 tools / 7 leaves |
-| `astrographer-gnosis` | 1.7.0 | full-stack | the engine service and the four engine panes; 22 tools / 41 leaves |
+| `astrographer-gnosis` | 1.8.0 | full-stack | the engine service and the four engine panes; 23 tools / 42 leaves (the batch PREVIEW is agent-facing: it writes nothing and adds no pane) |
 | `astrographer-template` | 1.2.0 | full-stack | the durable template record and its pane; 6 tools / 6 leaves |
-| `astrographer-shell` | 1.3.0 | full-stack (thin) | the `workspace`/`private`/`session` families (the mode's ONE writer), the settings and search panes, the tab/landing wiring; no tools of its own |
-| `provident-stage` | 1.3.0 | generic, reusable | the stage shell: title/summary/mode line/status, the page frame, the mode routing, the editors' authored arms, the document receipt. **No undo/redo** (never a stage capability; DECIDED 2026-12-15); 6 tools / 6 leaves |
+| `astrographer-shell` | 1.4.0 ⟨CORRECTED `2026-12-20`: the artifact reads 1.4.0⟩ | full-stack (thin) | the `workspace`/`private`/`session` families (the mode's ONE writer), the settings and search panes, the tab/landing wiring; no tools of its own |
+| `provident-stage` | 1.4.0 ⟨CORRECTED `2026-12-20`: the artifact reads 1.4.0⟩ | generic, reusable | the stage shell: title/summary/mode line/status, the page frame, the mode routing, the editors' authored arms, the document receipt. **No undo/redo** (never a stage capability; DECIDED 2026-12-15); 6 tools / 6 leaves |
 | `provident-editor-markdown` | 1.1.1 | generic, reusable | the markdown surface (rendered + source arm); owns no data; 2 tools / 2 leaves |
-| `provident-editor-html` | 1.1.0 | generic, reusable | the html surface (rendered + source + read arm), the sanitizer's OWNER; 2 tools / 2 leaves |
+| `provident-editor-html` | 1.2.0 ⟨CORRECTED `2026-12-20`: the artifact reads 1.2.0⟩ | generic, reusable | the html surface (rendered + source + read arm), the sanitizer's OWNER; 2 tools / 2 leaves |
 | `provident-graph-view` | 1.3.0 | generic, reusable | the graph page (canvas + HUD), the corpus/engine clusters and the impact markers; 5 tools / 5 leaves |
 
 The app UI is authored provident data (`graph` contributions); interactive behaviour is
@@ -1205,7 +1250,7 @@ module client code (`ctx.action`); server code is a module main half (`entry`).
 | **SETTINGS** — RAG store management | PARKED (expressible, scoped out) | The reference's settings manage its RAG STORE registry (add/remove/select a store). Here the registry is the module's own constant (`STORE_REGISTRY`: the corpus + the gnosis engine) and the pane's `search-store` control ADDRESSES it; making the registry OPERATOR-EDITABLE needs a durable record (a family the module already owns) and a dynamic registration path — expressible, not blocked, and deliberately postponed. It is NOT a host-owned record: only the security controls are. |
 | **IMPORT-FS** — dialogs, directory import, save | REPLICATED | `file`/`directory`/`save` dialogues + `import_file`/`import_directory`/`export_markdown_file`; the pickers are operator-driven (manual/live). `rag_export_json`/`rag_import_json` carry the corpus with field/graph fidelity and converge over one round-trip; an import is VALIDATED before it is adopted (a malformed corpus is refused with the standing corpus intact). The MARKDOWN format is pinned too: one `# Title` per document, a fence-aware import (a heading inside a fenced block stays whole), a refused preamble, and the top-level heading rule asserted. |
 | **GNOSIS-ENGINE-SURFACE** | REPLICATED (connected + mirrored + CRUD, async) | Declared `services` + `gnosis_status`/`gnosis_query`/`gnosis_stream`/`gnosis_sync` + the eleven `gnosis.{wiki,document}` CRUD tools, each an async tool answering its settled value on the first call; the corpus is mirrored into the engine (incremental, valid doc-head/doc-end graphs) and a query returns a real snippet; `npm run verify:gnosis` **135/135** (132 + the three D-98 rows; the engine is also the registry's second STORE: `stores:'all'` merges it), the sync's STALE-PRECONDITION arm included: a 409 on a sync write is a NAMED outcome (one retry with the engine's fresh revision, `conflicts:[{documentId, engineRevision, heldRevision, outcome}]` beside `skipped`, bounded at 20) instead of the silence D-98 measured. The engine's wire is PINNED upstream (§17 + `tests/wire_shape.rs`) and the consumer follows it: the trace normaliser covers all four variants, and the engine's `{code,message}` error is a REFUSAL (not an empty answer). The query vocabulary is ADOPTED: `mode`/`maxHops`/`expand`/`maxParentContext`/`filters` are forwarded and `results`/`citations`/`trace`/`blockedBy` are surfaced in the module's vocabulary (raw envelope kept), the audit naming the real mode — `verify:gnosis` **135/135**. |
-| **MCP-ENDPOINT-CONTRACT** — `provident.*`/`rag.*`/`edit.*`/`gnosis.*` names | REPLICATED (aliases, per owning module) | **108 module tools** (106 distinct `module:<name>.<tool>` names — `editor_set`/`editor_read` are declared by both editors) and **188 `publicTools` leaves** published under the boot namespace as `rag.*`: the reference's **37** app tools each have a counterpart, pinned by name in §2b, and every leaf is owned by the module that answers it (corpus 119, retrieval 7, gnosis 41, template 6) — no leaf is left with a deleted module; dynamic tools answer over BOTH stdio and HTTP. *(As filed this row read "80 reference `rag.*` names … (corpus 56, retrieval 4, gnosis 19, template 6)", a pre-E1b/C5/split census whose own four figures sum to 85; corrected `2026-12-18` against `runtime/modules/*.json`.)* |
+| **MCP-ENDPOINT-CONTRACT** — `provident.*`/`rag.*`/`edit.*`/`gnosis.*` names | REPLICATED (aliases, per owning module) | **109 module tools** (107 distinct BARE tool names — every one of the 109 module-qualified `module:<name>.<tool>` ids is distinct; `editor_set`/`editor_read` are declared by both editors) and **189 `publicTools` leaves** published under the boot namespace as `rag.*`: the reference's **37** app tools each have a counterpart, pinned by name in §2b, and every leaf is owned by the module that answers it (corpus 119, retrieval 7, gnosis 42, template 6) — no leaf is left with a deleted module; dynamic tools answer over BOTH stdio and HTTP. *(As filed this row read "80 reference `rag.*` names … (corpus 56, retrieval 4, gnosis 19, template 6)", a pre-E1b/C5/split census whose own four figures sum to 85; corrected `2026-12-18` against `runtime/modules/*.json`.)* |
 | **MCP/UI EQUIVALENCE** | REPLICATED | The UI drives the same main-half tools an agent calls (`ctx.call`): an agent's create/rename/import/delete repaints the UI, and the live battery drives the engine panes' Create/Delete from the UI. |
 | **RECORD ENGINE / DISPLAY PERSISTENCE** | REPLICATED | The `session`/`workspace` families + the main-store journal + the durable corpus and template records; the `session.display` map keeps each DOCUMENT's caret/scroll (the runtime tab is one document, so per-tab is per-document) and the editor restores it on reopen — `verify:display` **11/11** (7 as written; P30's `P30-C1..C4` added four). |
 | **DURABILITY — the corpus write gate** | REPLICATED (host-side, `astrographer-corpus`) | One awaited durable write (`corpus.json`, revision envelope), the `corpus-loading` readiness gate and the `corpus-busy` exclusivity gate. A `corpus-busy` **mutation is retried once after a bounded backoff (`BUSY_RETRY_MS` = 60 ms)** and still answers `corpus-busy` when the writer is genuinely stuck (D-82, `2026-12-16`), so an agent write that meets the shell's coalesced trailing save lands instead of being lost — a fresh-profile `verify` used to die at check 183 on exactly that gate. `corpus-loading` is never retried; the cascade tools keep the immediate gate. Pinned by `verify:corpus-unit` **D-82-1..3** (a write 1 ms old, two overlapping agents, a stuck door). |
@@ -1322,6 +1367,39 @@ agent-facing, so a field is SURFACED when the same quantity is on screen from it
 | `cascade_*` | the history pane: `corpus-cascade-state` (state + item count), `corpus-cascade-slot-<0..11>`, and the `corpus-cascade-commit`/`corpus-cascade-rollback` controls (`app.call`, declared in `requests`) |
 | `cascades` (family) | NON-UI: the bundle table is the module's own durable record; an agent's write answers `read-only` |
 | `rag_impact.counts`/`.path`/`.truncated`/`.directions` | NON-UI: the pane paints reason + title per row; the counts, the chain and the direction set are the agent's answer |
+
+### 2a(i). The batch preview's ANSWER FIELDS and REFUSAL WORDS (`gnosis_batch_preview`, `batch-preview-1`)
+
+The preview writes nothing and no pane reads it, so **every row below is NON-UI** — ruled explicitly here, because a field or a
+word that appears in an answer with no ruling is exactly the drift §2a exists to catch. The pin's `pinFields` set does not cover
+this answer (`verify.mjs` runs with no bridge, so a pin over it would freeze the REFUSAL shape, not the success one); these rows
+are the record.
+
+| field | surface / ruling |
+| --- | --- |
+| `results` | NON-UI — the engine's one result row per previewed op (`{valid, results}`, the wire's preview body). No pane previews a batch: the preview is the AGENT's probe of what a cascade WOULD write, and the operator's commit path is a later unit by design |
+| `status` | NON-UI — the answer's own outcome word (`answered`/`refused`). **`valid` is NOT forwarded**: the status carries validity, so a consumer cannot read a stale `valid:true` out of context |
+| `failedOp` | NON-UI — the ZERO-BASED index of the op the engine refused, present only on an op-level refusal (never on a request-level one: nothing failed at an op) |
+| `applied` | NON-UI — the engine's `applied` flag (`false` for every ordinary refusal — the transaction rolled back; `true` only when a post-commit side effect failed). An agent's retry decision, never a display |
+| `engineCode` | NON-UI — the WIRE's own code on a request-level or op-level refusal (`validation_error`, `invalid_envelope`, `not_found`; `conflict` rides an op-level row too), kept as a member so a consumer needs no message parsing. **A 401's `unauthenticated` does NOT ride this member** — that arm is the engine-unavailable class below, and the engine's code rides its message |
+| `message` | NON-UI — the engine's (or the host's) own text, carried verbatim; the refusal WORD is the module's, the sentence is the other party's |
+| `boundKind` | NON-UI — the discriminator the `cascade-too-large` family gained (`'ops'` / `'request-bytes'`, beside the NUMERIC `bound`). The family's older arms name their measure in TEXT (`items` / `bytes`) and carry no discriminator — spec §5's `'pre-images'` value is emitted by nothing |
+| `bound` | NON-UI — the limit itself as a NUMBER (100 ops, 1048576 bytes, or the existing 50 items / 65536 pre-images). Unchanged in kind: it was always a number |
+| `operations` | NON-UI — the MEASURED operation count on the `boundKind:'ops'` refusal (the wire's own word for the list, never `ops`) |
+| `bytes` | NON-UI — the MEASURED UTF-8 byte length of the serialized request on the `boundKind:'request-bytes'` refusal (the corpus's own spelling) |
+| `requestId` (bus) | NON-UI — the correlation id the corpus mints for a chunk-impact or batch-preview ask; a reply that does not name one this half issued is ignored |
+| `kind` (bus) | NON-UI — the shared pair's discriminator (`'chunk-impact'` / `'batch-preview'`), read on BOTH halves; an ABSENT kind is `'chunk-impact'`, and the corpus checks it before any cache put, so a preview reply can never be served later as a chunk neighbourhood |
+| `op-not-allowed` | NON-UI — **a REFUSAL WORD** — an operation method outside the wire's closed eight, refused LOCALLY with its index and ZERO requests (a claim about the engine's allowlist, not about this unit's policy) |
+| `approval-deferred` | NON-UI — **a REFUSAL WORD** — `{method:'approveFact'}`, refused in the LOCAL ops table until the approval authority is decided (`SPEC-batched-commit` §4.4); the engine would accept the op and record an unrevocable attestation, so no attestation member exists anywhere in this module |
+| `not-implemented` | NON-UI — **a REFUSAL WORD** — `dryRun:false`: this unit is preview-only, and the refusal happens BEFORE a commit body is serialized (zero requests) |
+| `cascade-too-large` | NON-UI — **a REFUSAL WORD** — the one size family, now carrying `boundKind` + the numeric `bound` + the measured value; the request bytes are the SERIALIZED body's, because the engine's 1 MiB binds on bytes this app's pre-image cap never sees |
+| `batch-rejected` | NON-UI — **a REFUSAL WORD** — the engine's REQUEST-level `{code,message}` (a malformed envelope, a limit, a missing `operations` array), with `engineCode` and NO `failedOp` |
+| `batch-conflict` | NON-UI — **a REFUSAL WORD** — an op-level `409 conflict` (a stale `base_revision`), the ONE op-level arm a consumer can repair; carries `failedOp` and `applied:false` |
+| `engine-unavailable` | NON-UI — **a REFUSAL WORD** — the unserviceable class: the transport host's `bridge_path_refused`/`bridge_unreachable` (a path it does not forward / an engine it cannot reach), the two HOST bodies this deployment's bridge adds for the batch route — `bridge_method_refused` (a non-POST) and `bridge_commit_refused` (a body whose `payload.dryRun` is not `true`, the transport enforcing the same preview-only rule the contract states while the approval authority is undecided) — a 401 `unauthenticated` (the engine's auth tier), an unreachable service, a service answer over the host's own body bound, or a malformed body. **Never** `batch-rejected`: a request the engine never judged is not a rejected batch. The decision is made on the BODY before the status, because the host's body can arrive at the engine's own 400 |
+| `dryRun` (the answer) | NON-UI — the answer's own PREVIEW MARKER (`true`). A preview's result rows are byte-identical to a committed run's (the wire's preview-equality rule), so without this member neither an agent nor the future commit path can tell a WOULD-BE id from a durable one by shape |
+| `value-invalid` | NON-UI — **a REFUSAL WORD** — an argument this module can judge without a round trip: a non-boolean `dryRun` (`'yes'`, `1`, `null`), and `{ops: [...]}` — the corpus `edit_batch` spelling of this leaf's `operations` argument, named here because the two leaves are one letter apart |
+| `unknown-kind` | NON-UI — **a REFUSAL WORD** — the chunk pair's answer to a `kind` this listener does not know (a peer newer than the module): answered rather than swallowed (D-57), carrying the discriminator it did not understand. The corpus ignores such a reply |
+| `batch-preview-timeout` | NON-UI — **a REFUSAL WORD** — the service ask did not answer inside its bound (a `timeout`/`no-reply` reason on the transport). Distinct from `engine-unavailable` so a caller can tell "slow" from "absent"; nothing is cached on either |
 
 
 **Mutating answers** are not pinned field-by-field: they are proven by REPAINT. A write's acknowledgement (`status`,

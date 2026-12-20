@@ -196,6 +196,27 @@ async function main() {
     let body = ''
     request.on('data', (chunk) => { body += chunk })
     request.on('end', async () => {
+      // **THE `/batch` PREVIEW-ONLY GUARD (unit `batch-preview-1`, adversarial finding).** The module refuses `dryRun:false`
+      // and `approveFact` locally, but a loopback client can bypass the module and speak to this proxy directly — and the
+      // wire's `dryRun` DEFAULT is `false`, i.e. a COMMIT, whose `approveFact` op writes an attestation nothing can revoke.
+      // While the approval authority is undecided (`SPEC-batched-commit` §4.4) the transport enforces the same rule the
+      // contract states: a `/batch` body must be POST and must say `dryRun:true`. This is the ONE arm of this bridge that
+      // inspects a body, and it is deleted by the unit that lands the commit path.
+      if (path === '/batch') {
+        if (request.method !== 'POST') {
+          response.writeHead(405, { 'content-type': 'application/json' })
+          response.end(JSON.stringify({ code: 'bridge_method_refused', message: 'the batch route is POST-only: this host forwards it as a preview, and a preview is asked for with a POST body' }))
+          return
+        }
+        let envelope = null
+        try { envelope = JSON.parse(body) } catch { envelope = null }
+        const payload = envelope !== null && typeof envelope === 'object' && envelope.payload !== null && typeof envelope.payload === 'object' ? envelope.payload : null
+        if (payload === null || payload.dryRun !== true) {
+          response.writeHead(403, { 'content-type': 'application/json' })
+          response.end(JSON.stringify({ code: 'bridge_commit_refused', message: 'this deployment consumes the batch route as a PREVIEW only: `payload.dryRun` must be `true` (the wire defaults it to a COMMIT, and a commit needs the approval authority that is not decided yet). Nothing was forwarded to the engine' }))
+          return
+        }
+      }
       try {
         const upstream = await fetch(`http://127.0.0.1:${ENGINE_PORT}${path}`, {
           method: request.method,

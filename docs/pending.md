@@ -6,11 +6,23 @@
 profile serve a credential-less request as `guest` (the three `provident.*` read tools) beside a bearer agent — measured three ways in
 `app/DEFECTS.md` D-86. What it does NOT decide is what OUR modules expose to that guest: our manifests declare no
 `capabilities.auth`, so the release registers their tools for a guest unchanged, and `npm run verify:auth`'s boot C prints the figure
-every run — **108 module tools** reachable by a credential-less reader today. **Parked, with the enabler named:** the tier supplies the
+every run — **109 module tools** reachable by a credential-less reader today (108 before `batch-preview-1`'s `gnosis_batch_preview`, the 109th). **Parked, with the enabler named:** the tier supplies the
 request-class distinction the policy needs (guest vs bearer on ONE profile), so a future unit can gate module tools per class
 (`capabilities.auth: {guest: 'read'}`-shaped) without a second auth mechanism. **Revisit when:** a deployment serves a guest reader
 beside an agent AND a module tool mutates state a guest must not touch. Consumer-side, in this repo — never a package patch.
 
+
+### PARKED `2026-12-20` (`batch-preview-1`) — WHO MAY APPROVE (`SPEC-batched-commit` §4.4): the engine records `caller` + `authorship` and performs NO policy check, so the module refuses the op and the transport refuses the commit body until the rule exists
+
+**The refusal is shipped; the DECISION is not.** `gnosis_batch_preview` refuses `{method:'approveFact'}` in its LOCAL ops table
+(`approval-deferred`) and never returns an attestation member, and this deployment's bridge refuses any `/batch` body whose `payload.dryRun` is
+not `true` (`bridge_commit_refused`) — so the unrevocable, unattributable record §4.4 describes cannot be written through this app's batch
+surface at ANY layer today. **What is undecided:** who may approve — which caller string, which `authority` token, and whether a tokenless local
+reader may ever be one. **A measured correction to §4.4 stands beside it:** the *existing* single-write fact tools
+(`gnosis_fact_create`/`gnosis_fact_update`) forward a caller-named `{source, authority}` over the full five-token set, so the batch projection's
+`Agent` cap buys nothing while that path is open — capping it is this same decision, not a separate one. **Revisit when:** a cascade needs an
+approval leg, or a deployment serves an agent whose authorship must be attributable. **Owner:** the operator (the Architect), not a unit.
+Consumer-side, in this repo — the engine's own rule cannot be changed by a consumer.
 
 Maintained by the document-archival loop (AGENTS.md item 6). Three kinds of
 rows: (a) UPSTREAM — constraints owned by the `provident-ssr` project that this

@@ -186,6 +186,15 @@ const entry = `function (ctx) {
   //     is OBSERVABLE (\`cache:'hit'|'miss'\`), and a stale revision or a moved watermark MISSES rather than lying.
   var CHUNK_REQUEST = 'module:astrographer-corpus.chunk-impact-request';
   var CHUNK_REPLY = 'module:astrographer-gnosis.chunk-impact-reply';
+  // **THE \`kind\` DISCRIMINATOR (unit \`batch-preview-1\` S5, \`SPEC-batched-commit\` §3/§8).** The pair is SHARED now: the gnosis
+  // module answers a \`batch-preview\` ask on the same two events, because a second pair would inherit D-58 and restate three
+  // rules this one already keeps (one ask per call, the consumer owns absence, the cache is keyed by \`(revision, watermark)\`).
+  // The request therefore NAMES ITSELF (\`kind\`), and the reply is checked for the discriminator **before any cache put** — the
+  // chunk cache's put is gated only on \`reason === ''\`, so a preview reply (which carries \`results\`/a refusal and no
+  // neighbourhood at all) would otherwise be stored as this document's chunk neighbourhood and served later as one, with a
+  // green suite. An ABSENT kind is \`chunk-impact\` on both sides: the word is new, so every message already in the field
+  // carries none, and treating absence as "not mine" would kill every chunk ask against a peer that has not been updated.
+  var CHUNK_KIND = 'chunk-impact';
   var CHUNK_TIMEOUT_MS = 3000;
   var CHUNK_CACHE_DOCUMENTS = 32;
   var CHUNK_KINDS = { Link: true, Crosslink: true, NextSection: true, DocChild: true };
@@ -1031,7 +1040,7 @@ const entry = `function (ctx) {
         },
       };
       try {
-        ctx.events.emit(CHUNK_REQUEST, { requestId: requestId, documentId: documentId, nodeId: nodeId, depth: 1 }, { quiet: true });
+        ctx.events.emit(CHUNK_REQUEST, { requestId: requestId, kind: CHUNK_KIND, documentId: documentId, nodeId: nodeId, depth: 1 }, { quiet: true });
       } catch (error) {
         chunkPending[requestId].settle({ engineState: 'unavailable', engineReason: 'emit-failed', neighbours: [], facts: [], watermark: chunkWatermark, cache: 'miss' });
       }
@@ -1044,6 +1053,15 @@ const entry = `function (ctx) {
       var data = event && event.data ? event.data : null;
       if (data === null || typeof data !== 'object') return;
       if (typeof data.requestId !== 'string' || data.requestId === '') return;
+      // **THE DISCRIMINATOR IS READ BEFORE ANYTHING IS BELIEVED (S5).** A reply that does not name this pair's kind is not an
+      // answer to a chunk ask: it is ignored WHOLE — no watermark move, no cache put, no pending settle — because the three
+      // of them are the three ways a foreign reply could become this cache's truth. The check sits above \`reason === ''\`
+      // precisely because that gate is the ONLY thing standing between a reply and the cache.
+      var kind = typeof data.kind === 'string' && data.kind !== '' ? data.kind : CHUNK_KIND;
+      if (kind !== CHUNK_KIND) {
+        ctx.log('chunks', 'a ' + kind + ' reply arrived on the chunk pair — ignored (no cache put, no watermark move, no settle)');
+        return;
+      }
       var ask = chunkAskFor(data.requestId);
       if (ask === null) return;
       var reason = typeof data.reason === 'string' ? data.reason : '';

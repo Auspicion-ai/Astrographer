@@ -395,7 +395,7 @@ leaves: E1a's four additions (above) plus `gnosis_fact_create` (`rag.gnosis_fact
 `filter-invalid`/`value-invalid` (the register's ONE `ValidationError`, split by its MESSAGE — a citation-shaped text is a filter
 problem), `wiki-unknown`, `document-unknown`, `engine-unavailable` and `engine-too-old`. **The engine's fact UPDATE and DELETE were lib-only
 (no route) at `13f9fda`, so this unit spells neither** — the surface is create + the two reads. **SUPERSEDED `2026-12-17` by ER2:**
-ER-02 landed on `origin/main` `ed6362b` and `astrographer-gnosis` **1.7.0** answers **twenty-two** tools / **41** leaves —
+ER-02 landed on `origin/main` `ed6362b` and `astrographer-gnosis` **1.7.0** answers **twenty-two** tools / **41** leaves ⟨CORRECTED `2026-12-20`: `astrographer-gnosis` is **1.8.0 / 23 tools / 42 leaves** since `batch-preview-1`⟩ —
 `gnosis_fact_update`/`gnosis_fact_delete` (`POST /graph/facts/:fact_key/{update,delete}`; the delete's `delete_fact` row is the closed
 `kind` set's 20 → 21 growth) and `gnosis_fact_create`'s settable home node (`nodeId`, which must resolve inside `documentId`). The
 bridge gains two EXACT paths (a `/graph/facts` prefix would over-admit `/graph/facts/merge`), `requests`/panes/services stay unchanged,

@@ -1720,16 +1720,30 @@ const entry = `function (ctx) {
     // THE ASK CARRIES THE TOOL'S OWN ARGUMENTS (\`operations\` + an optional \`dryRun\`), so the bus answer and the MCP answer are
     // ONE mapping — the preview is never cached (a preview is a fact about NOW), and every local refusal (\`op-not-allowed\`,
     // \`approval-deferred\`, \`not-implemented\`, \`cascade-too-large\`) rides the reply verbatim.
-    Promise.resolve(gnosisBatchPreview({ operations: data.operations, dryRun: data.dryRun })).then(function (answer) {
-      var payload = { requestId: requestId, kind: BATCH_PREVIEW_KIND, status: answer.status };
+    Promise.resolve(gnosisBatchPreview({ operations: data.operations, dryRun: data.dryRun, wikiId: data.wikiId })).then(function (answer) {
+      var payload = { requestId: requestId, status: answer.status };
       var key;
       for (key in answer) {
         if (!Object.prototype.hasOwnProperty.call(answer, key)) continue;
         if (key === 'status') continue;
         payload[key] = answer[key];
       }
+      // **THE DISCRIMINATOR AND THE CORRELATION ARE STAMPED AFTER THE COPY, NEVER BEFORE IT (adversarial finding).** A closed
+      // copy loop that protected only \`status\` would let a future answer member named \`kind\` or \`requestId\` overwrite the two
+      // members the corpus's guard and its correlation depend on — and a \`kind\` rewritten to \`'chunk-impact'\` would carry this
+      // preview's answer into \`chunkCachePut\` as a chunk neighbourhood, which is exactly the S5 hole.
+      payload.kind = BATCH_PREVIEW_KIND;
+      payload.requestId = requestId;
       try { ctx.events.emit(CHUNK_REPLY, payload, { quiet: true }); } catch (error) {
         ctx.log(MODULE, 'batch-preview-reply emit threw: ' + String(error));
+      }
+      return null;
+    }).catch(function (error) {
+      // A THROWING PREVIEW IS ANSWERED, NOT SILENT (the sibling chunk responder has the same catch): silence would leave the
+      // asker to run out its own 3000 ms clock and name the engine absent for a fault that is ours.
+      ctx.log(MODULE, 'batch-preview-ask threw: ' + String(error));
+      try { ctx.events.emit(CHUNK_REPLY, { requestId: requestId, kind: BATCH_PREVIEW_KIND, status: 'refused', reason: 'engine-unavailable', message: String(error) }, { quiet: true }); } catch (thrown) {
+        ctx.log(MODULE, 'batch-preview-failure reply emit threw: ' + String(thrown));
       }
       return null;
     });
@@ -1771,7 +1785,7 @@ const entry = `function (ctx) {
   // asked to preview. The stamp is therefore the module's own (\`gnosisBatchEnvelope\`'s \`dryRun !== false\`), and an omitted
   // argument still serializes \`true\`.
   //
-  // **THE LOCAL OPS TABLE IS SEVEN OF THE WIRE'S EIGHT.** \`BATCH_METHODS\` (batch.rs:112-122) is closed at eight:
+  // **THE LOCAL OPS TABLE IS SEVEN OF THE WIRE'S EIGHT.** \`BATCH_METHODS\` (batch.rs:99-108) is closed at eight:
   // \`createDocument\`, \`updateDocument\`, \`deleteDocument\`, \`createFact\`, \`updateFact\`, \`deleteFact\`,
   // \`assignOntologyInstance\`, \`approveFact\`. The eighth — the fiat approval — is **deferred** (\`SPEC-batched-commit\` §4.4:
   // who may approve is OPEN, the engine performs NO policy check, and an attestation is unrevocable), so \`approveFact\` is
@@ -1800,8 +1814,11 @@ const entry = `function (ctx) {
     createFact: true, updateFact: true, deleteFact: true,
     assignOntologyInstance: true,
   };
-  // THE TRANSPORT HOST'S OWN CODES (\`scripts/gnosis-bridge.mjs\`): the only bodies on this route that are NOT the engine's.
-  var BATCH_HOST_CODES = { bridge_path_refused: true, bridge_unreachable: true };
+  // THE TRANSPORT HOST'S OWN CODES (\`scripts/gnosis-bridge.mjs\`): the bodies on this route that are NOT the engine's.
+  // \`bridge_commit_refused\` is the same host speaking: while this deployment is preview-only, the bridge refuses a \`/batch\`
+  // body that is not a preview, so no loopback client reaches the engine's COMMIT path around the module (the path the
+  // deferred \`approval-deferred\` op exists to keep closed is not left open at the transport either).
+  var BATCH_HOST_CODES = { bridge_path_refused: true, bridge_unreachable: true, bridge_commit_refused: true, bridge_method_refused: true };
   // THE ONE WRAPPER (P2): the preview and the future commit differ ONLY by \`dryRun\`, so both are built here and nothing else
   // may differ between them.
   function gnosisBatchEnvelope(operations, dryRun) {
@@ -1830,17 +1847,25 @@ const entry = `function (ctx) {
   // carries), so a caller-supplied value is OVERWRITTEN rather than forwarded: this deployment has no caller table, and an
   // op arg that chose its own authority is the exact hole §4.4 leaves open. A preview persists nothing, but the projection
   // is the shape the commit unit will reuse, so it is fixed here rather than at the write path.
-  function gnosisBatchOps(operations) {
+  // Three adversarial-pass rules hold the shape together: **the method is read ONCE** (a getter that answered the allowlist
+  // check with one word and the projection with another would ship an \`approveFact\` op under \`dryRun:true\`), the copied args
+  // object has a NULL PROTOTYPE (so an own \`__proto__\` key stays an ordinary key instead of re-pointing the object the future
+  // commit path would hand to a setter), and an op that names no \`wikiId\` of its own inherits the tool's (\`wikiId\`, else the
+  // module's resolved mirror wiki) — the batch is asked about ONE wiki, and a fact op carries no path segment to say which.
+  var BATCH_WIKI_METHODS = { createDocument: true, createFact: true, updateFact: true, deleteFact: true };
+  function gnosisBatchOps(operations, wikiId) {
     var out = [];
     for (var i = 0; i < operations.length; i++) {
       var held = operations[i];
       if (held === null || typeof held !== 'object' || isList(held)) { out.push(held); continue; }
-      var copy = { method: held.method, args: held.args };
+      var method = typeof held.method === 'string' ? held.method : held.method;
+      var copy = { method: method, args: held.args };
       if (held.args !== null && typeof held.args === 'object' && !isList(held.args)) {
-        var args = {};
+        var args = Object.create(null);
         for (var key in held.args) if (Object.prototype.hasOwnProperty.call(held.args, key)) args[key] = held.args[key];
         args.caller = 'astrographer';
-        if (copy.method === 'createFact' || copy.method === 'updateFact') args.authorship = { source: 'Agent', authority: 'Agent' };
+        if (BATCH_WIKI_METHODS[method] === true && (typeof args.wikiId !== 'string' || args.wikiId === '') && typeof wikiId === 'string' && wikiId !== '') args.wikiId = wikiId;
+        if (method === 'createFact' || method === 'updateFact') args.authorship = { source: 'Agent', authority: 'Agent' };
         else delete args.authorship;
         copy.args = args;
       }
@@ -1849,7 +1874,7 @@ const entry = `function (ctx) {
     return out;
   }
   // THE LOCAL PRE-FLIGHT. Answers \`{refusal}\` or \`{body}\` — the body being the SERIALIZED request, measured on its own bytes.
-  function gnosisBatchPreflight(operations, dryRun) {
+  function gnosisBatchPreflight(operations, dryRun, wikiId) {
     if (dryRun !== undefined && typeof dryRun !== 'boolean') {
       return { refusal: { status: 'refused', reason: 'value-invalid', message: 'dryRun is a boolean or absent: this tool previews (\`true\`), and an absent flag is stamped \`true\` by this module — never forwarded as a commit' } };
     }
@@ -1859,8 +1884,10 @@ const entry = `function (ctx) {
       return { refusal: { status: 'refused', reason: 'not-implemented', message: 'this tool previews only: a commit (\`dryRun:false\`) needs the approval authority (§4.4), the durable commitIntent/committing state (§4.1) and a recovery story for a lost reply (§4.2), and none of them is decided yet' } };
     }
     if (isList(operations)) {
-      // THE REQUEST-LEVEL LIMITS, IN THE WIRE'S OWN ORDER (count, then the ops, then the bytes): a limit is a claim about the
-      // REQUEST, so it is answered before any per-op claim about the list's contents.
+      // THE LOCAL ORDER IS THE MODULE'S OWN, NOT THE WIRE'S (the engine measures the BYTE length first, batch.rs:179-188, then
+      // the envelope, \`atomic\`, \`dryRun\`, the array, the COUNT and finally the ops). Here the count is answered before the ops
+      // because a limit is a claim about the REQUEST while an op refusal is a claim about one member; the byte length can only
+      // be measured once the body is serialized, so it is the LAST check, on the real body.
       if (operations.length > BATCH_MAX_OPERATIONS) {
         return { refusal: { status: 'refused', reason: 'cascade-too-large', boundKind: 'ops', bound: BATCH_MAX_OPERATIONS, operations: operations.length, message: 'a batch carries at most ' + String(BATCH_MAX_OPERATIONS) + ' operations; this one carries ' + String(operations.length) + ' (100 ops binds at 34 cascade items with two fact ops each, and at 50 with one)' } };
       }
@@ -1876,7 +1903,7 @@ const entry = `function (ctx) {
         }
       }
     }
-    var body = JSON.stringify(gnosisBatchEnvelope(isList(operations) ? gnosisBatchOps(operations) : operations, dryRun));
+    var body = JSON.stringify(gnosisBatchEnvelope(isList(operations) ? gnosisBatchOps(operations, wikiId) : operations, dryRun));
     var bytes = gnosisBatchBytes(body);
     // THE ENGINE'S 1 MiB BOUND, MEASURED ON THE REAL BODY (SPEC §5): the pre-image cap never sees the document graph a
     // cascade sends, so only the serialized request can find this one.
@@ -1893,7 +1920,11 @@ const entry = `function (ctx) {
     if (!answer || answer.status !== 'answered') {
       var reason = answer && typeof answer.reason === 'string' ? answer.reason : '';
       var lost = /timeout|timed-out|no-reply/i.test(reason);
-      return { status: 'refused', reason: lost ? 'batch-preview-timeout' : 'engine-unavailable', message: answer && answer.message ? String(answer.message) : 'the gnosis service did not answer the batch preview' };
+      // THE TRANSPORT'S OWN REASON RIDES THE MESSAGE: the service door refuses an answer over its own body bound
+      // (\`service-body-refused\`) as well as a slow one (\`service-timeout\`), and a caller told only "did not answer" cannot
+      // tell a preview whose RESULT ROWS were too large from an absent engine.
+      var detail = answer && answer.message ? String(answer.message) : (reason !== '' ? reason : 'no answer');
+      return { status: 'refused', reason: lost ? 'batch-preview-timeout' : 'engine-unavailable', message: 'the gnosis service did not answer the batch preview (' + detail + ')' };
     }
     var body = null;
     try { body = JSON.parse(answer.body); } catch (error) { body = null; }
@@ -1901,19 +1932,16 @@ const entry = `function (ctx) {
     var applied = body.applied === true;
     // AN OP-LEVEL REFUSAL: the index and the wire's code are the engine's own; \`conflict\` is the ONE arm this deployment names
     // separately (\`batch-conflict\`, P7), because a stale \`base_revision\` is a precondition a consumer can repair and the rest
-    // are rejections.
+    // are rejections. **A BODY THAT NAMES NO CODE IS STILL NAMED**: an empty \`engineCode\` would be a phantom wire word, so the
+    // member is OMITTED and the message says what the engine left out.
     if (body.failedOp !== undefined && body.failedOp !== null) {
       var inner = body.error !== null && typeof body.error === 'object' ? body.error : {};
       var innerCode = typeof inner.code === 'string' ? inner.code : '';
       var innerMessage = typeof inner.message === 'string' ? inner.message : '';
-      var row = {
-        status: 'refused',
-        reason: innerCode === 'conflict' ? 'batch-conflict' : 'batch-rejected',
-        failedOp: typeof body.failedOp === 'number' ? body.failedOp : null,
-        applied: applied,
-        engineCode: innerCode,
-        message: innerMessage,
-      };
+      var row = { status: 'refused', reason: innerCode === 'conflict' ? 'batch-conflict' : 'batch-rejected', applied: applied };
+      if (typeof body.failedOp === 'number') row.failedOp = body.failedOp;
+      if (innerCode !== '') row.engineCode = innerCode;
+      row.message = innerMessage !== '' ? innerMessage : 'the engine refused operation ' + String(body.failedOp) + ' with no {code, message} body';
       return row;
     }
     // A TOP-LEVEL \`{code}\`: the ENGINE's request-level refusal, or the HOST's body. The code decides — never the status.
@@ -1922,16 +1950,37 @@ const entry = `function (ctx) {
       if (BATCH_HOST_CODES[body.code] === true) {
         return { status: 'refused', reason: 'engine-unavailable', message: 'the transport host refused the batch request (' + body.code + '): ' + (message !== '' ? message : body.code) };
       }
+      // **A 401 IS THE ENGINE-UNUSABLE CLASS, NOT A REJECTED BATCH (P9).** The transport tier refuses before the dispatcher ever
+      // sees the operation list, so nothing about the batch was judged: naming it batch-rejected would send a consumer off to
+      // repair a request the engine never read. The engine serves {code:'unauthenticated'} there (guide §1), and the status is
+      // the same fact — both are read from the body the engine sent, and neither overrides the host test above.
+      if (body.code === 'unauthenticated' || answer.code === 401) {
+        return { status: 'refused', reason: 'engine-unavailable', message: 'the engine refused the request at its auth tier (' + body.code + '): ' + (message !== '' ? message : 'a valid Bearer token is required') };
+      }
       return { status: 'refused', reason: 'batch-rejected', engineCode: body.code, message: message };
     }
     var payload = body.payload !== null && typeof body.payload === 'object' && !isList(body.payload) ? body.payload : null;
     var results = payload !== null && isList(payload.results) ? payload.results : null;
     if (results === null) return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a body that is not a batch preview (no payload.results)' };
-    return { status: 'answered', results: results };
+    // **A \`valid:false\` 200 IS NOT A PREVIEW SUCCESS.** The wire pins a preview's \`valid\` at \`true\` and says a preview that
+    // WOULD fail answers the FAILURE shape (guide §6), so an explicit \`false\` here is a body that contradicts the contract:
+    // reporting it as \`answered\` would hand a caller a result list the engine itself refused to stand behind.
+    if (payload.valid === false) return { status: 'refused', reason: 'engine-unavailable', message: 'the engine answered a preview body with \`valid:false\`, a shape the wire does not produce (a preview that would fail answers the failure body instead)' };
+    // \`dryRun: true\` IS THE ANSWER'S OWN MARKER: a preview's result rows are byte-identical to a committed run's (the wire's
+    // preview-equality rule), so without it neither an agent nor the future commit path can tell a WOULD-BE id from a durable
+    // one by shape alone. \`valid\`/cursor/token members are still absent (P12): the status carries validity.
+    return { status: 'answered', dryRun: true, results: results };
   }
   async function gnosisBatchPreview(args) {
     var asked = args !== null && typeof args === 'object' && !isList(args) ? args : {};
-    var prepared = gnosisBatchPreflight(asked.operations, asked.dryRun);
+    // THE ARGUMENT IS THE WIRE'S WORD (§8, last rows): \`operations\`. \`ops\` is the CORPUS's own spelling (its \`edit_batch\`, the
+    // \`rag.batch\` alias), one letter away from this leaf, so a caller coming from there is answered HERE with the name it
+    // should have used instead of a round trip that blames the engine for a shape it never saw.
+    if (asked.operations === undefined && asked.ops !== undefined) {
+      return { status: 'refused', reason: 'value-invalid', message: 'this tool takes \`operations\` (the wire\\'s word for the batch\\'s {method, args} list), not \`ops\` — \`ops\` is the corpus edit_batch argument and the two leaves are different tools' };
+    }
+    var wikiId = typeof asked.wikiId === 'string' && asked.wikiId !== '' ? asked.wikiId : gnosisMirror.wiki;
+    var prepared = gnosisBatchPreflight(asked.operations, asked.dryRun, wikiId);
     if (prepared.refusal) return prepared.refusal;
     var answer = null;
     try {

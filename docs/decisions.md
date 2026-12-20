@@ -1,5 +1,18 @@
 # Astrographer — Active Decisions Summary
 
+**DECIDED `2026-12-20` (`batch-preview-1`) — `DECIDED: THE-BATCH-SURFACE'S-NAMES-ARE-THE-WIRE'S` (ACTIVE).** Source:
+`app/SPEC-batched-commit.md` §8 (v2.1, gate 3's change analysis). Five names are binding and are the ones the code ships, so a later unit may
+not re-spell them: (1) the durable marker on a bundle is **`commitIntent`** — `intent` is already the bundle's `'edit'|'delete'` STRING (pinned by
+`verify.mjs`'s Slice 0 row), so retyping it would red the corpus for an unrelated reason; (2) the size family's discriminator is **`boundKind`**
+beside the **NUMERIC** `bound` (the family's `bound` was always a number; `'pre-images'` is emitted by nothing); (3) a refusal body has **ONE
+name**, `batch-rejected` + `engineCode`, with `failedOp` absent on a request-level refusal and present on an op-level one (a `conflict` keeps the
+repairable `batch-conflict`); (4) **`approveFact` is refused in the LOCAL ops table** as `approval-deferred` — there is no `approveFact` tool and
+no attestation member anywhere in the module; (5) the leaf is **`rag.gnosis_batch_preview`** and the argument is **`operations`** — `rag.batch` is
+the corpus's `edit_batch` alias and `ops` is that tool's own spelling. **Consequences recorded in the same pass:** the census pin is the ONE
+hard-coded list at `scripts/verify.mjs`'s gnosis row (23 names, "(twenty-three)"), the module census moves 22 → 23 tools / 41 → 42 leaves and the
+app's `publicTools` 188 → 189, and the transport (this app's bridge) enforces the same preview-only rule below the module until the commit path
+lands.
+
 **DECIDED `2026-12-18` (P31) — `DECIDED: ARTIFACT-SOURCE-IS-THE-REGISTRY-RELEASE` (ACTIVE).** `package.json` declares
 `"provident-electron": "^0.3.0"` and the lockfile's `node_modules/provident-electron` resolves to
 `https://registry.npmjs.org/provident-electron/-/provident-electron-0.3.0.tgz` with the registry's own

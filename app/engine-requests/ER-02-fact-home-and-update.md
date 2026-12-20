@@ -1,7 +1,7 @@
 # ER-02 — a settable fact HOME node, and a fact UPDATE surface (the two gaps ER-01 left)
 
 **Status:** **CONSUMED / CLOSED (2026-12-17)** — both asks landed upstream on `origin/main` **`ed6362b`** (PR #11, `feat/er-02-lifecycle`;
-the unit was W1/W2/W3/W4 + the home-document gate) and the consumer half is landed in `app` (`astrographer-gnosis` **1.7.0**,
+the unit was W1/W2/W3/W4 + the home-document gate) and the consumer half is landed in `app` (`astrographer-gnosis` **1.7.0** ⟨CORRECTED `2026-12-20`: `astrographer-gnosis` is **1.8.0 / 23 tools / 42 leaves** since `batch-preview-1`⟩,
 FOUNDATION-UPDATE HUNDRED-AND-FORTY-SECOND). **What the engine served, verbatim from `ed6362b`:**
 - the create's optional home node is **`nodeId`** (`CreateFactArgs`, `src/wire/graph.rs`); the gate is `RelateStore::resolve_fact_home`
   (`src/relate/store.rs:5533-5550`) — `node_exists(document_id, node)` or `ValidationError("fact home node does not resolve in the home

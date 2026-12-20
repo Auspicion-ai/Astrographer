@@ -3,6 +3,24 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ DONE `2026-12-20` — `batch-preview-1` (`SPEC-batched-commit` §6, unit 1): the engine's batch surface is CONSUMED, preview-only
+
+**Red → green, per step, each run and recorded** (`app/SPEC-batched-commit.md` §9.1): **S1** `verify-gnosis-unit` **14 FAIL / 14 PASS**, every red
+`tool-missing` (P1a×2, P2, P3×2, P5, P10×2, P11, P12, P13, P4/P8×3) → **S2** the tool, **28/28** → **S3** the census pin (`verify.mjs` 22 → 23,
+"(twenty-three)"), `verify`'s census row PASS → **S4** the bridge arm (`POST /batch` exact; **red measured** against a stripped bridge: 404
+`bridge_path_refused`) → **S5a** the gnosis listener's absent-`kind` default, corpus untouched, `verify:corpus-unit` **114/114** → **S5b** the
+corpus `kind` guard (**red measured with the guard disabled**: `C3-19` cached the preview reply as a chunk neighbourhood) → **S6** live P7/P15
+(`batch-conflict` at op 2; nodes/edges/revision unchanged) and P9's mapping (red: `batch-rejected` → green: `engine-unavailable`) → **31/31**
+gnosis-unit, **114/114** corpus-unit, **141 PASS rows** `verify:gnosis`. **Gate:** typecheck clean, paths 24/24, corpus-unit 114/114, gnosis-unit 31/31, verify **871 PASS / 1
+FAIL on a fresh profile** (867 / 5 on a standing one — the extra reds are D-92's profile-history class plus a retryable `realm-timeout`), auth
+20/20 (its boot C prints `guest module tools: 109`), release 44/44, cascade-persist 10/10, event 15/15, panes 4/4, display 11/11, rich
+217/217, gnosis 141, template 14/14, and **`rm -rf profile && npm run check` = 895 PASS / 1 FAIL** (D-92 item 3 alone). The full entry is
+`FOUNDATION-UPDATE.md`'s HUNDRED-AND-FIFTY-SECOND. **Both review gates ran and
+their host findings were fixed in the same pass** (`SPEC-batched-commit.md` §9.2/§9.3; records in
+`archive/reviews/2026-12-20-batch-preview-1-{adversarial,doc-review}.md`). **Layer (RCA-12):** envelope rows = the tool/refusals/envelope; live rows
+= the bridge arms, P7, P15; **no app-green is claimed** (no UI moved). **Next unit:** the commit half (`commitIntent`/`committing`, the deferred
+set, the authority decision — §4).
+
 Maintained by the document-archival loop (AGENTS.md item 6). Open work on
 top; finished items move to the tracker rows they produced. This queue is
 this project's local next-steps (the foundation's queue lives in the adjacent

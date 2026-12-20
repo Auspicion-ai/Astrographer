@@ -624,7 +624,8 @@ const BATCH_OPS = [BATCH_OP_CREATE, BATCH_OP_FACT, BATCH_OP_ONTOLOGY]
 }
 
 // ---- P10: ONE SIZE FAMILY — `cascade-too-large` + `boundKind` + the NUMERIC `bound` + the MEASURED value ----
-// §8 row 2: `bound` is ALREADY a number in the `cascade-too-large` family (`index.ts:1567/1606/1631/1639/1758`); the
+// §8 row 2: `bound` is ALREADY a number in the `cascade-too-large` family — those five rows are the CORPUS module's
+// (`astrographer-corpus/index.ts:1585/1624/1649/1657/1776` as this unit left them); the
 // discriminator is the new `boundKind`. The measured member follows the corpus's own spelling (`bytes`) and the wire's word
 // for the count (`operations`) — the ONE name pair this spec leaves open, pinned here so S2 cannot invent a third.
 {
@@ -698,12 +699,47 @@ const BATCH_OPS = [BATCH_OP_CREATE, BATCH_OP_FACT, BATCH_OP_ONTOLOGY]
     short({ answer, keys: seen.join(','), requests: harness.requests().slice(before) }))
 }
 
+// ---- S2/ARGUMENT + S2/wikiId: THE TOOL'S TWO OTHER DOCUMENTED ARGUMENTS --------------------------------
+// §6's signature is `{operations, dryRun?, wikiId?}`. Two adversarial-pass rows pin the two halves that the P-rows above do not:
+// the WIRE'S WORD for the list (a caller arriving from the corpus's `edit_batch`, whose argument is `ops`, is answered by name
+// instead of by a round trip that blames the engine), and the ONE wiki a batch is asked about (a fact op carries no path
+// segment, so an op that names none inherits the tool's `wikiId` — and an op's own word always wins).
+{
+  const harness = createHarness()
+  const before = harness.requests().length
+  const wrongWord = await harness.call('gnosis_batch_preview', { ops: BATCH_OPS, dryRun: true })
+  check('S2/argument: `{ops: [...]}` refuses LOCALLY as `value-invalid` naming `operations` — the wire\'s word, never the corpus `edit_batch` spelling — with zero requests',
+    wrongWord.status === 'refused' && wrongWord.reason === 'value-invalid'
+      && /operations/.test(String(wrongWord.message)) && /edit_batch/.test(String(wrongWord.message))
+      && harness.requests().length === before && harness.batches().length === 0,
+    short({ answer: wrongWord, batches: harness.batches().length }))
+  const wiki = createHarness()
+  const inherited = await wiki.call('gnosis_batch_preview', {
+    operations: [{ method: 'createFact', args: { documentId: 'doc-1', nodeId: 'c1', factKey: 'k', value: 'v', citations: [{ documentId: 'doc-1', nodeId: 'c1' }] } }],
+    wikiId: 'w-batch',
+    dryRun: true,
+  })
+  const ownWord = await wiki.call('gnosis_batch_preview', {
+    operations: [{ method: 'createFact', args: { wikiId: 'w-op-own', documentId: 'doc-1', nodeId: 'c1', factKey: 'k', value: 'v', citations: [{ documentId: 'doc-1', nodeId: 'c1' }] } }],
+    wikiId: 'w-batch',
+    dryRun: true,
+  })
+  const bodyOf = (index) => { try { return JSON.parse(wiki.batches()[index]?.body ?? 'null') } catch (error) { return null } }
+  const first = bodyOf(0)
+  const second = bodyOf(1)
+  check('S2/wikiId: the tool\'s `wikiId` fills an op that names none (a batch is asked about ONE wiki), and an op\'s OWN `args.wikiId` is never overwritten',
+    inherited.status === 'answered' && Array.isArray(inherited.results)
+      && first?.payload?.operations?.[0]?.args?.wikiId === 'w-batch'
+      && second?.payload?.operations?.[0]?.args?.wikiId === 'w-op-own',
+    short({ inherited: { status: inherited.status, reason: inherited.reason }, first: first?.payload?.operations?.[0]?.args ?? null, second: second?.payload?.operations?.[0]?.args ?? null }))
+}
+
 // ---- P4/P8: ONE BODY SHAPE, ONE LOCAL NAME — AND THE DISCRIMINATOR READS THE BODY BEFORE THE STATUS -------
 // §8 row 3: v2's split (P4 forwarding `atomic:false`, P8 mapping bare bodies separately) collapses into ONE shape,
 // `{status:'refused', reason:'batch-rejected', engineCode:'validation_error', message}`, with the wire's code kept as a member.
 // §1.10: THREE bare refusal shapes, and ONLY the engine's `{code,message}` is `batch-rejected`; the host's
 // `bridge_path_refused`/`bridge_unreachable` are `engine-unavailable` — the discriminator is the fact writer's own host guard
-// (`index.ts:1313-1318`: a TOP-LEVEL `{code}` is the transport host's body, never the engine's object).
+// (`index.ts:1311-1320`: a TOP-LEVEL `{code}` is the transport host's body, never the engine's object).
 {
   const harness = createHarness()
   harness.scriptBatch({ status: 'answered', code: 400, body: JSON.stringify({ code: 'validation_error', message: 'a batch is atomic by construction: `atomic` must be true or absent' }) })
@@ -735,6 +771,23 @@ const BATCH_OPS = [BATCH_OP_CREATE, BATCH_OP_FACT, BATCH_OP_ONTOLOGY]
   check('P4/P8: the discriminator checks the BODY BEFORE the status — a host `{code:\'bridge_path_refused\'}` arriving at the ENGINE\'s own refusal status (400) is still `engine-unavailable`, never `batch-rejected`',
     hostAnswer.status === 'refused' && hostAnswer.reason === 'engine-unavailable',
     short({ answer: hostAnswer }))
+}
+
+// ---- P9: A 401 IS THE ENGINE-UNAVAILABLE CLASS, NEVER `batch-rejected` ---------------------------------------
+// §8's P9 row: "the *mapping* is an envelope row (`answered(401,{code:'unauthenticated'})`), and a 401 is structurally
+// UNREACHABLE through this deployment's transport (the bridge injects the boot token)". So the mapping is pinned here, on the
+// body the engine serves at that tier — `{code:'unauthenticated'}` — and NOT against a live call, which cannot produce it.
+// THE CLAIM: a request the engine never let reach its dispatcher has not been REJECTED (nothing about the batch was judged),
+// so naming it `batch-rejected` would tell a consumer to fix the batch. It is the same class as a host refusal: the engine is
+// not usable from here.
+{
+  const harness = createHarness()
+  harness.scriptBatch({ status: 'answered', code: 401, body: JSON.stringify({ code: 'unauthenticated', message: 'a valid Bearer token is required' }) })
+  const answer = await harness.call('gnosis_batch_preview', { operations: BATCH_OPS, dryRun: true })
+  check('P9: `answered(401, {code:\'unauthenticated\'})` maps to the engine-unavailable CLASS — never `batch-rejected` (the batch was never judged), and the engine\'s own code is carried, not swallowed',
+    answer.status === 'refused' && answer.reason === 'engine-unavailable' && answer.reason !== 'batch-rejected'
+      && /unauthenticated|Bearer/i.test(String(answer.message)),
+    short({ answer }))
 }
 
 // ---- H: THE SCRIPTED ENGINE'S FIDELITY TO `batch.rs` (harness self-checks — NOT module rows) --------------

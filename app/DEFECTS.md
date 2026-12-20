@@ -5,6 +5,24 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-99 — LOW (HOST-PACKAGE, `provident-electron`'s service door vs the engine's batch cap): `SERVICE_BODY_LIMIT` is EXACTLY the batch REQUEST cap (1 MiB), so a legal preview whose RESULT ROWS are large is refused by the service and can only be named `engine-unavailable` (found by the `batch-preview-1` unit's adversarial pass `2026-12-20`; **RECORDED, NOT PATCHED**)
+
+**STATUS `2026-12-20` — OBSERVED, CATALOGUED, NOT FIXED (the package is the owning project's).** The engine's `POST /batch` accepts a request body of
+at most **`MAX_BATCH_BODY_BYTES = 1024 * 1024`** (`../Gnosis/src/wire/batch.rs:93`), and the host's `ctx.service` door refuses a *response* body over
+**`SERVICE_BODY_LIMIT = 1024 * 1024`** (`runtime/node_modules/provident-electron/dist/main/main.mjs:38043`, the refusal `service-body-refused` at
+38110-38112). The two bounds are numerically identical, so **the largest request the engine will accept is the one whose answer the host is most
+likely to refuse**: a preview near the cap echoes one result row per op, each a whole document (`serde_json::to_value(document)`, batch.rs:680), so
+a 1 MiB request of `updateDocument` ops answers > 1 MiB of rows.
+
+**Measured shape (engine-free, from the door's own constants and the wire's encoder):** the module's refusal map sees only
+`{status:'refused', reason:'service-body-refused'}`, which it classes `engine-unavailable` (the right CLASS — the answer never arrived — but the
+wrong CAUSE for a caller). As of this unit the transport's reason rides the message (`… did not answer the batch preview (service-body-refused)`),
+so the cause is legible; it is not distinguishable by NAME.
+
+**Proposed fix shape (upstream-owned):** either a distinct reason for an over-size ANSWER (`answer-too-large`), or a pageable/projected result
+shape for `dryRun` previews so a large preview does not answer in one body. **Consumer-side consequence, recorded here:** the batch preview is
+usable for bundles up to the cap, and a caller at the cap should expect `engine-unavailable (service-body-refused)` rather than a result set.
+
 ## D-98 — **HIGH (HOST-SIDE, `astrographer-gnosis`): a 409 on a SYNC write was SILENCE — the engine refused the write (stale `base_revision`, because the mirror presented its OWN revision), the module reported `{sent:0, skipped:[]}` with no reason, the engine kept its text, a second sync answered `sent:0` and did not repair it, and the corpus kept its own: TWO STORES DISAGREED AND NO ANSWER NAMED IT** (found by the F1 falsifier `2026-12-20`; **FIXED in the D98 unit, same day**)
 
 **STATUS `2026-12-20` (D98 unit) — FIXED IN THE LAYER THAT OWNS IT (`gnosisSyncCorpus`/`gnosisSyncDoc` + the answer's shape), MEASURED RED→GREEN AT BOTH LAYERS (engine-free + live READY engine).**
@@ -377,6 +395,15 @@ is filed with every measurement so the hygiene pass can TDD it.
    `{"replaced":{"status":"empty","documents":[]},"body":"The renderer graph, the main-process services and the persistence seams.\nAppended by the tool."}`
    — so the row's redness tracks the profile's HISTORY (which earlier row's edit stands in `architecture`), never this unit: `verify`
    read **871 PASS / 1 FAIL** before and after D-98, and D-98 touches neither the editor, `setBody` nor that row.
+   **RE-MEASURED `2026-12-20` (the `batch-preview-1` unit's gate): item 3 again, plus a THIRD row of the SAME profile-history class that this
+   note had not recorded — `the stored top-K limits the result rows`** (and its two siblings `the refused write leaves the previous top-K in
+   force` / `reset default applies to the rows`, which cascade off it). Measured on the STANDING profile the gate inherited: the row needs
+   `2 of N results for "document"` and read `2 results for "document"` — the corpus no longer holds **>2** documents matching that word after
+   earlier rows' deletions, so the count row's own "of N" form never appears. Same run also showed one RETRYABLE `realm-timeout` on the Slice 0
+   cascade row (D-93/D-94's transient class). **Readings, both recorded rather than smoothed:** standing profile **867 PASS / 5 FAIL**; a FRESH
+   profile (`rm -rf profile && npm run check`, the authoritative leg) **895 PASS / 1 FAIL**, the single red being item 3 — i.e. **verify 871 / 1**
+   there (895 − the 24 path rows). **Owner: the same `verify`-hygiene pass** — the search-count rows need a fixture that does not depend on how
+   many documents an earlier row deleted.
 4. **And the FIFTH row of that run was environmental:** `no reply inside ~3000 ms marks the engine UNAVAILABLE with reason no-reply`
    read `engineState:'unavailable'`, `engineReason:'no-reply'`, `answeredAfterMs:1901`, `elapsedMs:6957` on a box at **load average
    14.9** — D-83/D-84/D-85/D-90's load class (the same run's `D-83` NOTE measured the cluster timeout at 5989 ms).
@@ -411,7 +438,7 @@ opt-out profile); a **WRONG bearer is still 401 and NAMES `unknown bearer`**. Th
 member (boot B) still refuses the tokenless request 401 `missing bearer`, and the two seeds differ by exactly `allowGuest`.
 **RED on `0.2.1`** (measured before the bump, same battery): the tier profile answered **401 `missing bearer`** and the remaining
 five rows could not run. **Our own gating policy is PARKED, not changed** — see `docs/pending.md` **FR-24 C1** (module tools for a
-guest): 108 module tools are still published to the guest, and the tier is that decision's ENABLER, not the decision.
+guest): 109 module tools are still published to the guest (one more since `batch-preview-1`'s `gnosis_batch_preview` leaf), and the tier is that decision's ENABLER, not the decision.
 
 
 **STATUS `2026-12-17` (P21) — RE-MEASURED on `provident-electron@0.2.1`: UNCHANGED, still a PROFILE state.** `verify:auth`'s

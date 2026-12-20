@@ -1,3 +1,83 @@
+## HUNDRED-AND-FIFTY-SECOND UPDATE — **`batch-preview-1` LANDS: the engine's batch surface is CONSUMED, preview-only — one tool, one leaf, one bridge arm, and a `kind` discriminator on a pair that was never meant to carry two asks** (2026-12-20)
+
+**The unit.** `SPEC-batched-commit` §6's Unit 1 as corrected by §8/v2.1 (gate 3's names lose to the code's: `commitIntent` not
+`intent`, `boundKind` beside the numeric `bound`, ONE `batch-rejected` body shape, `approveFact` refused in the local ops table, the
+leaf `rag.gnosis_batch_preview`, the argument `operations`, and the ONE census pin at `verify.mjs`). `astrographer-gnosis` **1.7.0 →
+1.8.0**: **22 → 23 tools**, **41 → 42 leaves**, module registrations **108 → 109** (106 → 107 distinct names), the app's `publicTools`
+**188 → 189**. It touches no pane, no `requests` entry, no service declaration and no corpus record at preview time.
+
+**1 — THE ROWS, RED FIRST (S1 was the parent pass's; the red set is quoted as it ran).** `npm run verify:gnosis-unit` read
+**14 FAIL / 14 PASS** — every red a `tool-missing` answer, i.e. red for the RIGHT reason:
+
+```
+P1a ×2 (census + leaf) · P2 (one wrapper, two envelopes) · P3 ×2 (atomic/dryRun/no-method; an OMITTED dryRun still serializes true)
+P5 (op-not-allowed at index 2) · P10 ×2 (101 ops; a > 1 MiB body) · P11 (dryRun:false) · P12 (no commitTokens/cursor/valid)
+P13 (approval-deferred, no attestation anywhere) · P4/P8 ×3 (one body shape; host bodies; the body-before-status discriminator)
+```
+
+The two `H` rows (the harness's fidelity to `src/wire/batch.rs`) and the twelve D-98 rows were **green before and after** — the
+scripted `/batch` arm is written to the ENGINE's decoder (`MAX_BATCH_OPERATIONS`/`MAX_BATCH_BODY_BYTES` checked on the received
+bytes, `atomic:false` a request-level `validation_error`, an op-level refusal `{failedOp, error, applied}`, a preview success
+`{valid, results}` and nothing else), so a green here cannot be a body the wire would refuse.
+
+**2 — WHAT MAKES IT PREVIEW-ONLY BY CONSTRUCTION.** `dryRun:false` → `not-implemented` **before** any body is serialized (zero
+requests); `{method:'approveFact'}` → `approval-deferred` in the LOCAL ops table (§4.4's authority question is OPEN and the engine
+performs no policy check, so an approval would leave an unrevocable attestation); a method off the wire's closed eight →
+`op-not-allowed` at its index; 101 ops / > 1 MiB → the existing `cascade-too-large` family with `boundKind` + the numeric `bound` +
+the MEASURED value. **The 1 MiB check measures the real request** (`JSON.stringify` of the envelope, UTF-8 bytes counted by hand —
+`TextEncoder` is not guaranteed in a module's host realm), because that bound binds on bytes this app's 50-item / 64 KB pre-image
+cap never sees. The op projection supplies `caller`/`authorship` itself and OVERWRITES a caller-supplied one: there is no caller table
+on this deployment, and an op arg that chose its own authority is precisely the hole §4.4 leaves open.
+
+**3 — THE REFUSAL MAP IS DECIDED BY THE BODY, NOT THE STATUS.** Three bare shapes exist on this route (the engine's request-level
+`{code,message}`, the host's `bridge_path_refused`, the host's `bridge_unreachable`), and the host's can arrive at **400** — the very
+status the engine uses. So the reader mirrors the fact writer's `loose` guard: a top-level `{code}` naming a HOST code is
+`engine-unavailable` at any status; the engine's own code is `batch-rejected` + `engineCode`; an op-level `{failedOp, error, applied}`
+keeps its index (`conflict` → `batch-conflict`, the one repairable arm); and a **401 `unauthenticated`** is the same unserviceable
+class, because the transport tier refused before the dispatcher ever saw the operation list (**P9**, pinned engine-free —
+structurally unreachable live, since the bridge injects the boot token).
+
+**4 — THE BRIDGE ARM IS EXACT, AND MEASURED BOTH WAYS.** `|| path === '/batch'` (never a prefix) plus the refusal sentence naming it.
+**Red before the arm** (measured against a stripped copy of the bridge on a spare port): `POST /batch` → `404 bridge_path_refused`.
+Green after: the engine's own F2 envelope (`payload{valid:true, results:[]}`, the wire's pinned empty preview). The three shapes a
+prefix would over-admit — `/batch/`, `/batches`, `/batch?probe=1` — still answer the host's refusal.
+
+**5 — THE `kind` DISCRIMINATOR (two steps, in this order).** The gnosis listener FIRST: an ABSENT `kind` defaults to
+`'chunk-impact'` (read before the branch — the word is new, so every message already in the field carries none) and `'batch-preview'`
+gets its own branch on the SAME two events (no new pair: a second one would restate three rules and inherit D-58). **Committed alone**
+at `7445b5e` with the corpus module untouched, and the corpus's own battery stayed **114/114** — that commit is the proof the default
+does not starve a peer. THEN the corpus: it emits `kind:'chunk-impact'` on its existing ask, and its reply receiver checks the
+discriminator **before any cache put, any epoch move and any pending settle** — the put is gated on `reason === ''` alone, so without
+the guard a preview reply becomes this document's chunk neighbourhood. **Red measured with the guard disabled** (`if (false)`):
+`C3-19` read `{"cache":"hit","watermark":"w-foreign","items":"workflow"}` — the preview reply served AS the chunk answer — and `C3-20`
+fell with it. Green after: `C3-18..20` pass, and an absent kind is still answered and cached.
+
+**6 — P7 AND P15 AGAINST A READY ENGINE.** P7: a three-op batch of REAL `updateDocument`s on a mirrored document (`rev`, `rev+1`,
+`rev+99`) answers the engine's op-level 409 at index **2**, mapped to `{status:'refused', reason:'batch-conflict', failedOp:2,
+applied:false, engineCode:'conflict'}`. P15: after a SUCCESSFUL preview and that REFUSED batch, the engine's **nodes, edges AND
+revision** are unchanged (all three read back through the module's own read tools — a rollback that restored the revision but left a
+graph row behind would pass a revision-only row), and the live answer carries `results` with no `commitTokens`/`cursor`/`valid`
+anywhere.
+
+**7 — THE GATE (sequential, one instance at a time, each shut down; every battery NAMED because `npm run check` aborts at
+`verify.mjs`'s D-92 red).** typecheck clean · `verify:paths` 24/24 · `verify:corpus-unit` **114/114** · `verify:gnosis-unit` **31/31** ·
+`verify` **871 PASS / 1 FAIL on a FRESH profile** (from the `check` leg below: `895 - 24`) and **867 PASS / 5 FAIL on the standing
+profile** the earlier leg inherited — the four extra reds are all ONE class, the search-count rows (`the stored top-K limits the
+result rows` read `2 results for "document"` where the row needs `2 of N`: a standing profile's corpus no longer holds >2 documents
+matching that word after earlier rows' deletions), plus D-92 item 3, plus one RETRYABLE `realm-timeout` on the Slice 0 cascade row in
+the first standing-profile run — **none this unit's, all recorded under D-92** · `verify:auth` **20/20**, whose boot C now prints
+`guest module tools: 109; bearer module tools: 109` (P1b's figure, PRINTED and asserted nowhere) · `verify:release` 44/44 (two boots) ·
+`verify:cascade-persist` 10/10 · `verify:event` 15/15 · `verify:panes` 4/4 · `verify:display` 11/11 · `verify:rich` 217/217 ·
+`verify:gnosis` **141 PASS rows, exit 0** (135 + six: two `/batch` bridge arms, the preview-only guard, P7, P15 twice) ·
+`verify:template` 14/14 · **`rm -rf profile && npm run check` = 895 PASS / 1 FAIL, exit 1** — the single red is **D-92 item 3**
+(`rag_replace_in_corpus`, the corpus row this unit does not touch), identical to the D-98 unit's reading.
+
+**8 — LAYER (RCA-12), stated per row class.** The tool, its envelope, its local refusals and its refusal map are **ENVELOPE** rows
+(verify-gnosis-unit, engine-free, the deployed artifact's own `entry`). The bridge arms, P7 and P15 are **LIVE** rows (a READY engine
+behind the real bridge). The `kind` rows are **ENVELOPE** (a fake peer on the corpus harness) plus the live C3 rows that keep passing.
+**No APP-GREEN is claimed here**: this unit adds no UI, so the assembled-app claim has no subject; the commit half (an operator action
+that writes through the batch with `commitIntent`/`committing`) is a later unit by design, and nothing in this one can write.
+
 ## HUNDRED-AND-FIFTY-FIRST UPDATE — **D-98 CLOSED: a 409 on a sync write is a NAMED outcome — the module used to swallow the engine's stale-precondition refusal (a TypeError inside a `=== null` guard that never matched) while the engine kept its own text and the corpus kept its own, and the sync answered `{sent:0, skipped:[]}` as if all were well** (2026-12-20)
 
 **The unit.** One host-side `HIGH` in shipped code, found by the F1 falsifier and fixed tests-first at both layers. **The two-store
@@ -424,7 +504,7 @@ all, `files` without `docs/guides`, `forking.md` unresolvable).
 POST **200 as guest** with **exactly the three read tools**; the bearer on the SAME profile keeps **22** `provident.*` names; a WRONG
 bearer is still **401 naming `unknown bearer`**; and the tier is **OPT-IN** (the same seed without the member is 401 `missing bearer`).
 **`verify:auth` 14 → 20** (+6, boot C). **RED on 0.2.1:** the tier profile answered **401 `missing bearer`**. **Our gating policy is
-PARKED, not changed** (`docs/pending.md` FR-24 C1: 108 module tools are still published to a guest) — the tier is that decision's
+PARKED, not changed** (`docs/pending.md` FR-24 C1: 109 module tools are still published to a guest — 108 when this row was measured) — the tier is that decision's
 enabler.
 
 **6 — WHAT THE RELEASE NOTE OMITS (reported, not patched).** (a) `0.3.0` is built on **`0.2.2`** (`CH-323`: printable refusals, a

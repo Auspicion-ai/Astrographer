@@ -1,10 +1,12 @@
 # SPEC — the batched-commit surface for cascades (proposal **v2**, 2026-12-20)
 
-**Status:** PROPOSAL v2 — pre-code. Gate 1 (validity) returned *VALID WITH CORRECTIONS* (11) and gate 2 (critique) three blockers;
-v1 was corrected and **re-measured by a falsifier** whose verdict changed the shape. Gate 3 (change-analysis) is still owed, over this version.
+**Status:** **UNIT 1 LANDED** (`batch-preview-1`, `2026-12-20` — see §9 for the red→green set, the gate, the adversarial findings and the
+documentation review). The proposal's write path is still pre-code: gate 3 (change analysis) ran and its corrections are §8, and the commit
+half remains a later unit.
 
 **Provenance.** The batch surface landed on `../Gnosis` `origin/main` at **`c25b51a`** (PR #14, tip `bfeada7`); `20ffcd6` is a later docs tip that
-contains it, and our copy is synced there (`verify:gnosis` **135/135**, `verify:gnosis-unit` **12/12**, recorded `2026-12-20`).
+contains it, and our copy is synced there (`verify:gnosis` **135/135**, `verify:gnosis-unit` **12/12**, recorded `2026-12-20` **before this
+unit — after it, and after the review gates, the same batteries read 141 PASS rows and 31/31**).
 Contract: `docs/consumer-batch-guide.md` §1–§13, `docs/specs/engine-wire-contract.md` §14.10, `docs/specs/commit-batched-writes-review.md`.
 Consumer-side evidence: the F1 falsifier (`/tmp/opencode/f1/`), D-98, D-96, D-97.
 
@@ -46,7 +48,9 @@ Consumer-side evidence: the F1 falsifier (`/tmp/opencode/f1/`), D-98, D-96, D-97
 9. **Limits.** **100 ops / 1 MiB**, refused naming the limit and the measured size.
 10. **Three bare refusal shapes, not two.** (a) the engine's request-level `{code,message}`; (b) the **host's** `bridge_path_refused`; (c) the
     host's `bridge_unreachable`. Only (a) is the engine speaking — the discriminator is the host guard our fact writer already applies
-    (`astrographer-gnosis:1214-1225`). A host refusal must never map to an engine rejection.
+    (**`gnosisFactWrite`'s `loose` guard, `astrographer-gnosis/index.ts:1311-1320`**; **as built** the batch adds two more host bodies —
+    `bridge_commit_refused` / `bridge_method_refused`, the transport's preview-only guard, §9.2). A host refusal must never map to an engine
+    rejection.
 
 ## 2. Our cascade today
 
@@ -88,7 +92,7 @@ skip is the only publishable choice and the divergence is **structural**. Theref
 
 1. **Ordering + a mandatory third state.** No order is recoverable in both directions: two failures in a row leave the bundle reading
    `committed` with the engine unwritten, and death before the persistence step destroys rollback silently (a re-commit re-snapshots the
-   post-commit corpus). So the bundle gets **`state:'committing'`** plus a durable **`intent`** written and receipted **first**:
+   post-commit corpus). So the bundle gets **`state:'committing'`** plus a durable **`commitIntent`** (§8 row 1 — `intent` is already the bundle's `'edit'|'delete'` string) written and receipted **first**:
    `{ops, corpusRevision, engineBases, deferred, at}`. Then corpus → engine → `'committed'`. On relaunch a `committing` bundle is **nameable**
    and the probe compares against `intent` in both directions.
 2. **The response can be lost two ways**, and both are priced: process death, and a **bus ask that times out** (the repo's own D-57 rule: the
@@ -99,11 +103,15 @@ skip is the only publishable choice and the divergence is **structural**. Theref
    revision space** the corpus stamp cannot see. **Decision: the stamp is a freshness check; the commit re-derives its own bases** (a re-read),
    so a moved base is a named 409 resolved by D-98's rule, never a silent overwrite.
 4. **Who may approve — OPEN, and it gates the write path.** The tool's args carry **no `caller` and no `authorship`**: the module supplies them
-   from the session, exactly as it already hard-codes `caller:'astrographer'` for every other write, with `authority` capped at `Agent` until
-   this is decided. Nothing in this proposal enables `approveFact`; its preview is deferred with it. The sharp statement, per correction C-7:
-   **the parked `allowGuest` trigger is already met** (108 module tools reachable by a tokenless reader, `cascade_commit` among them); what this
+   from the session, exactly as it already hard-codes `caller:'astrographer'` for every other write, with `authority` set to `Agent` until
+   this is decided. **Measured correction `2026-12-20` (the unit's adversarial pass):** the *existing* fact writers do NOT cap authority —
+   `gnosis_fact_create`/`gnosis_fact_update` forward a caller-named `{source, authority}` over the full five-token set (`index.ts:1251-1259`,
+   `1415-1423`), which is documented behaviour and therefore not this unit's to change. The cap is the BATCH projection's own rule
+   (`gnosisBatchOps`), and it buys nothing while the single-write path stays open: capping *there* is an authority decision (§4.4) and is
+   parked in `docs/pending.md`. Nothing in this proposal enables `approveFact`; its preview is deferred with it. The sharp statement, per correction C-7:
+   **the parked `allowGuest` trigger is already met** (109 module tools reachable by a tokenless reader since this unit's leaf; 108 when this row was written — `cascade_commit` among them); what this
    proposal would add is the first writer whose record **cannot be revoked and cannot be attributed**. The census moves **108 → 109** on the new
-   leaf, recorded in `pending.md`, `FR-24` and the module's census line in the same pass.
+   leaf, recorded in `pending.md`, `DEFECTS.md`, `FEATURE-MATRIX.md`, `README.md`, `FOUNDATION-UPDATE.md` and the module's census line in the same pass.
 
 ## 5. One size family, measured (no fourth spelling)
 
@@ -122,34 +130,37 @@ nothing in the engine (it blocks writers), records no caller, approves nothing, 
 
 | # | row | layer | red because |
 |---|---|---|---|
-| P1 | the tool is registered and publishes its leaf; the census grows by exactly one **and** the new leaf's guest reachability is recorded (108 → 109) | envelope | absent |
-| P2 | the **request builder** produces the identical body for preview and commit with only `dryRun` removed — over op effects with the clock fields stripped | envelope | absent, and it is the only row that binds the future commit path |
-| P3 | the serialized body carries `payload.atomic === true` and `dryRun === true` | envelope | absent |
-| P4 | `atomic:false` is **forwarded** and answers the wire's request-level `validation_error` (no local third vocabulary) | envelope | absent |
+| P1 | the tool is registered and publishes its leaf; the census grows by exactly one **and** the new leaf's guest reachability is recorded (108 → 109) — **as built: P1a (artifact census + leaf) is a green ROW in `verify-gnosis-unit`; P1b is the recorded guest-reachability note (the boot-C figure in `verify:auth`, printed as a NOTE and asserted nowhere, plus the doc rows) and is NOT a brittle assertion** | envelope | absent |
+| P2 | the **request builder** produces the identical body for preview and commit with only `dryRun` removed — **as built: over the module's own op projection (caller/authorship supplied by the module, a caller's overwritten), not "clock fields stripped"; the clock-field rule belongs to the engine's preview-EQUALITY property (guide §6), which this unit does not assert** | envelope | absent, and it is the only row that binds the future commit path |
+| P3 | the serialized body carries `payload.atomic === true` and `dryRun === true` — **as built: two checks, the second being that an OMITTED `dryRun` still serializes `true`** | envelope | absent |
+| P4 | ~~`atomic:false` is **forwarded** and answers the wire's request-level `validation_error`~~ **⟶ SUPERSEDED by §8 row 3, and not constructible as built: the leaf takes no `atomic` argument and `gnosisBatchEnvelope` hard-sets `atomic: true`. The wire's own `atomic:false` arm is pinned by the harness's fidelity row (H-1) instead** | — | — |
 | P5 | an op outside the eight refuses **locally** as `op-not-allowed` naming the index, **zero requests** | envelope | absent |
-| P6 | the `failedOp ↔ failedItem` table: every refusal carries `{failedOp, failedItem, reason, applied}`, and the two index spaces (batch op vs our write index) are kept apart | envelope | absent |
-| P7 | a `409` at op 2 maps to `{status:'refused', reason:'batch-conflict', failedOp:2, failedItem, applied:false}` | **live** (real `base_revision`) | absent |
-| P8 | a request-level bare `{code,message}` maps to `batch-rejected` **with `failedOp` absent**; a **host** body (`bridge_path_refused` / `bridge_unreachable`) maps to `engine-unavailable` and **never** to `batch-rejected` | envelope | absent |
-| P9 | a 401 maps to the engine-unavailable class, **never** `batch-rejected` — **stub-only** (the bridge injects the boot token) | stub | absent |
-| P10 | one size family: 101 ops and an oversized body each refuse with `cascade-too-large` + `bound` + the measured value | envelope | absent |
+| P6 | the `failedOp ↔ failedItem` table: every refusal carries `{failedOp, failedItem, reason, applied}`, and the two index spaces (batch op vs our write index) are kept apart — **as built: `failedItem` is DEFERRED to the commit unit; it is a CORPUS write index and this leaf's argument is the WIRE's `operations` list, so the preview's answer carries `{failedOp, applied, engineCode, message}` and no item index exists in its coordinate system** | envelope | absent |
+| P7 | a `409` at op 2 maps to `{status:'refused', reason:'batch-conflict', failedOp:2, failedItem, applied:false}` — **as built, live: `{failedOp:2, applied:false, engineCode:'conflict', message}` (`failedItem` deferred, P6)** | **live** (real `base_revision`) | absent |
+| P8 | a request-level bare `{code,message}` maps to `batch-rejected` **with `failedOp` absent**; a **host** body (`bridge_path_refused` / `bridge_unreachable`) maps to `engine-unavailable` and **never** to `batch-rejected` — **as built: three checks, the third placing a host body at the ENGINE's own 400** | envelope | absent |
+| P9 | a 401 maps to the engine-unavailable class, **never** `batch-rejected` — **the MAPPING is an envelope row (`answered(401,{code:'unauthenticated'})`); no stub battery row exists, because a 401 is structurally unreachable through this transport (the bridge injects the boot token)** | envelope | absent |
+| P10 | one size family: 101 ops and an oversized body each refuse with `cascade-too-large` + `bound` + the measured value — **as built: `boundKind:'ops'`/`'request-bytes'` beside the numeric `bound`, plus `operations`/`bytes`** | envelope | absent |
 | P11 | `dryRun:false` refuses `not-implemented`; **zero** requests | envelope | absent |
-| P12 | the preview answer carries **no** `commitTokens`/`cursor` and **no** `valid` member (the status carries validity) | envelope | absent |
+| P12 | the preview answer carries **no** `commitTokens`/`cursor` and **no** `valid` member (the status carries validity) — **as built: the answer carries `dryRun:true` as its own marker (a preview row is byte-identical to a committed one)** | envelope | absent |
 | P13 | **`approveFact` is refused outright** (`approval-deferred`) until §4.4 — no attestation block is ever returned by this unit | envelope | absent |
-| P14 | the bus ask is **one per call**, **uncached**, times out as `batch-preview-timeout`, and a late reply is never adopted | envelope | absent |
-| P15 | the engine's final state after the preview equals its state before (nodes, edges, revision read back) | **live** | absent |
+| P14 | the bus ask is **one per call**, **uncached**, times out as `batch-preview-timeout`, and a late reply is never adopted — **⟶ MOVED to the corpus-consumer unit (§8): the 3000 ms clock, the cache and the `no-reply` rule all live in the corpus, and here gnosis is the RESPONDER. As built, gnosis keeps only the timeout WORD on its service door** | — | — |
+| P15 | the engine's final state after the preview equals its state before (nodes, edges, revision read back) — **as built: three live checks, one per read, plus the answer's absence set** | **live** | absent |
 
-**Harness required:** no node harness drives the gnosis module's `entry` with a scripted `ctx.service` today (the cluster fixture replaces the
-whole module). The unit names or builds it, in the `verify-gnosis-unit` style that D-98 just added.
+**Harness required (as built):** the harness EXISTS — `scripts/verify-gnosis-unit.mjs`, D-98's engine-free battery, which evaluates the deployed
+artifact's `entry` against a scripted `ctx` whose `gnosis` service the test owns. It gains a `POST /batch` arm written to `src/wire/batch.rs`
+(the constants, the `atomic`/`dryRun`/`operations` decode order, the request-level vs op-level failure encodings, and the preview body), because
+a scripted engine written to OUR intent would let P3/P4 go green on a body the wire refuses.
 
-**Out of scope:** `cascade_commit`/`rollback`/`bundleView` and the state machine; `intent`/`committing`; `externalPending`; the ordering; the
+**Out of scope:** `cascade_commit`/`rollback`/`bundleView` and the state machine; `commitIntent`/`committing` (§8 row 1 renamed it); `externalPending`; the ordering; the
 authority policy; `approveFact`; every engine op's semantics.
 
-**Layer (RCA-12):** P7, P15 are live; P9 is stub-only; the rest are envelope. **No app-green may be claimed from this unit** — the assembled
-claim needs the corpus write + the engine batch from one operator action, and that is a later unit by design.
+**Layer (RCA-12):** P7 and P15 are live rows; P9's mapping is envelope and its "stub half" does not exist (see its cell); the rest are envelope.
+**No app-green may be claimed from this unit** — the assembled claim needs the corpus write + the engine batch from one operator action, and that
+is a later unit by design.
 
 ## 7. Open questions for gate 3
 
-1. Is `intent` written by the **corpus** (it owns the bundle) or by a **third record**, given the engine's leg is the mirror owner's? The
+1. Is `commitIntent` (§8 row 1's name for `intent`) written by the **corpus** (it owns the bundle) or by a **third record**, given the engine's leg is the mirror owner's? The
    deferred set crosses that boundary, so the record has to be readable by both.
 2. Does the bus pair's `kind` discriminator survive a **commit** (a long-held ask) or does the commit need its own correlation and timeout?
 3. P2's request-builder row assumes commit and preview share a builder; if the commit path grows a deferred retry (it will), is the shared body
@@ -166,23 +177,23 @@ Gate 3 ran over v2 and contradicted five of its names. The names lose; the shape
 | # | v2 | corrected |
 |---|---|---|
 | 1 | `intent: {ops, corpusRevision, engineBases, deferred, at}` | **`commitIntent`** — `intent` is already a **string** (`'edit' \| 'delete'`) on the bundle, pinned by `verify.mjs:1315` and present in both corpus-unit fixtures. Retyping it would red the unit for an unrelated reason. One writer (`persistCascades`), one receipt, no third record |
-| 2 | `bound: 'ops' \| 'request-bytes' \| 'pre-images'` | `bound` is already a **NUMBER** in the `cascade-too-large` family (`index.ts:1567/1606/1631/1639/1758`). Keep the number; add **`boundKind`** as the discriminator |
-| 3 | P4 forwards `atomic:false`; P8 maps request-level bare bodies separately | one body shape, one local name: `{status:'refused', reason:'batch-rejected', engineCode:'validation_error', message}`, the wire's code kept as a member |
-| 4 | P13 "refuses `approveFact`" | there is **no `approveFact` surface** in the module (grep = 0). The row refuses `{method:'approveFact'}` in the **local ops table** as `approval-deferred`, and asserts **no attestation member appears anywhere** |
-| 5 | "the census grows 108 → 109" | **108 is docs-only and in zero batteries.** The single census pin is **`verify.mjs:3887-3894`** (hard-coded 22 names, sorted-join, "(twenty-two)" label). P1 splits: **P1a** artifact census (envelope red/green) and **P1b** the recorded guest-reachability note (assembled-app observation + the five doc rows), not a brittle assertion for an unadopted policy |
+| 2 | `bound: 'ops' \| 'request-bytes' \| 'pre-images'` | `bound` is already a **NUMBER** in the `cascade-too-large` family — those five rows are the CORPUS module's (`astrographer-corpus/index.ts:1585/1624/1649/1657/1776` as this unit left them; they read 1567/1606/1631/1639/1758 before it) — and this module has none of its own. Keep the number; add **`boundKind`** as the discriminator |
+| 3 | P4 forwards `atomic:false`; P8 maps request-level bare bodies separately | one body shape, one local name: `{status:'refused', reason:'batch-rejected', engineCode:'validation_error', message}`, the wire's code kept as a member (the ONE exception is deliberate and P7's: an op-level `conflict` keeps its own repairable name, `batch-conflict`) |
+| 4 | P13 "refuses `approveFact`" | there is **no `approveFact` TOOL** in the module (before this unit the word appeared nowhere; now the only occurrences are the local refusal at `index.ts:1871`, its comments, and the spec). The row refuses `{method:'approveFact'}` in the **local ops table** as `approval-deferred`, and asserts **no attestation member appears anywhere** (`grep attestation` = two hits, both message/comment text) |
+| 5 | "the census grows 108 → 109" | **108 is docs-only and asserted in zero batteries** (`verify:auth` PRINTS the module-tool census as a note every run and asserts nothing). The single census pin is **`verify.mjs:3881-3896`** — before S3 it was 3887-3894, hard-coded **22** names with a "(twenty-two)" label; **S3 discharged it**: 23 names, "(twenty-three)". P1 splits: **P1a** artifact census (envelope red/green, shipped) and **P1b** the recorded guest-reachability note — as built it is the boot-C figure **printed** by `verify:auth` plus the doc rows (`pending.md`, `DEFECTS.md`), NOT a brittle assertion for an unadopted policy |
 
 **Two baseline facts the plan must carry.**
 
-- **`npm run check` does not reach the unit harness**: the chain is `&&` and `verify.mjs` exits 1 on D-92 (`24 + 871 = 895`), so `verify-corpus-unit`, `verify-gnosis-unit` and `verify-event` did not run in the recorded pass. Until D-92 is fixed, **every DONE row names the battery it invoked directly**.
+- **`npm run check` does not reach the unit harness**: the chain is `&&` and `verify.mjs` exits 1 on D-92 (`24 + 872 = 896`; **871 PASS / 1 FAIL on a fresh profile**, **867 / 5 on a standing one**, measured `2026-12-20` on this unit's gate — the extra reds are the search-count rows of D-92's profile-history class plus a retryable `realm-timeout`, D-85/D-93's class), so `verify-corpus-unit`, `verify-gnosis-unit` and `verify-event` did not run in the recorded pass. Until D-92 is fixed, **every DONE row names the battery it invoked directly**.
 - **A batch body has no `payload.method`**, and the existing harness dispatches on `payload.method` and 404s everything else — so S1's `/batch` arm must dispatch on `Array.isArray(payload.operations)` **first**, or every batch looks like a missing route in the only harness that can test it.
 
 **Rows corrected.**
 
 - **P2 splits.** *P2 (now):* for a fixed operations list, the preview and commit envelopes differ **only** by `dryRun`. *P2b (the commit unit):* the op projection emits one op per **expressible** item and none for a deferred one, and a deferred retry sends the same wrapper over the smaller list. Leaving P2 as one row invites it to be quietly weakened when the retry lands.
-- **P9's layer:** the *mapping* is an envelope row (`answered(401,{code:'unauthenticated'})`), and a 401 is **structurally unreachable** through this deployment's transport (the bridge injects the boot token). The stub half proves a different claim and is labelled so.
+- **P9's layer:** the *mapping* is an envelope row (`answered(401,{code:'unauthenticated'})`), and a 401 is **structurally unreachable** through this deployment's transport (the bridge injects the boot token). **No stub half exists**: a 401 cannot be produced through this transport, so the row is engine-free and says so.
 - **P14 moves** to the corpus-consumer unit: the 3000 ms clock, the cache and the `no-reply` rule all live in the corpus; gnosis is the responder here.
-- **`createDocument` is already a corpus op word** (`edit_batch`, `index.ts:2429-2504`) with a different meaning — the preview's argument is **`operations`** (the wire's word), never `ops`.
-- **The leaf is `rag.gnosis_batch_preview`** — `rag.batch` is taken (the corpus's `edit_batch` alias, `index.ts:3159`).
+- **`createDocument` is already a corpus op word** (`edit_batch`, `astrographer-corpus/index.ts:2447-2522`) with a different meaning — the preview's argument is **`operations`** (the wire's word), never `ops`.
+- **The leaf is `rag.gnosis_batch_preview`** — `rag.batch` is taken (the corpus's `edit_batch` alias, `astrographer-corpus/index.ts:3177`).
 
 **Silent failures to pin deliberately** (the class of D-95/96/97/98): the **scripted engine's fidelity to `batch.rs`** (write it to the engine's decoder, not to our intent, or P3/P4 go green on a body the wire refuses); the **missing-`kind` default** (the gnosis listener must default `kind` absent → `chunk-impact` **before** the corpus starts sending one, or every chunk ask in the field dies with a green fake peer); the **reply-side `kind`** (the chunk cache's put is gated only on `reason === ''`, so a preview reply would be served later as a chunk neighbourhood); and **`verify.mjs`'s census pin** (the only one that exists).
 
@@ -191,7 +202,80 @@ Gate 3 ran over v2 and contradicted five of its names. The names lose; the shape
 - **(a) Who writes the durable marker: the corpus, in the bundle record, as `commitIntent`** — one writer, one receipt. A third record would be a second writer on one transaction, which is what the `cascades.json` split already cost (D-79). "Readable by both" is satisfied by the **answer**, not a shared file: the cross-boundary datum (`engineBases`, `unresolvedTargets`) is small, one-directional, and only the mirror owner can produce it — which is why Unit 1 is the prerequisite for a correct `commitIntent`.
 - **(b) `kind` survives the PREVIEW; the COMMIT needs its own namespace, a stated longer timeout and a no-retry rule.** A retried commit is unsafe on this wire: `createDocument` mints its own id, so a retry after a lost reply creates a **second document silently** — the one op a bundle's engine leg actually needs. Answer word: `batch-commit-timeout`, rule: **never retry; re-derive**.
 - **(c) The wrapper survives; the projection must take the deferred set** — hence P2/P2b.
-- **(d) `state:'committing'` + `commitIntent` on the bundle, `state:'deferred'` on the item's EXISTING member, one writer.** Two rules make it real: `cascade_commit` must **refuse** a `deferred` item named in `writes` by name (or the deferred half is committed anyway — D-97's shape), and the pane's Commit filter (`index.ts:2967`, today only `skipped`/`external`) must skip `deferred` too. New `state` words need a §2a row and a corpus-unit fixture carrying them; keep the members **optional and validated when present**, because `loadCascades` checks only `epoch`+`state`.
+- **(d) `state:'committing'` + `commitIntent` on the bundle, `state:'deferred'` on the item's EXISTING member, one writer.** Two rules make it real: `cascade_commit` must **refuse** a `deferred` item named in `writes` by name (or the deferred half is committed anyway — D-97's shape), and the pane's Commit filter (`astrographer-corpus/index.ts:2985`, today only `skipped`/`external`) must skip `deferred` too. New `state` words need a §2a row and a corpus-unit fixture carrying them; keep the members **optional and validated when present**, because `loadCascades` checks only `epoch`+`state`.
 
-**Steps, in red→green order:** **S1** harness + rows (P2, P3, P5, P10, P11, P12, P13) → **S2** the tool → **S3** the census pin at `verify.mjs:3887` → **S4** the bridge arm (the **only** skippable step) → **S5** the `kind` extension (gnosis first, tolerant of absence) → **S6** live P7/P15 above the stub bind → **S7** docs + the unit's own adversarial and doc-review gates.
+**Steps, in red→green order:** **S1** harness + rows (P1a×2, P2, P3×2, P5, P10×2, P11, P12, P13, P4/P8×3 — the 14 the red run reported; P9's mapping row joined in S6) → **S2** the tool → **S3** the census pin at `verify.mjs:3887` → **S4** the bridge arm (the **only** skippable step) → **S5** the `kind` extension (gnosis first, tolerant of absence) → **S6** live P7/P15 above the stub bind → **S7** docs + the unit's own adversarial and doc-review gates.
 
+
+---
+
+## 9. Unit 1 AS BUILT (`batch-preview-1`, `2026-12-20`): red → green, the gate, and the two review gates
+
+### 9.1 The red→green table (every row RUN, in this order)
+
+| step | red (measured) | green (measured) |
+|---|---|---|
+| **S1** rows (the parent pass's TestWriter) | `verify-gnosis-unit` **14 FAIL / 14 PASS** — every red an `unavailable/tool-missing` answer, i.e. red for the right reason: P1a×2, P2, P3×2, P5, P10×2, P11, P12, P13, P4/P8×3. The 12 D-98 rows and the two `batch.rs` harness-fidelity rows (`H-1`/`H-2`) were green before and after | — |
+| **S2** the tool (`index.ts` 1.8.0) | the same 14 | `verify-gnosis-unit` **28/28** (31/31 after the review gates' two argument rows) |
+| **S3** the census pin (`scripts/verify.mjs`) | the pin held 22 names and a "(twenty-two)" label | `npm run verify`'s census row PASS (the rest of that battery: 871 PASS / 1 FAIL on a fresh profile, 867 / 5 on a standing one — all documented) |
+| **S4** the bridge arm (`|| path === '/batch'`, exact) | **measured against a stripped copy of the bridge**: `POST /batch` → `404 {"code":"bridge_path_refused"}` | the engine's own `payload{valid:true, results:[]}`; `/batch/`, `/batches`, `/batch?probe=1` still `bridge_path_refused` |
+| **S5a** the gnosis listener's `kind` default (committed ALONE, corpus untouched) | — (a structural default; the failure mode is a dead chunk ask, which the C3 rows would show) | `verify-corpus-unit` **114/114** against the untouched corpus module, and `verify:gnosis`'s live C3 rows green |
+| **S5b** the corpus side (`kind` on the ask; the discriminator on the reply) | with the guard disabled: `C3-19` read `{"cache":"hit","watermark":"w-foreign","items":"workflow"}` — the preview reply SERVED as the chunk neighbourhood | `C3-18..20` green, corpus-unit **114/114** |
+| **S6** live P7 / P15 / P9 | P9's mapping row: `answered(401,{code:'unauthenticated'})` → `batch-rejected` (WRONG class) | P9 green; `verify:gnosis` **141 PASS rows**, exit 0 — P7 answers `batch-conflict` at op 2, P15 reads nodes/edges/revision back unchanged, and the bridge's preview-only guard refuses a commit body |
+
+### 9.2 The unit's ADVERSARIAL pass (read-only, after the greens) — findings and their fixes
+
+The pass attacked authorization, malformed inputs, the byte counter, the refusal map, the response half, the `kind` discriminator and the bridge
+arm. **FIXED in the same pass (host-side):**
+
+1. **The reply's answer-copy loop could overwrite `kind`/`requestId`** (only `status` was protected): a future answer member named `kind` would
+   rewrite the discriminator to `'chunk-impact'` and carry a preview answer into `chunkCachePut` — the exact S5 hole. **Fixed:** both members are
+   stamped AFTER the copy.
+2. **The bus branch had no rejection path** (its chunk sibling has one): a throwing preview left the asker to time out and raised an unhandled
+   rejection. **Fixed:** a `.catch` answers `engine-unavailable` on the pair.
+3. **`op.method` was read twice** (gate, then projection): a getter could pass the allowlist and project another method. **Fixed:** one read.
+4. **The copied `args` inherited `Object.prototype`**: an own `__proto__` key re-pointed the object's prototype and vanished from the body — the
+   preview then described an op the caller did not send, and the object handed to the future commit path was poisoned. **Fixed:**
+   `Object.create(null)`.
+5. **An op-level refusal with no `error` object** answered `engineCode:''` + `message:''` — a phantom wire code. **Fixed:** the member is omitted
+   and the message says what the engine left out; a non-numeric `failedOp` is omitted rather than nulled.
+6. **A `200 {valid:false, results}` was reported `answered`** (unreachable today — the wire pins `valid:true` and answers failures in the failure
+   shape). **Fixed:** refused, named as a body that contradicts the wire.
+7. **A preview row is byte-identical to a committed one.** **Fixed:** the answer carries `dryRun:true` as its own marker (P12's absences hold).
+8. **The transport's own refusal reason was dropped** (`service-body-refused` vs an absent engine are different problems). **Fixed:** the reason
+   rides the message.
+9. **The bridge forwarded `/batch` unexamined**, so ANY loopback client could reach the engine's COMMIT path — including `approveFact`, the op
+   §4.4 defers — around the module. **Fixed (with a recorded decision):** the host now requires `POST` and a body whose `payload.dryRun` **is
+   `true`**, answering `bridge_method_refused` (405) / `bridge_commit_refused` (403). This is the ONE arm of the bridge that inspects a body, it
+   is the transport enforcing the contract's own preview-only rule, and **the unit that lands the commit path deletes it**.
+10. **`{ops: [...]}`** (the corpus `edit_batch` argument, one letter away) cost a round trip that blamed the engine. **Fixed:** a local
+    `value-invalid` naming `operations`.
+11. **`wikiId` was documented and unread.** **Fixed:** it fills an op that names no wiki of its own (a batch is asked about ONE wiki; a fact op
+    carries no path segment), and an op's own `args.wikiId` is never overwritten.
+
+**Recorded, NOT fixed (they are decisions, not defects):** the existing fact writers forward a caller-named `authority` over five tokens while
+this unit's batch projection caps it at `Agent` — capping the single-write path is §4.4's authority decision and is parked (`docs/pending.md`).
+**No package defect was found** in `../Gnosis`: `batch.rs` behaves exactly as the guide says (byte-first limits, `dryRun` defaulting to `false`,
+`{valid,results}` with no tokens, `skip_serializing_if` on `attestation`), so no handoff entry is warranted. One **host-package** observation is
+recorded in `DEFECTS.md`: `provident-electron`'s `SERVICE_BODY_LIMIT` is exactly the batch request cap (1 MiB), so a legal near-1 MiB preview
+whose RESULT ROWS are large is refused by the service door and can only be named `engine-unavailable`.
+
+### 9.3 The unit's DOCUMENTATION review (read-only, after the adversarial pass) — drift found and fixed in the same pass
+
+The reviewer reconciled this spec, the five active trackers and the three cross-spec files against the source and the deployed artifact. **Fixed
+here:** §6's P4 (superseded, not constructible), P6/P7 (`failedItem` deferred — a corpus index space this leaf does not have), P2 (the op
+projection, not "clock fields"), P14 (moved), the "no harness exists" paragraph (it does — D-98's), P9's "stub half" (there is none); §8's row 2
+(the five `cascade-too-large` rows are the CORPUS's and moved +18 with this unit's own edit), row 3 (`batch-conflict` named as the one
+exception), row 4 (`grep = 0` was falsified by this unit's own refusal), row 5 (the pin is `verify.mjs:3881-3896`, 23 names, "(twenty-three)",
+and 108 is asserted in zero batteries while `verify:auth` PRINTS it); §1.10's guard citation (1311-1320, never 1214-1225); the `intent` →
+`commitIntent` annotations; the `externalPending` battery citation (`verify-gnosis-live.mjs:1313`); the corpus line numbers this unit moved
+(2447-2522, 3177, 2985); the baseline arithmetic (872 checks; 871 PASS / 1 FAIL fresh, 867 / 5 standing); this section's provenance figures. **Also fixed in the
+trackers:** a dated FEATURE-MATRIX block this pass had wrongly rewritten (restored — dated records are not renumbered), its 29-row
+arithmetic, the `107`-distinct-NAMES label, the `boundKind` claim about `'pre-images'` (nothing emits it), two missing §2a(i) rows
+(`value-invalid`, `unknown-kind`), README's 871→872 and its `verify:gnosis`/`verify:gnosis-unit` descriptions, DEFECTS' D-92 re-measurement for
+this pass, the FR-24 request file's 108→109, and the stale `1.7.0 / 22 / 41` present-tense claims in `SPEC-impact-cascade.md`,
+`SPEC-modular-split.md` and `ER-02`. The review records are archived under `archive/reviews/2026-12-20-batch-preview-1-*.md`.
+
+**What the unit does NOT claim (RCA-12).** No app-green: no UI element moved (the four engine panes, the ten `requests` entries and the one
+service declaration are unchanged), so the assembled-app claim has no subject. The commit half — an operator action that writes through the
+batch with `commitIntent`/`committing` — is a later unit, and nothing in this one can write.
