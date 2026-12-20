@@ -506,6 +506,111 @@ async function scenarioCascades() {
     short({ base: base?.revision, commit: afterCommit?.revision, restore: afterRollback?.revision }))
 }
 
+// ---- D-96 / D-97: THE COMMIT'S WRITE SCOPE AND THE EMPTY BATCH (found by the batch-proposal critique, `2026-12-20`) --
+// TWO LANDED BUGS, both at `cascade_commit`'s door:
+//   · D-96 — the PRE-IMAGE loop is filtered to the bundle's own items (`if (!bundleHasItem(bundle, named)) continue`)
+//     while the APPLY loop is not, so a write naming a document the bundle never listed is APPLIED WITH NO PRE-IMAGE.
+//     `cascade_rollback` then restores only `Object.keys(preImages)` and still answers `rolled-back` — the leg the
+//     proposal called "the safe one" is the one that leaks. (The FAILURE path is fine: it restores the whole snapshot.)
+//   · D-97 — `writes: []` takes no pre-image, applies nothing, bumps the revision, journals `cascade-committed` and
+//     answers `{status:'committed', committed:0}`. The pane's Commit control sent exactly that list, hard-coded, so the
+//     operator's press committed nothing and was reported as a success. The engine's guide §9: an empty batch is
+//     "nothing was asked" and must not be presented as a successful write.
+async function scenarioCascadeCommitScope() {
+  const h = createHarness({ durableText: DURABLE_TEXT })
+  await h.settle(SETTLED)
+  const created = await h.call('cascade_create', { documentId: 'home' })
+  const bundleId = bundleOf(created)?.id
+  const itemIds = (bundleOf(created)?.items ?? []).map((row) => row?.documentId)
+  const base = await h.call('rag_health', {})
+  const writesBefore = h.landedCorpusWrites().length
+  const journalBefore = h.journalWrites().length
+  const bodyNow = async (id) => bodyOf(documentOf(await h.call('rag_get_document', { documentId: id })))
+  const revisionNow = async () => (await h.call('rag_health', {}))?.revision
+  const workflowBefore = await bodyNow('workflow')
+
+  // (a) A DOCUMENT THE BUNDLE DOES NOT LIST: refused by NAME at its INDEX, before any pre-image or any apply.
+  const foreign = await h.call('cascade_commit', {
+    cascadeId: bundleId,
+    writes: [{ documentId: 'workflow', body: 'a write no pre-image could restore' }],
+  })
+  check('D-96-1 a commit naming a document the bundle does not list refuses cascade-foreign-document at its index',
+    itemIds.join(',') === 'architecture' && foreign?.status === 'refused' && foreign?.reason === 'cascade-foreign-document'
+      && foreign?.failedIndex === 0 && foreign?.documentId === 'workflow',
+    short({ items: itemIds, answer: foreign }))
+  check('D-96-2 the refusal changes NOTHING: the foreign body, the revision, the journal and the durable bytes stand',
+    (await bodyNow('workflow')) === workflowBefore && (await revisionNow()) === base?.revision
+      && h.landedCorpusWrites().length === writesBefore && h.journalWrites().length === journalBefore,
+    short({ body: await bodyNow('workflow'), revision: await revisionNow(), landed: h.landedCorpusWrites().length - writesBefore }))
+  const stillOpen = bundleOf(await h.call('cascade_get', { cascadeId: bundleId }))
+  check('D-96-3 the refused commit leaves the bundle OPEN, with no pre-images and no commit revision',
+    stillOpen?.state === 'open' && stillOpen?.preImages === null
+      && (stillOpen?.commitRevision === null || stillOpen?.commitRevision === undefined),
+    short({ state: stillOpen?.state, preImages: stillOpen?.preImages, commitRevision: stillOpen?.commitRevision }))
+  // A MIXED LIST refuses at the FOREIGN write's index and applies NOTHING — the first (legitimate) write may not land
+  // before the refusal is known, or the corpus is half-committed with one pre-image missing.
+  const mixed = await h.call('cascade_commit', {
+    cascadeId: bundleId,
+    writes: [
+      { documentId: 'architecture', body: 'the first write must not land either' },
+      { documentId: 'workflow', body: 'neither may this one' },
+    ],
+  })
+  check('D-96-4 a mixed write list refuses at the FOREIGN write’s index and applies nothing (no partial commit)',
+    mixed?.status === 'refused' && mixed?.reason === 'cascade-foreign-document' && mixed?.failedIndex === 1
+      && (await bodyNow('architecture')) === DURABLE[1].body && (await bodyNow('workflow')) === workflowBefore,
+    short({ answer: mixed, architecture: await bodyNow('architecture'), workflow: await bodyNow('workflow') }))
+  const unknown = await h.call('cascade_commit', { cascadeId: bundleId, writes: [{ documentId: 'no-such-document', body: 'x' }] })
+  check('D-96-5 a write naming a document the corpus does not hold is the SAME refusal, never a silent apply',
+    unknown?.status === 'refused' && unknown?.reason === 'cascade-foreign-document'
+      && unknown?.documentId === 'no-such-document' && (await bodyNow('workflow')) === workflowBefore,
+    short(unknown))
+  // (a2) ADVERSARIAL (its own activation, because it DELETES a document): an ITEM whose document vanished after the bundle was
+  // made still IS an item, so the scope check passes and the APPLY is what refuses — a pre-image-less write is unreachable from
+  // this side too, and the bundle stays open.
+  const hGone = createHarness({ durableText: DURABLE_TEXT })
+  await hGone.settle(SETTLED)
+  const goneBundleId = bundleOf(await hGone.call('cascade_create', { documentId: 'home' }))?.id
+  await hGone.call('delete_document', { documentId: 'architecture' })
+  const revGone = (await hGone.call('rag_health', {}))?.revision
+  const vanished = await hGone.call('cascade_commit', { cascadeId: goneBundleId, writes: [{ documentId: 'architecture', body: 'a body for a document that is gone' }] })
+  check('D-96-6 an ITEM whose document was deleted cannot be written either: cascade-failed, nothing applied, bundle open',
+    vanished?.status === 'refused' && vanished?.reason === 'cascade-failed'
+      && (await hGone.call('rag_health', {}))?.revision === revGone
+      && bundleOf(await hGone.call('cascade_get', { cascadeId: goneBundleId }))?.state === 'open',
+    short({ answer: vanished, state: bundleOf(await hGone.call('cascade_get', { cascadeId: goneBundleId }))?.state }))
+
+  // (b) AN EMPTY BATCH IS NOT A COMMIT: no pre-image, no apply, no journal entry, no revision bump, bundle stays open.
+  const revBeforeEmpty = await revisionNow()
+  const empty = await h.call('cascade_commit', { cascadeId: bundleId, writes: [] })
+  check('D-97-1 an EMPTY batch refuses cascade-empty naming the bundle (no pre-image, no apply, no journal, no revision)',
+    empty?.status === 'refused' && empty?.reason === 'cascade-empty' && empty?.cascadeId === bundleId
+      && (await revisionNow()) === revBeforeEmpty && h.journalWrites().length === journalBefore
+      && h.landedCorpusWrites().length === writesBefore,
+    short({ answer: empty, revision: await revisionNow(), journal: h.journalWrites().length - journalBefore }))
+  const absent = await h.call('cascade_commit', { cascadeId: bundleId })
+  check('D-97-2 the same refusal when the writes member is absent entirely',
+    absent?.status === 'refused' && absent?.reason === 'cascade-empty', short(absent))
+  const nonWrites = await h.call('cascade_commit', { cascadeId: bundleId, writes: [null] })
+  check('D-97-3 a write list of NON-WRITES applies no op and is refused cascade-empty (nothing asked is nothing committed)',
+    nonWrites?.status === 'refused' && nonWrites?.reason === 'cascade-empty'
+      && (await revisionNow()) === revBeforeEmpty && h.landedCorpusWrites().length === writesBefore,
+    short({ answer: nonWrites, revision: await revisionNow() }))
+  // THE OTHER ARM: the refusal is a SCOPE rule, not a disabled write path — the bundle's own item still commits.
+  const real = await h.call('cascade_commit', { cascadeId: bundleId, writes: [{ documentId: 'architecture', body: 'the commit’s own item, written' }] })
+  check('D-97-4 the bundle’s OWN item still commits (one write, one revision bump)',
+    real?.status === 'committed' && real?.committed === 1 && (await bodyNow('architecture')) === 'the commit’s own item, written'
+      && (await revisionNow()) === revBeforeEmpty + 1,
+    short({ answer: real, body: await bodyNow('architecture'), revision: await revisionNow() }))
+  // (c) THE PANE'S OWN PAYLOAD (ENVELOPE layer): the control hard-coded `writes: []`, which is the list this defect is
+  // about. It must send the bundle's OWN items instead — or refuse, never send an empty list. The artifact is the
+  // deployed one, so this reads the same bytes the app runs (it cannot prove the assembled press; `verify` does that).
+  const commitAction = (/app\.action\('corpus-cascade-commit'[\s\S]*?\n  \}\);/.exec(String(artifact.client ?? '')) ?? [''])[0]
+  check('D-97-5 the Commit control builds its payload from the bundle’s OWN items (never the hard-coded empty list)',
+    /cascade\.items/.test(commitAction) && /documentId/.test(commitAction) && !/writes:\s*\[\s*\]/.test(commitAction),
+    commitAction.slice(0, 360))
+}
+
 // ---- D-82: THE BUSY GATE'S ONE RETRY (DEFECTS D-82 / D-82 EXTENDED) ---------------------------------------------
 // The ONLY asynchronous corpus writer is the SHELL's coalesced trailing content save (`scheduleContentSave`, 250 ms →
 // `module:astrographer-shell.save` → this module's `edit_set_content`), which the boot-open paint schedules and every
@@ -1278,6 +1383,7 @@ try {
   await scenarioBatchRefused()
   await scenarioBusyRetry()
   await scenarioCascades()
+  await scenarioCascadeCommitScope()
   await scenarioCascadesDurability()
   await scenarioLedgerStability()
   await scenarioLedgerImport()

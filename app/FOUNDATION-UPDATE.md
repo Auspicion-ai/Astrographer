@@ -1,3 +1,72 @@
+## HUNDRED-AND-FIFTIETH UPDATE — **D-96/D-97 CLOSED: a cascade commit may only name the bundle's OWN items (a foreign write used to land with no pre-image while the rollback answered `rolled-back` anyway), an empty batch is refused instead of committing nothing "successfully", and the operator's Commit control sends the bundle's items instead of the hard-coded `writes: []`** (2026-12-20)
+
+**The unit.** Two LANDED defects found by the `SPEC-batched-commit` critique, both `HIGH`, both host-side in `astrographer-corpus`, and both at `cascade_commit`'s door — the door `SPEC-batched-commit.md` §4.1 argued FROM ("the corpus leg is reversible"). It was not.
+**D-96** — the commit's **pre-image loop is filtered** to the bundle's items (`if (!bundleHasItem(bundle, named)) continue`) while
+its **apply loop is not**, so a write naming a document the bundle never listed was APPLIED with no pre-image, and `cascade_rollback`
+restored only `Object.keys(preImages)` while still answering `{status:'rolled-back', restored:N}` — the foreign write survived the
+rollback that claimed it. **D-97** — `writes: []` took no pre-image, applied nothing, set `state:'committed'`, bumped `revision`,
+journaled `cascade-committed` and answered `{status:'committed', committed:0}`; the pane's Commit control sent **exactly** that list, so
+the operator's press committed nothing and the client painted `commit answered`. The engine guide (§9) says an empty batch is
+*"nothing was asked"* and must not be presented as a successful write.
+
+**1 — THE TWO FAILURES, MEASURED (verbatim, the deployed artifact, the unit harness's own fake `ctx`).** A bundle from `home` (its only
+item `architecture`):
+`cascade_commit { cs-1, writes:[{documentId:'workflow', body:'FOREIGN BODY — no pre-image exists for this document'}] }` →
+`{"status":"committed", … "preImages":{},"commitRevision":2, … ,"committed":1,"revision":2}` with `workflow` **"durable workflow body" →
+"FOREIGN BODY — no pre-image exists for this document"**, and then `cascade_rollback { cs-1 }` →
+`{"status":"rolled-back", … "restored":0,"revision":3, … }` with `workflow` **still** the foreign body. And
+`cascade_commit { cs-2, writes: [] }` → `{"status":"committed", … "preImages":{},"commitRevision":4, … ,"committed":0,"revision":4, … }`,
+revision 3 → 4, journal 2 → 3, tail `{"action":"cascade-committed","detail":"cs-2: 0 write(s)"}`. Both are RED against the artifact of
+that turn (10 rows) and GREEN against the artifact of this one.
+
+**2 — THE FIX, AT THE LAYER THAT OWNS EACH.** The tool: the write scope is checked **once, per write, by name at its index, BEFORE any
+pre-image or any apply** (symmetric with `cascade_add`'s refusal) — a non-item answers **`cascade-foreign-document`** with
+`cascadeId`/`failedIndex`/`documentId`/`message`/`revision`, and nothing changes; an **empty or no-op** list (`[]`, absent, `[null]`)
+answers **`cascade-empty`** naming the bundle, before any pre-image (and, for the non-write case, after the apply with `applied:0`).
+With the pre-flight, **every applied document has a pre-image**, so the rollback's `restored` count is true by construction — the
+failure path was already sound (`restoreText(before)` is the whole snapshot) and is untouched.
+
+**3 — THE PANE DECISION (the one that had to be argued, not assumed).** The control now sends **the bundle's own items — one body-less
+write per writable item** (`cascade.items` → `{documentId}`), *not* a refused no-op: the pane DOES know the item set, so the "cannot
+know them, therefore refuse" branch is not where it belongs. It deliberately invents **no content**: it holds the item DOCUMENTS and
+never their pending text, so a synthesized `body` would be either a stale re-write of its own paint-time copy (clobbering a newer
+agent/operator edit) or a fabrication. The press is therefore a real transaction over the bundle's documents — pre-images taken, one
+`setContent` per item (text unchanged), one journal entry naming the item count, one revision bump. **It does not change a body, and
+that is stated rather than dressed up:** content reaches the corpus through the editor, not through the commit. The refuse branch is
+wired where the pane genuinely cannot know the set — a **truncated** bundle view, or a bundle with no writable item — refused in the
+pane with the reason painted on `corpus-history-status` (`commit refused (cs-N): …`), never a silent `writes: []`.
+
+**4 — THE ROWS (red → green, per layer, both runs recorded).** **Envelope (`verify:corpus-unit`) — TestWriter red: 9 failing, then 10
+(the pane-payload row added), Implementer green: 10 pass, and 111 checks in the battery after the adversarial row.** D-96-1 refuses at
+its index; D-96-2 nothing changes (body, revision, journal, landed bytes); D-96-3 the bundle stays `open` with `preImages:null` and no
+`commitRevision`; D-96-4 a MIXED list refuses at the foreign write's index and applies nothing; D-96-5 an unknown document is the same
+refusal; **D-96-6 (adversarial)** an ITEM whose document was deleted is still not writable — `cascade-failed`, nothing applied, bundle
+open. D-97-1 the empty batch refuses `cascade-empty` with nothing changed; D-97-2 the same with `writes` absent; D-97-3 `[null]` is the
+same refusal; D-97-4 the bundle's own item still commits; **D-97-5** the control's payload is built from `cascade.items` and never
+carries `writes: []` (asserted on the deployed artifact's client half). **Assembled (`verify`)** — the pane's press is measured as a
+real commit (every item pre-imaged, ONE journal entry whose `detail` names the item count, ONE revision bump; the state line still moves
+`open → committed`) plus a row pinning that the old payload now refuses with the revision and the bundle's state unchanged. The one live
+row that reached `cascade-failed` through an unknown document is re-pointed at a **malformed value on one of the bundle's own items**
+(`body: 42`), so the apply's failure arm keeps its pin under the new scope rule.
+
+**5 — THE GATE (`2026-12-20`, one instance at a time, load 0.40–0.75).** typecheck clean; `verify:paths` **24/24**; `verify:corpus-unit`
+**111/111**; `verify:auth` ALL CHECKS PASSED; `verify:release` ALL CHECKS PASSED; `verify:cascade-persist` ALL CHECKS PASSED;
+`verify:event` ALL CHECKS PASSED; `verify:panes` ALL CHECKS PASSED; `verify:display` ALL CHECKS PASSED; `verify:rich` ALL CHECKS PASSED;
+`verify:gnosis` ALL CHECKS PASSED; `verify:template` ALL CHECKS PASSED (this unit adds rows to `verify` and `verify:corpus-unit` only, so
+those batteries' tallies are re-read unchanged); and the final leg `rm -rf profile && npm run check` → **verify 871 PASS / 1 FAIL**
+(the unit adds 2 rows; the P31 filing read 867 PASS / 2 FAIL). **The ONE red is not this unit's:** `rag_replace_in_corpus rewrites the
+corpus` — `{"replaced":{"status":"empty","documents":[]},"body":"Edited home via the module editor.\nAppended by the tool."}` — is
+**D-92 item 3** (a row/route question: an earlier row's editor text stands in `architecture`'s body, so the seed needle is absent; the
+owner is the next `verify`-hygiene pass). At **load 0.75** it is not the D-83/D-84/D-85/D-90 load class, **D-94 did not reproduce** in
+either leg, and `check` stops after the red leg — `verify:corpus-unit` (111/111) and `verify:event` were then re-run green on the fresh
+profile.
+
+**6 — THE DOCS, IN THE SAME PASS.** `DEFECTS.md` `D-96` + `D-97` carry the measurements, the reason words and the row sets;
+`FEATURE-MATRIX` gains **"DURABILITY — the cascade commit's WRITE SCOPE and the EMPTY batch"**; `SPEC-batched-commit.md` §4.1 records that
+its *"the corpus leg is reversible"* premise was **false as implemented and is now fixed** (the ordering conclusion stands, earned
+instead of assumed); `D-92` item 3 carries today's re-measurement. **Filed, not fixed:** the bundle's ITEM STATES stay `'pending'` after
+a commit — the spec's `'written'`/`'skipped'`/`'external'` vocabulary is declared and nothing sets it (a separate row-bearing change).
+
 ## HUNDRED-AND-FORTY-NINTH UPDATE — **D-95 CLOSED: the empty write is traced to the stage's own rich route (the conversion the receipt named was never performed), the invariant now stands on the editor's model, an ADOPTION is no longer an EDIT, and the page is MEASURED after every settle** (2026-12-18)
 
 **The unit.** One host-side data-loss defect, tests first, on the shipped app: `DEFECTS.md` **D-95** (HIGH) — with `stageMode:

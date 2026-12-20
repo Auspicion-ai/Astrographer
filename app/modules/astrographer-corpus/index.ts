@@ -1698,6 +1698,24 @@ const entry = `function (ctx) {
     if (bundle === null) return { status: 'refused', reason: 'cascade-unknown' };
     if (bundle.state !== 'open') return { status: 'refused', reason: 'cascade-not-open', state: bundle.state };
     var writes = args && Object.prototype.toString.call(args.writes) === '[object Array]' ? args.writes : [];
+    // **NOTHING ASKED IS NOT A WRITE (D-97)**: an empty batch used to take no pre-image, apply nothing, bump the revision,
+    // journal \`cascade-committed\` and answer \`committed\` — and the pane's Commit control sent exactly \`writes: []\`, so the
+    // operator's press committed nothing and was reported as a success. The engine's own guide (§9) says an empty batch is
+    // "nothing was asked" and must never be presented as a successful write; nothing is charged here either.
+    if (writes.length === 0) return { status: 'refused', reason: 'cascade-empty', cascadeId: bundle.id, writes: 0, revision: revision };
+    // **A WRITE MAY ONLY NAME AN ITEM OF THE BUNDLE IT COMMITS (D-96)**: the pre-image loop below is filtered to the
+    // bundle's own items, so an unfiltered apply loop wrote a document NO pre-image covered — and \`cascade_rollback\`
+    // restored only \`Object.keys(preImages)\` while answering \`rolled-back\`, leaving that write in place. The scope is
+    // therefore checked ONCE, per write, by name at its index, BEFORE any pre-image or any apply (symmetric with
+    // \`cascade_add\`'s refusal): with it, every applied document has a pre-image, and the rollback's claim is true.
+    for (var p = 0; p < writes.length; p++) {
+      var namedWrite = writes[p];
+      if (namedWrite === null || typeof namedWrite !== 'object') continue; // a non-write applies no op; the empty guard below names it
+      var namedHere = typeof namedWrite.documentId === 'string' ? namedWrite.documentId : '';
+      if (namedHere !== '' && bundleHasItem(bundle, namedHere)) continue;
+      var whyForeign = namedHere === '' ? 'the write names no document' : (find(namedHere) === null ? namedHere + ' is not a corpus document' : namedHere + ' is not an item of ' + bundle.id);
+      return { status: 'refused', reason: 'cascade-foreign-document', cascadeId: bundle.id, failedIndex: p, documentId: namedHere === '' ? null : namedHere, message: whyForeign, revision: revision };
+    }
     var before = snapshotText();
     // THE PRE-IMAGES ARE THE BUNDLE'S OWN WRITTEN ITEMS — never all() (review §7.4).
     var preImages = {};
@@ -1725,6 +1743,14 @@ const entry = `function (ctx) {
       restoreText(before);
       journalQueue = [];
       return { status: 'refused', reason: 'cascade-failed', failedIndex: failed.index, documentId: failed.documentId, message: failed.message, revision: revision };
+    }
+    // **NO OP RAN, SO NOTHING WAS ASKED (D-97, the same rule as \`writes: []\`)**: a list of non-writes (\`[null]\`, an empty
+    // object) builds no op, so the loop above changed nothing — that is not a commit either, and it must not bump a
+    // revision or journal one.
+    if (changed.length === 0) {
+      restoreText(before);
+      journalQueue = [];
+      return { status: 'refused', reason: 'cascade-empty', cascadeId: bundle.id, writes: writes.length, applied: 0, revision: revision };
     }
     if (JSON.stringify(preImages).length > CASCADE_BYTE_CAP) {
       restoreText(before);
@@ -2920,8 +2946,34 @@ const client = `function (app) {
       return { status: 'refused', reason: 'call-failed' };
     });
   }
+  // **THE COMMIT CONTROL SENDS THE BUNDLE'S OWN WRITES (D-97)**: it used to send \`writes: []\` — the payload the engine's
+  // guide refuses to call a write ("nothing was asked") — so the operator's press committed nothing while the tool still
+  // answered \`committed\`, bumped the revision and journaled \`cascade-committed\`. The pane holds the bundle's ITEM
+  // DOCUMENTS (\`cascade.items\`) and never their pending TEXT, so the write set it can build honestly is ONE BODY-LESS
+  // write per writable item: the commit then takes their pre-images (a real undo point) and cannot overwrite text it
+  // cannot see. What the pane must NOT do is commit a set it cannot see — a truncated view is refused HERE, by name,
+  // rather than committed short (the tool refuses an empty list, so a silent \`[]\` is closed on both sides).
   app.action('corpus-cascade-commit', function () {
-    return cascadeCall('commit', 'cascade_commit', { cascadeId: cascade === null ? '' : cascade.id, writes: [] });
+    if (cascade === null) {
+      historyStatus = 'no cascade to commit';
+      paintAll();
+      return { status: 'empty' };
+    }
+    var items = Object.prototype.toString.call(cascade.items) === '[object Array]' ? cascade.items : [];
+    var writes = [];
+    for (var i = 0; i < items.length; i++) {
+      var held = items[i];
+      if (held === null || typeof held !== 'object' || typeof held.documentId !== 'string' || held.documentId === '') continue;
+      if (held.state === 'skipped' || held.state === 'external') continue;
+      writes.push({ documentId: held.documentId });
+    }
+    if (cascade.truncated === true || writes.length === 0) {
+      var why = cascade.truncated === true ? 'the bundle view is truncated — the item set is not the whole bundle' : 'the bundle names no writable item';
+      historyStatus = 'commit refused (' + String(cascade.id) + '): ' + why;
+      paintAll();
+      return { status: 'refused', reason: 'cascade-empty' };
+    }
+    return cascadeCall('commit', 'cascade_commit', { cascadeId: cascade.id, writes: writes });
   });
   app.action('corpus-cascade-rollback', function () {
     return cascadeCall('rollback', 'cascade_rollback', { cascadeId: cascade === null ? '' : cascade.id });
@@ -2997,7 +3049,15 @@ const manifest: AppModuleManifest = {
   // (exactly what a cached impact reply names) and its DELETE retires a fact outright, so `gnosis-changed` with `updateFact` or
   // `deleteFact` drops the cached replies exactly as `createFact` does; `updateDocument` stays the negative control. No new tool,
   // no new pane, no new event and no new member — the same quiet event, one more op discriminator.
-  version: '1.8.0',
+  // 1.9.0 — D-96/D-97 (`2026-12-20`): the CASCADE COMMIT'S WRITE SCOPE and its EMPTY BATCH. `cascade_commit` refuses a write whose
+  // `documentId` is not an item of the bundle, by name at its index (`cascade-foreign-document`, checked BEFORE any pre-image or
+  // apply — before this, the pre-image loop was filtered to the bundle's items and the apply loop was not, so a foreign document was
+  // written with nothing to restore it and `cascade_rollback` answered `rolled-back`/`restored:0` anyway), and refuses an empty or
+  // no-op write list (`cascade-empty` naming the bundle) instead of taking no pre-image, applying nothing, bumping the revision and
+  // answering `committed`. The pane's Commit control now sends the bundle's OWN items (one body-less write per writable item) rather
+  // than the hard-coded `writes: []`; a truncated view or an empty item set is refused IN THE PANE. No new tool, no new pane, no new
+  // event; two new refusal shapes on one existing tool's answer.
+  version: '1.9.0',
   // THE DEPENDENCY EDGE THE MENU CONTRIBUTION NEEDS (C-6/CH-185): a module may inject items into the 'menus' pane's slots
   // only when it requires 'menus', and the item's role must be one of its OWN declared tools.
   requires: { modules: [{ name: 'menus', versionRange: '>=1' }] },

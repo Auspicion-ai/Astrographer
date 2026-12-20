@@ -1385,12 +1385,17 @@ async function main() {
       JSON.stringify({ status: s0StatusLine(s0StatusPainted).slice(0, 140), revision: s0RevAfterCommit, corpusState: s0StatusHealth?.corpusState }).slice(0, 260))
 
     // (5) A FAILING WRITE: the commit refuses as `cascade-failed` and NOTHING changes — no body, no revision, no state.
+    // **THE FAILED OP IS A MALFORMED VALUE ON ONE OF THE BUNDLE'S OWN ITEMS (D-96)**: a write naming a document the bundle
+    // does not list is refused BEFORE the apply (`cascade-foreign-document`), so the apply's own failure arm needs a write
+    // whose DOCUMENT is in the bundle and whose VALUE the batch vocabulary refuses.
     const s0FailBundleId = s0BundleIdOf(await s0Call('cascade_create', { documentId: 'storage' }))
+    const s0FailTarget = ((s0BundleOf(await s0Call('cascade_get', { cascadeId: s0FailBundleId }))?.items ?? [])[0] ?? {})?.documentId
     const s0RevBeforeFail = await s0Revision()
     const s0FailHome = (await s0Doc('home'))?.body
-    const s0Failed = await s0Call('cascade_commit', { cascadeId: s0FailBundleId, writes: [{ documentId: 'no-such-document', body: 'never lands' }] })
+    const s0Failed = await s0Call('cascade_commit', { cascadeId: s0FailBundleId, writes: [{ documentId: s0FailTarget, body: 42 }] })
     check('Slice 0: a failing write refuses the commit by name (cascade-failed)',
-      s0Refused(s0Failed, 'cascade-failed'), JSON.stringify(s0Failed).slice(0, 240))
+      typeof s0FailTarget === 'string' && s0Refused(s0Failed, 'cascade-failed') && s0Failed?.failedIndex === 0,
+      JSON.stringify(s0Failed).slice(0, 240))
     const s0FailState = s0BundleOf(await s0Call('cascade_get', { cascadeId: s0FailBundleId }))
     check('Slice 0: a failed commit leaves nothing changed (revision, bodies and the bundle’s open state)',
       typeof s0RevBeforeFail === 'number' && (await s0Revision()) === s0RevBeforeFail
@@ -1456,6 +1461,10 @@ async function main() {
         && s0Painted.indexOf('id="corpus-cross-slot-0"') < s0Painted.indexOf('id="corpus-impact-slot-0"'),
       JSON.stringify({ cross: /id="corpus-cross-slot-0"[^>]*data-doc="architecture"/.test(s0Painted) }).slice(0, 220))
     const s0ControlBundleId = s0BundleIdOf(await s0Call('cascade_create', { documentId: 'home' }))
+    const s0ControlBundle = s0BundleOf(await s0Call('cascade_get', { cascadeId: s0ControlBundleId }))
+    const s0ControlItems = (s0ControlBundle?.items ?? []).map((item) => item?.documentId)
+    const s0RevBeforePress = await s0Revision()
+    const s0JournalBeforePress = (await s0Call('rag_journal', { limit: 50 }))?.entries ?? []
     const s0StatePainted = await waitFor('s0-cascade-state', (html) => /id="corpus-cascade-state"[^>]*>/.test(html), 6_000)
     const s0StateIndex = s0StatePainted.indexOf('id="corpus-cascade-state"')
     check('Slice 0: the cascade state line is painted into the history list (corpus-cascade-state after corpus-history-list)',
@@ -1468,6 +1477,33 @@ async function main() {
     check('Slice 0: the Commit control moves the state line (open → committed)',
       s0ControlBundleId !== undefined && /id="corpus-cascade-state"[^>]*>[^<]*committed/.test(s0StateAfterCommit),
       (/id="corpus-cascade-state"[^>]*>[^<]*/.exec(s0StateAfterCommit) ?? [''])[0].slice(0, 200))
+    // **D-97 (the pane's own leg, ASSEMBLED layer): the press is a REAL commit of the bundle's own items — the control
+    // used to send `writes: []`, so the tool took no pre-image, applied nothing, bumped the revision, journaled
+    // `cascade-committed` and answered `committed`, and this row's state line moved for nothing. The measurement: every
+    // item is pre-imaged, exactly ONE journal entry lands and it NAMES the item count, and the revision moves ONCE.
+    // (Bodies are NOT asserted to change: the pane holds the bundle's item DOCUMENTS, never pending text, so its write
+    // set is one body-less write per item — the press records an undo point, it does not invent content.)**
+    const s0PressedBundle = s0BundleOf(await s0Call('cascade_get', { cascadeId: s0ControlBundleId }))
+    const s0PressedPreImages = Object.keys(s0PressedBundle?.preImages ?? {}).sort().join(',')
+    const s0RevAfterPress = await s0Revision()
+    const s0JournalAfterPress = (await s0Call('rag_journal', { limit: 50 }))?.entries ?? []
+    const s0PressGained = s0JournalAfterPress.filter((row) => !s0JournalBeforePress.some((old) => s0KeyOf(old) === s0KeyOf(row)))
+    check('D-97: the Commit control commits the bundle’s OWN items — one journal entry naming them, one revision bump, every item pre-imaged',
+      s0ControlItems.length > 0 && s0PressedBundle?.state === 'committed'
+        && s0PressedPreImages === [...s0ControlItems].sort().join(',')
+        && s0PressGained.length === 1 && s0PressGained[0]?.action === 'cascade-committed'
+        && String(s0PressGained[0]?.detail) === String(s0ControlBundleId) + ': ' + String(s0ControlItems.length) + ' write(s)'
+        && s0RevAfterPress === s0RevBeforePress + 1,
+      JSON.stringify({ items: s0ControlItems, preImages: s0PressedPreImages, gained: s0PressGained, revision: [s0RevBeforePress, s0RevAfterPress] }).slice(0, 420))
+    // …and the payload the control used to send is now refused by name, with nothing changed.
+    const s0EmptyBundleId = s0BundleIdOf(await s0Call('cascade_create', { documentId: 'workflow' }))
+    const s0RevBeforeEmpty = await s0Revision()
+    const s0EmptyCommit = await s0Call('cascade_commit', { cascadeId: s0EmptyBundleId, writes: [] })
+    const s0EmptyBundle = s0BundleOf(await s0Call('cascade_get', { cascadeId: s0EmptyBundleId }))
+    check('D-97: an EMPTY batch refuses cascade-empty and changes nothing (revision, bundle state)',
+      s0EmptyCommit?.status === 'refused' && s0EmptyCommit?.reason === 'cascade-empty' && s0EmptyCommit?.cascadeId === s0EmptyBundleId
+        && (await s0Revision()) === s0RevBeforeEmpty && s0EmptyBundle?.state === 'open',
+      JSON.stringify({ answer: s0EmptyCommit, bundle: s0EmptyBundle?.state, revision: [s0RevBeforeEmpty, await s0Revision()] }).slice(0, 300))
 
     // ---- the retrieval audit log + the degenerate stream (the reference's Unit X) ----------------
     const streamed = textOf(await client.callTool({ name: 'module:astrographer-retrieval.rag_stream', arguments: { query: 'architecture', limit: 3 } }))
