@@ -19,12 +19,34 @@ import { ENGINE_COPY_BIN, ENGINE_REPO, ENGINE_REPO_BIN } from './lib.mjs'
 import { batchAdmission } from './bridge-admission.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+// **BOTH SPELLINGS ARE READ** (`--name=value` AND `--name value`; doc-review fix, this pass): the documented production override
+// writes `--port 3788 --store gnosis-engine-store.json`, and a reader that accepted only the `=` form IGNORED both — the port fell
+// back to its default (which happened to be right) and the store fell back to a FRESH temp directory, so the persistence the same
+// comment promises never happened. A flag with no value (`--stub`) is a boolean and is not read here.
 const argOf = (name, fallback) => {
   const hit = process.argv.find((arg) => arg.startsWith(`--${name}=`))
-  return hit === undefined ? fallback : hit.slice(name.length + 3)
+  if (hit !== undefined) return hit.slice(name.length + 3)
+  const at = process.argv.indexOf(`--${name}`)
+  if (at >= 0 && at + 1 < process.argv.length && !process.argv[at + 1].startsWith('--')) return process.argv[at + 1]
+  return fallback
 }
 const PROXY_PORT = Number(argOf('port', '3788'))
-const ENGINE_PORT = Number(argOf('engine-port', '3789'))
+// **`--engine-port=auto`** (D-25's lifecycle adoption): the HOST allocates no port for us in the fixed-port arrangement, so a
+// second bridge on the same machine must not fight over 3789. `auto` asks the OS for a free loopback port; the default stays
+// 3789 for the batteries that assert the port they named.
+const ENGINE_PORT_ARG = argOf('engine-port', '3789')
+// The engine REFUSES `--port 0` (measured: it prints its token, writes nothing more and exits), so `auto` allocates a free
+// loopback port HERE and hands the child a real number — the same one-shot listen/close the host's own allocator uses.
+async function allocatedPort() {
+  const probe = createServer()
+  await new Promise((resolve, reject) => { probe.once('error', reject); probe.listen(0, '127.0.0.1', resolve) })
+  const address = probe.address()
+  const held = typeof address === 'object' && address !== null ? address.port : 0
+  await new Promise((resolve) => probe.close(resolve))
+  if (held === 0) throw new Error('no port allocated')
+  return held
+}
+const ENGINE_PORT = ENGINE_PORT_ARG === 'auto' ? await allocatedPort() : Number(ENGINE_PORT_ARG)
 const STUB_PORT = Number(argOf('stub-port', '11435'))
 // EMBEDDING PROVIDER (2026-12-14): a LOCAL Ollama serving a real embedding model (`embeddinggemma-2:270m`) is preferred when
 // it answers — that is what makes the engine's vector/hybrid modes usable and their traces reachable. `--stub` forces the
@@ -52,6 +74,11 @@ const USE_STUB = !NO_PROVIDER && !USE_OLLAMA
 const ENGINE_BIN = resolve(argOf('engine', process.env.PROVIDENT_ENGINE_BIN ?? (existsSync(ENGINE_COPY_BIN) ? ENGINE_COPY_BIN : ENGINE_REPO_BIN)))
 const FRAME = 'gnosis-server: transport token: '
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// **`--store=<path>`: THE STORE THE ENGINE KEEPS.** Relative paths resolve against the bridge's cwd (the host's lifecycle `cwd`
+// is `userData`, so `--store gnosis-engine-store.json` lands inside the app's own profile and SURVIVES a quit). Absent, the
+// fresh-store-per-run rule below stands — which is what the batteries want.
+const STORE_ARG = argOf('store', '')
 
 if (!existsSync(ENGINE_BIN)) {
   console.error(`[gnosis-bridge] no engine binary at ${ENGINE_BIN} — run "node scripts/sync-engine.mjs" (its build lands in ${ENGINE_COPY_BIN}), or build the read-only checkout ${ENGINE_REPO} ("cargo build --bin gnosis-server")`)
@@ -97,10 +124,14 @@ let token = null
 let engine = null
 let proxy = null
 
+// **THE BOUND PORT, READ FROM THE ENGINE'S OWN STDOUT LINE.** With `--engine-port=auto` the child binds port 0 and prints
+// `listening on http://127.0.0.1:<port>`; the readiness probe and the proxy target use THAT port. With a named port the line is
+// still honoured (it is the same sentence) and the named port is the fallback.
+let enginePort = ENGINE_PORT
 async function waitForEngine() {
   for (let attempt = 0; attempt < 80; attempt += 1) {
     try {
-      const answer = await fetch(`http://127.0.0.1:${ENGINE_PORT}/engine/status`)
+      const answer = await fetch(`http://127.0.0.1:${enginePort}/engine/status`)
       if (answer.ok) return true
     } catch { /* not bound yet */ }
     await sleep(250)
@@ -139,7 +170,11 @@ async function main() {
     const storeDir = mkdtempSync(join(tmpdir(), 'gnosis-store-'))
     env.GNOSIS_SERVER_STORE_PATH = join(storeDir, 'store.json')
   }
+  if (STORE_ARG !== '') env.GNOSIS_SERVER_STORE_PATH = resolve(STORE_ARG)
   engine = spawn(ENGINE_BIN, ['--port', String(ENGINE_PORT)], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  // **THE ENGINE'S PID IS NAMED** (E): the host supervises THIS process; the engine is its child, and a proof that the app's
+  // quit stopped the engine needs the child's pid in the host's bounded log ring, not a guess from outside.
+  console.log(`[gnosis-bridge] engine pid ${String(engine.pid)} (port ${String(ENGINE_PORT)}${ENGINE_PORT_ARG === 'auto' ? ', allocated' : ''})`)
   engine.stdout.setEncoding('utf8')
   let held = ''
   engine.stdout.on('data', (chunk) => {
@@ -149,6 +184,9 @@ async function main() {
       const line = held.slice(0, newline)
       held = held.slice(newline + 1)
       if (line.startsWith(FRAME)) token = line.slice(FRAME.length).trim()
+      // THE BOUND PORT, when the engine names it (the child binds and prints `listening on http://127.0.0.1:<port>`).
+      const bound = /listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(line)
+      if (bound !== null) enginePort = Number(bound[1])
       newline = held.indexOf('\n')
     }
   })
@@ -224,7 +262,7 @@ async function main() {
         }
       }
       try {
-        const upstream = await fetch(`http://127.0.0.1:${ENGINE_PORT}${path}`, {
+        const upstream = await fetch(`http://127.0.0.1:${enginePort}${path}`, {
           method: request.method,
           headers: { authorization: `Bearer ${token}`, ...(body === '' ? {} : { 'content-type': 'application/json' }) },
           ...(body === '' ? {} : { body }),

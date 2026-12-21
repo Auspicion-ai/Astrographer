@@ -26,6 +26,7 @@
     "verify:boot-open": "provident-preflight --static-only && node scripts/verify-boot-open.mjs",
     "verify:boot-open-unit": "node scripts/verify-boot-open-unit.mjs",
     "verify:cascade-persist": "provident-preflight --static-only && node scripts/verify-cascade-persist.mjs",
+    "verify:engine-lifecycle": "node scripts/verify-engine-lifecycle.mjs",
     "profile:open-phases": "node scripts/profile-open-phases.mjs",
     "probe:open-slice": "node scripts/probe-open-slice.mjs",
     "verify:display": "provident-preflight --static-only && node scripts/verify-display-state.mjs",
@@ -37,7 +38,7 @@
     "verify:paths": "node scripts/verify-repo-paths.mjs"
   },
   "dependencies": {
-    "provident-electron": "^0.3.0",
+    "provident-electron": "^0.4.0",
     "provident-storeroom": "^2.2.1"
   },
   "devDependencies": {

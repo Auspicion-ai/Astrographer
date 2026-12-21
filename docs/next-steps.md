@@ -3,6 +3,63 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ DONE `2026-12-20`/`21` — `provident-electron@0.4.0` ADOPTED (`FR-25` CONSUMED): the HOST starts the engine, the OPERATOR approves it, and the ENGINE-LESS commit is a POLICY
+
+**What it is.** The bump `0.3.0 → 0.4.0` (`^0.4.0`, `npm i`, `npm run deploy` from the PUBLISHED package; the composed runtime states
+0.4.0). Four rulings landed with it and each changes this app: (1) **enable/approval is an OPERATOR ACT** —
+`<userData>/provident-services.json` (0600, read once at boot) carries `enabled:true` AND `approved` = the digest of the EFFECTIVE config;
+a mismatch is `approval-required` with the expected digest LOGGED, and 0.4.0 has no approval UI, so this app CAPTURES the host's own
+digest (`scripts/lib.mjs`'s `approveService`) rather than re-implementing it; (2) **the remote redirect does NOT refuse an endpoint
+outside loopback** — the operator's override gains `mode:'remote'` + endpoint/pathPrefix/headers/vault-auth/narrowed methods and starts
+NO process, while the manifest itself still cannot move the door; (3) **the events are `service-ready` / `service-exited` /
+`service-stopped` / `service-refused`** on the DECLARING module's bus, with NO `service-started` (the spawn is queued after activation and
+`state()` reads `starting`); (4) **the port grammar is NOT FR-25's sketch** — `port` is `{from:'allocated'}` ONLY (there is no `token`
+member; the substitution is the fixed literal `${PORT}`) and allocation is PER MODULE, which is why this app's declaration names the fixed
+port: TWO modules declare `gnosis` (the engine surface and `astrographer-retrieval`'s fan-out).
+
+**B — engine-less is a POLICY.** `workspace.policy.engine:'required'|'optional'` (default `'required'`), refused by the family's shape
+(`policy-invalid`), SURFACED as one more authored control (`settings-policy-engine` + `-required`/`-optional` + the value row), audited
+(`engine: required → optional`), read by the corpus's commit on the ONE arm that needs it (a prepare answered `unavailable`) and refused
+as **`engine-required`** unless the policy says `optional` or the run DECLARES `PROVIDENT_ALLOW_ENGINE_LESS=1` — which every engine-less
+battery now declares and PRINTS. **C — the HOST STARTS THE ENGINE.** `astrographer-gnosis` 2.2.0 declares `lifecycle` (absolute
+`~`-rooted command, `args`, `cwd:'userData'`, `ready:{probe:'http',path:'/engine/status',timeoutMs:15000}`, `stop:'sigterm'`,
+`restart`). **D** — the settings pane authors the engine's service row from `ctx.service('gnosis').state()` + the host's events (pid/
+digest/logs are NOT reachable from a module: D-105). **E** — the bridge stays in TWO named roles (the host's declared adapter through the
+operator override, and the batteries' test-only supervisor), and `verify:engine-lifecycle` is the row that pins the split.
+
+**The three DEFECTS the adoption measured** (all handed off, nothing patched): **D-103 HIGH** — the supervisor captures the ready token
+and injects it NOWHERE (it is the log-redaction value only), so a host-spawned AUTHENTICATED engine answers `401 unauthenticated` and
+`gnosis_sync` mirrors nothing; **D-104 MEDIUM** — the stdio-disconnect path calls `app.exit(0)`, which SKIPS `will-quit`, so a
+host-spawned service is ORPHANED when the MCP client disconnects; **D-105 LOW-MEDIUM** — the service state is a RENDERER preload read with
+no module-facing sibling. Filed as `app/foundation-requests/FR-26-service-token-and-status.md`.
+
+**Red → green, per part.** B: `verify-corpus-unit`'s INTENT-6 family was authored first and ran RED against the built artifact
+(`INTENT-6`/`6b` FAIL — the commit answered `committed` with ZERO policy asks because the ask did not exist), then GREEN (134/134);
+`verify`'s `POL1-ENGINE` rows were authored with the control and ran RED twice (the press did not repaint; the deep address was
+unvalidated), then GREEN. C: `verify:engine-lifecycle` was authored as the proof and ran RED four times before it was honest — A0's own
+spawn filter, the `${PORT}`-0 engine refusal, the CDP quit (the stdio path is D-104), and the digest correlation — then GREEN 9/9:
+A2 the host spawns the engine (pid, its parent the app) and the readiness gate passes; A3 the door measures the 401; A4 the quit stops
+it; B1b/B2 the override form mirrors `sent:5` and answers a query; B3 the quit stops both. D: the two `D` rows in `verify` were RED
+(`data-state="unknown"`, an empty value row) until the ask/answer pair and the wrapped-members read were fixed. E: no row changed; the
+split is proven by `verify:engine-lifecycle` never starting a bridge.
+
+**The adversarial + documentation passes** (read-only agents) found 12 host-side items, ALL FIXED with rows or explicit records
+(`archive/reviews/2026-12-20-engine-lifecycle-adoption-adversarial.md`): a partial policy could fail the engine word OPEN; a stale
+policy ANSWER could admit a commit the record had tightened; the audit baseline was the compile-time default (an invisible or phantom
+first row); **`search-reset` deleted the policy and WIDENED a `deny` back to `propose`**; the top-K writers could revert a concurrent
+write silently; the deeper policy address was unvalidated; the service row could sit at `unknown` for the session and its text was
+unbounded; `approveService` captured any 64-hex digest (a module could spoof the line), REBUILT the whole policy file (deleting the
+operator's `checks`), and left its capture child unwaited; the gnosis policy cache ignored `policy-changed`; and the proof battery
+SIGKILLed every engine on the machine. Recorded, not fixed: dispatch is unattributable (an agent can press the operator's own buttons and
+the journal says `who: operator`), the engine rule gates one arm by design (§14.2a), and the env override is process-global.
+
+**Gate** (sequential, one instance at a time, all shut down; each named): typecheck clean · `verify:paths` 24/24 · `verify:corpus-unit`
+134/134 · `verify:gnosis-unit` 47/47 · `verify` 897 checks with the FOUR known-flaky search-count rows red (D-92's profile-history class;
+they PASSED on the first run of this pass and on the run after the last fix, and are red in the fresh-profile runs — the class the
+hundred-and-fifty-fourth update recorded) · `verify:auth` 21 · `verify:release` 44 · `verify:cascade-persist` 10 · `verify:event` 15 ·
+`verify:panes` 4 · `verify:display` 11 · `verify:rich` · `verify:gnosis` (its policy is the release's REMOTE redirect) ·
+`verify:template` 14 · `verify:engine-lifecycle` 9/9 · `rm -rf profile && npm run check`.
+
 ### ⟶ DONE `2026-12-20` — `POL1` (`SPEC-batched-commit` §10.1/§10.2/§10.3): the authority is a record, the commit prepares itself, the act is receipted first
 
 **Three decided items, three red→green sets** (the full tables are `app/SPEC-batched-commit.md` §11 (Part 1) and §12 (Parts 2–3)):

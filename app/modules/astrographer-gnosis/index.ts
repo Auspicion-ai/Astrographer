@@ -243,6 +243,39 @@ const entry = `function (ctx) {
     });
   }
   gnosisRefresh();
+  // ---- THE SERVICE'S OWN STATE, ON THE SETTINGS PANE (D, \`provident-electron@0.4.0\`) -------------------------------
+  // **WHAT THE HOST EXPOSES, AND WHAT IT DOES NOT.** 0.4.0's supervisor has ONE operator read — \`the preload's services.status() read\`
+  // (the preload's member, \`state\`/\`mode\`/\`endpoint\`/\`pid\`/\`exitCode\`/\`reason\`/\`probe\`/\`digest\`/\`approval\`/\`logs\`) — and it is a
+  // RENDERER read: no module-facing member carries it, and this module's own bus carries no service state either. What the
+  // MAIN half DOES have is \`ctx.service(name).state()\` (\`ServiceStateView\`: \`status\`, \`endpoint?\`, \`code?\`, \`reason?\`, \`probe?\`),
+  // and the supervisor emits \`service-ready\`/\`service-exited\`/\`service-stopped\`/\`service-refused\` on THIS module's bus. So the
+  // operator's row is fed from those two, and it says exactly what they say — the state and the probe it waited on — with no
+  // invented member (\`service-service-status\`'s absence is recorded in \`DEFECTS.md\`, not papered over).
+  var SERVICE_STATE_EVENT = 'gnosis-service-state';
+  function publishServiceState(why) {
+    var view = null;
+    try { view = ctx.service('gnosis').state(); } catch (error) { view = null; }
+    try { ctx.events.emit(SERVICE_STATE_EVENT, { state: view, why: why }, { quiet: true }); } catch (error) { /* the pane's row is best effort */ }
+  }
+  // **THE PANE'S ASK IS ANSWERED (D, adversarial fix this pass)**: the activation snapshot can land before the shell's own
+  // subscription (module order), and a service that never starts emits no host event — so the row asks and this half answers.
+  try {
+    ctx.events.on('module:astrographer-shell.service-state-request', function () { publishServiceState('ask'); });
+  } catch (error) { ctx.log('service-state', 'state-ask subscription refused: ' + String(error)); }
+  var SERVICE_EVENTS = ['service-ready', 'service-exited', 'service-stopped', 'service-refused'];
+  for (var se = 0; se < SERVICE_EVENTS.length; se++) {
+    try {
+      ctx.events.on(SERVICE_EVENTS[se], function () { publishServiceState(SERVICE_EVENTS[se]); });
+    } catch (error) { ctx.log('service-state', 'subscription refused for ' + SERVICE_EVENTS[se] + ': ' + String(error)); }
+  }
+  // THE ACTIVATION'S OWN SNAPSHOT: the spawn is QUEUED after this entry returns (\`D-596\`'s ruling 4), so the first state read
+  // is \`starting\` (or \`stopped\`/\`approval-required\`, or \`ready\` for a legacy declaration) — which is the honest first answer.
+  publishServiceState('activation');
+  // **THE SECOND PUBLISH IS THE MEASURED FIX FOR THE BOOT-ORDER RACE**: the shell's client half mounts its subscription after this
+  // entry, so a single emit can land in an empty room — and a service that never starts emits no host event at all, so the row would
+  // sit at 'unknown' for the session. TWO publishes, and NO ask: an ask FROM the pane was the first shape and it cost a render turn on
+  // every paint (measured by the display battery's idle-paint row).
+  try { setTimeout(function () { publishServiceState('activation-late'); }, 900); } catch (error) { /* no timer: one publish stands */ }
   // ---- the Gnosis corpus mirror ---------------------------------------------------------------------------------
   // The mirror is incremental by body/title hash and tracked by the engine's document id + revision (the engine's
   // optimistic-concurrency base).
@@ -2048,6 +2081,13 @@ const entry = `function (ctx) {
     return { requireSession: approval.requireSession, agentMayApprove: knob };
   }
   var policyCache = null;
+  // **A POLICY CHANGE DROPS THE CACHE (adversarial fix, this pass)**: the cache was keyed by the SESSION identity only, so an
+  // operator moving agentMayApprove to 'deny' did not stop the next approval in the same session - the shell announces every
+  // change on its own 'policy-changed' event, and this half listens for it now. (The corpus does not cache the engine policy at
+  // all, so only this reader is affected.)
+  try {
+    ctx.events.on('module:astrographer-shell.policy-changed', function () { policyCache = null; });
+  } catch (error) { ctx.log('policy', 'policy-changed subscription refused: ' + String(error)); }
   var policySeq = 0;
   var policyPending = {};
   function policyAsk() {
@@ -2794,7 +2834,7 @@ const client = `function (app) {
 
 const manifest: AppModuleManifest = {
   name: 'astrographer-gnosis',
-  version: '2.1.0',
+  version: '2.2.0',
   // 2.1.0 — the ENGINE COMMIT ARM (`2026-12-20`, `SPEC-batched-commit` §10.3's second leg, §13 AS BUILT). It adds NO tool, NO
   // leaf, NO pane, NO `requests` entry and NO service declaration: the commit path is a BUS door (`kind:'batch-commit'` on the
   // pair the chunk/prepare asks already ride), because the act it performs belongs to a bundle the CORPUS owns — the corpus
@@ -2944,7 +2984,35 @@ const manifest: AppModuleManifest = {
     ],
     // **THE ENGINE, DECLARED BY THIS MODULE** (module-scoped: the app and retrieval declare theirs; no shadowing). GET is
     // '/engine/status' + the SSE '/rag/stream'; POST is '/rag/query' + the wiki/document CRUD family.
-    services: [{ name: 'gnosis', endpoint: 'http://127.0.0.1:3788', methods: ['GET', 'POST'] }],
+    // **THE ENGINE'S LIFECYCLE, DECLARED (C, `provident-electron@0.4.0` / FR-25).** The service used to be a RESOLUTION: an
+    // endpoint the module called and nothing started, so every consumer hand-ran `scripts/gnosis-bridge.mjs`. The declaration
+    // now carries `lifecycle`, and the HOST starts it, gates on its readiness, supervises its restarts and stops it on quit.
+    //   · `command` is ABSOLUTE and `~`-rooted (the host expands `~`; the engine build cache is the one outside-the-repo
+    //     location `scripts/lib.mjs` documents) — never composed at run time, never run through a shell;
+    //   · `args` names the port the endpoint names: **3788 IS FIXED, NOT ALLOCATED**, and the reason is a measured constraint
+    //     of this deployment: TWO modules declare `gnosis` (`astrographer-gnosis` here and `astrographer-retrieval`'s fan-out),
+    //     and 0.4.0's `port:{from:'allocated'}` is PER MODULE — a host-allocated `${PORT}` here would strand the retrieval
+    //     declarer on a dead endpoint and mint a second engine store. `port` is therefore omitted and the engine binds the
+    //     declared endpoint's port;
+    //   · `cwd` is the closed `userData` token, so the engine's store lands inside the app's own profile;
+    //   · `ready` is an HTTP probe on the engine's one UNAUTHENTICATED route (`/engine/status` is exempt from the transport
+    //     token, `src/auth.rs`), 15 s bounded: expiry is a named refusal (`service-not-ready`), never a hang;
+    //   · `stop:'sigterm'` with the host's 5 s grace and `SIGKILL` after, and a bounded `restart` (two attempts, 500 ms apart).
+    // The operator still ENABLES it (`provident-services.json`, `enabled` + the approved effective-config digest): a module
+    // install is not consent, and a service nobody enabled does not start (`service-disabled` at every call).
+    services: [{
+      name: 'gnosis',
+      endpoint: 'http://127.0.0.1:3788',
+      methods: ['GET', 'POST'],
+      lifecycle: {
+        command: '~/.cache/gnosis-local/target/debug/gnosis-server',
+        args: ['--port', '3788'],
+        cwd: 'userData',
+        ready: { probe: 'http', path: '/engine/status', timeoutMs: 15000 },
+        stop: 'sigterm',
+        restart: { max: 2, backoffMs: 500 },
+      },
+    }],
   },
   entry,
   client,

@@ -195,6 +195,142 @@ export function authHeaders() {
 }
 
 /**
+ * **THE OPERATOR'S SERVICE POLICY** (`provident-electron@0.4.0`, `D-599`/FR-25): `<profile>/provident-services.json` (0600) is
+ * the ONLY thing that starts a declared lifecycle. It is read ONCE at boot by the host; a module can never write it. The shape
+ * is the release's own:
+ *
+ *   { "services": { "<module>": { "<service>": { "enabled": true, "approved": "<effective-config digest>",
+ *                                              "override": { … } } } } }
+ *
+ * **THE APPROVAL IS AN OPERATOR ACT, AND 0.4.0 HAS NO UI FOR IT** (the release's OWNED row says so): the host logs
+ * `service-approval-required` with the EXPECTED digest when the file's `approved` does not match the effective config, and the
+ * digest is over the manifest merged with the override. Rather than re-implement that digest here (a SECOND AUTHORITY over a
+ * value the host owns), `approveService` boots the app once with `enabled:true` and NO digest, reads the host's own line, and
+ * writes what the host named. A digest the host disagrees with is a refusal at the next boot, never a silent difference.
+ */
+export const SERVICE_POLICY_FILE = 'provident-services.json'
+export function servicePolicyPath(profile = PROFILE) {
+  return join(profile, SERVICE_POLICY_FILE)
+}
+export function readServicePolicy(profile = PROFILE) {
+  try {
+    const parsed = JSON.parse(readFileSync(servicePolicyPath(profile), 'utf8'))
+    return parsed !== null && typeof parsed === 'object' ? parsed : { services: {} }
+  } catch { return { services: {} } }
+}
+/** **A SERVICE ENTRY IS MERGED INTO THE STANDING FILE, NEVER REPLACED** (adversarial fix, this pass): the file is the
+ *  operator's, it may carry OTHER services and OTHER modules, and an entry may carry `checks` (a binary pin) the caller knows
+ *  nothing about — a whole-file rebuild silently deleted both, i.e. approval would have REMOVED hardening. `setServiceEntry`
+ *  writes one entry over the standing one and leaves every other member alone; `writeServicePolicy` stays for a caller that
+ *  really means the whole file (it is 0600, as the release reads it). */
+export function setServiceEntry(profile, module, service, entry) {
+  const standing = readServicePolicy(profile)
+  const services = standing !== null && typeof standing === 'object' && standing.services !== null && typeof standing.services === 'object' ? standing.services : {}
+  const heldModule = services[module] !== null && typeof services[module] === 'object' ? services[module] : {}
+  const merged = { ...heldModule, [service]: { ...(heldModule[service] ?? {}), ...entry } }
+  const next = { services: { ...services, [module]: merged } }
+  const file = servicePolicyPath(profile)
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+  return file
+}
+/** Write the policy ATOMICALLY-ish and 0600 (the release's own file mode): the host reads it once, at boot. */
+export function writeServicePolicy(profile, policy) {
+  const file = servicePolicyPath(profile)
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, `${JSON.stringify(policy, null, 2)}\n`, { mode: 0o600 })
+  return file
+}
+/** One service's entry, without mutating anything: `{enabled, approved?, override?}` or `undefined`. */
+export function serviceEntryOf(profile, module, service) {
+  const held = readServicePolicy(profile)
+  return held?.services?.[module]?.[service] ?? undefined
+}
+/**
+ * **THE APPROVAL CAPTURE.** Write `enabled:true` (+ the caller's override) with NO digest, boot the app once, and take the
+ * digest the HOST prints (`service-approval-required {digest}`). The boot is a throwaway: no MCP client, no renderer, and the
+ * service never starts (the approval is missing by construction), so no child process is ever left behind.
+ */
+export async function approveService({ profile = PROFILE, module, service, override, grant, timeoutMs = 45_000 } = {}) {
+  if (typeof module !== 'string' || module === '' || typeof service !== 'string' || service === '') {
+    throw new Error('[service-policy] approveService needs the module and the service name')
+  }
+  // **THE GRANT IS SEEDED BEFORE THE CAPTURE BOOT**, because the foundation writes a minimal default into a fresh profile's
+  // `provident-security.json` at its FIRST boot and never rewrites it (`ensureProfileGrant`'s standing-file rule) — a capture
+  // boot that ran first would leave a profile whose later sessions carry no `module` group.
+  if (Array.isArray(grant) && grant.length > 0) ensureProfileGrant(join(profile, 'provident-security.json'), grant)
+  // THE CAPTURE'S OWN ENTRY: `enabled`, the override, and NO digest (so the host names one). The standing entry's other
+  // members (the operator's `checks`) are LEFT IN PLACE by `setServiceEntry`.
+  const entry = { enabled: true }
+  if (override !== undefined) entry.override = override
+  setServiceEntry(profile, module, service, { ...entry, approved: undefined })
+  mkdirSync(profile, { recursive: true })
+  let captureChild = null
+  const digest = await new Promise((resolve, reject) => {
+    const child = spawn(electronBinary(), [ROOT, `--provident-user-data=${profile}`, '--app-namespace=rag', '--mcp-transport=stdio'], {
+      cwd: ROOT,
+      env: { ...process.env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    captureChild = child
+    let held = ''
+    const timer = setTimeout(() => {
+      finish(new Error(`[service-policy] the host printed no approval digest for ${module}.${service} inside ${timeoutMs} ms (stderr so far: ${held.slice(-600)})`))
+    }, timeoutMs)
+    let settled = false
+    function finish(value) {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try { child.kill('SIGTERM') } catch { /* already gone */ }
+      setTimeout(() => { try { child.kill('SIGKILL') } catch { /* gone */ } }, 2_000).unref?.()
+      if (value instanceof Error) reject(value)
+      else resolve(value)
+    }
+    // **THE RECORD MUST NAME THIS MODULE AND THIS SERVICE** (adversarial fix, this pass): the host prints the digest inside the
+    // same `console.error` sink a MODULE's `ctx.log` uses, so an unfiltered `digest: '<64 hex>'` anywhere in the stream could be
+    // captured from a module's own log line. The host's record carries `module: '<m>', service: '<s>'` — correlate on that.
+    // **AND util.inspect WRAPS A LONG RECORD ACROSS LINES** (measured): the three tokens can sit on three different lines, so the
+    // scan is over the BUFFER, not a line, with bounded gaps between the tokens.
+    const escapeOf = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const wanted = new RegExp(`service-approval-required[\\s\\S]{0,800}?module: '${escapeOf(module)}'[\\s\\S]{0,300}?service: '${escapeOf(service)}'[\\s\\S]{0,600}?digest: '([0-9a-f]{64})'`)
+    const scanLine = (text) => {
+      const match = wanted.exec(text)
+      return match === null ? null : match[1]
+    }
+    let carry = ''
+    const scan = (chunk) => {
+      carry += String(chunk)
+      if (carry.length > 200_000) carry = carry.slice(-100_000)
+      held = carry.slice(-8_000)
+      const digest = scanLine(carry)
+      if (digest !== null) finish(digest)
+    }
+    child.stdout?.on('data', scan)
+    child.stderr?.on('data', scan)
+    child.on('error', (error) => finish(error))
+    child.on('exit', (code) => {
+      const digest = scanLine(carry)
+      if (digest !== null) finish(digest)
+      else if (!settled) finish(new Error(`[service-policy] the app exited (${code ?? 'signal'}) before naming the approval digest for ${module}.${service} (stderr so far: ${held.slice(-600)})`))
+    })
+  })
+  const approved = { enabled: true, approved: digest }
+  if (override !== undefined) approved.override = override
+  setServiceEntry(profile, module, service, approved)
+  // **THE CAPTURE BOOT IS AWAITED, NOT JUST KILLED** (adversarial fix, this pass): the caller boots the app immediately after, and
+  // two Electron instances over one `userData` race. The kill is bounded; a child that will not die is reported by the next boot's
+  // behaviour rather than silently overlapping this one.
+  const exit = new Promise((resolve) => {
+    if (captureChild === null) { resolve(true); return }
+    const timer = setTimeout(() => resolve(false), 6_000)
+    captureChild.once('exit', () => { clearTimeout(timer); resolve(true) })
+  })
+  const clean = await exit
+  return { profile, module, service, digest, file: servicePolicyPath(profile), exitAwaited: clean }
+}
+
+/**
  * Start the deployed foundation as the app. `electron .` reads THIS project's
  * package.json (`main` → runtime/main/main.mjs); the foundation's own directory is
  * only ever read for its built artifacts and its installed dependencies.
@@ -233,6 +369,9 @@ export const BATTERY_CAPABILITIES = Object.freeze({
   'verify-event': { transport: 'stdio', dom: 'none', guard: 'none' },
   'verify-template': { transport: 'stdio', dom: 'none', guard: 'none' },
   'verify-cascade-persist': { transport: 'stdio', dom: 'none', guard: 'none' },
+  // **THE ENGINE'S LIFECYCLE IS HOST BEHAVIOUR** (C, 0.4.0/FR-25): spawn, the ready gate, restart and the quit stop are
+  // measured from OUTSIDE the app, on a fresh profile, with no DOM and no CDP.
+  'verify-engine-lifecycle': { transport: 'stdio', dom: 'none', guard: 'none' },
   'verify-gnosis': { transport: 'stdio', dom: 'none', guard: 'none' },
   'verify-panes': { transport: 'http', dom: 'cdp', guard: 'child' },
   'verify-release-021': { transport: 'http', dom: 'cdp', guard: 'child' },

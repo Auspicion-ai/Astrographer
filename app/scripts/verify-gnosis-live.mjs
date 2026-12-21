@@ -6,7 +6,7 @@
 //   · a query answers through the bridge with the engine's result envelope;
 //   · the gnosis pane paints the result count for a person's query.
 // Needs `cargo build --bin gnosis-server` in ../Gnosis (the bridge says so by name if not).
-import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, spawnApp, declareCapabilities } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, approveService, spawnApp, declareCapabilities } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { rmSync } from 'node:fs'
@@ -55,6 +55,22 @@ async function bridgeReady() {
 
 // The profile grant is the consumer's ONE seed file; a battery must not depend on a prior run's profile.
 ensureProfileGrant(undefined, GRANT)
+
+// **THE SERVICE POLICY FOR THIS BATTERY: A REMOTE REDIRECT, NO SPAWN (C/E, `provident-electron@0.4.0`).** The module's
+// declaration now carries a `lifecycle`, and a lifecycle with no operator entry does NOT start (`service-disabled` at every
+// call) — so the app would be unable to reach the engine this battery starts. The operator's answer is the release's own
+// REMOTE arm (`D-597`): the same service name, the same paths and methods, the endpoint this battery's bridge serves, and NO
+// process. The digest is the HOST's (captured from its own `service-approval-required` line), never a re-implementation.
+// The host's spawn is the PRODUCTION path and is proven by `npm run verify:engine-lifecycle`; this battery is the TEST path
+// that needs a fresh engine store per run, so it keeps its own bridge and tells the app where it is.
+const REMOTE_POLICY = await approveService({
+  profile: PROFILE,
+  module: 'astrographer-gnosis',
+  service: 'gnosis',
+  grant: GRANT,
+  override: { mode: 'remote', endpoint: 'http://127.0.0.1:3788' },
+})
+console.log(`  ··  the service policy redirects 'gnosis' to this battery's bridge (remote, no spawn) — approved ${REMOTE_POLICY.digest.slice(0, 12)}…`)
 
 let client = null
 try {

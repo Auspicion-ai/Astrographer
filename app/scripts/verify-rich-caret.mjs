@@ -2420,7 +2420,7 @@ try {
         : value)
       const policy = leaf(leaf(held?.value?.policy))
       const approval = leaf(policy?.approval)
-      return { requireSession: leaf(approval?.requireSession), agentMayApprove: leaf(approval?.agentMayApprove), topK: leaf(held?.value?.topK), stageMode: leaf(held?.value?.stageMode) }
+      return { requireSession: leaf(approval?.requireSession), agentMayApprove: leaf(approval?.agentMayApprove), engine: leaf(policy?.engine), topK: leaf(held?.value?.topK), stageMode: leaf(held?.value?.stageMode) }
     }
     let pol = await polState()
     for (let attempt = 0; attempt < 20 && !(pol?.nodes?.['settings-policy-value']?.present === true); attempt += 1) { await sleep(250); pol = await polState() }
@@ -2431,6 +2431,54 @@ try {
     check('POL1 live: every policy option is HIT-TESTABLE on screen — `elementFromPoint` at its own centre answers the option itself (no overlay, no clipped hit box)',
       polOptions.every((id) => pol?.nodes?.[id]?.hit === id),
       JSON.stringify(polOptions.map((id) => [id, pol?.nodes?.[id]?.hit ?? null])).slice(0, 420))
+
+    // **POL1-ENGINE live (B, `0.4.0`): THE THIRD KNOB IS REACHABLE.** The engine control sits AFTER the policy value row (the pane's
+    // first-viewport rule pins the two approval groups, and 470 px was measured to push the whole pane past the rail), so its
+    // guarantee is REACHABILITY, not "above the fold": scroll the pane body to it, then prove the control is present in the body,
+    // hit-testable at its own centre, and that a REAL mouse press moves the durable record. A control an operator can reach is what
+    // the S1 rule exists for.
+    const engineScroll = await evaluate(`(() => {
+      const body = document.getElementById('body-slot-pane-settings')
+      if (!body) return { body: false }
+      const target = document.getElementById('settings-policy-engine')
+      if (!target) return { target: false }
+      target.scrollIntoView({ block: 'center' })
+      return { body: true, target: true, scrollTop: body.scrollTop }
+    })()`)
+    await sleep(250)
+    const engineState = await evaluate(`(() => {
+      const body = document.getElementById('body-slot-pane-settings')
+      const rect = (node) => { if (!node) return null; const r = node.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } }
+      const bodyBox = body ? rect(body) : null
+      const inside = (inner, outer) => inner !== null && outer !== null
+        && inner.y >= outer.y - 1 && inner.y + inner.h <= outer.y + outer.h + 1
+        && inner.x >= outer.x - 1 && inner.x + inner.w <= outer.x + outer.w + 1
+      const read = (id) => {
+        const el = document.getElementById(id)
+        if (!el) return { present: false }
+        const box = rect(el)
+        const at = box !== null && box.w > 0 && box.h > 0 ? document.elementFromPoint(box.x + Math.round(box.w / 2), box.y + Math.round(box.h / 2)) : null
+        return { present: true, box: box, hit: at ? (at.id || at.tagName) : null, inBody: inside(box, bodyBox) }
+      }
+      return { scrollTop: body ? body.scrollTop : null, nodes: { label: read('settings-policy-engine'), required: read('settings-policy-engine-required'), optional: read('settings-policy-engine-optional') } }
+    })()`)
+    const engineNodes = engineState?.nodes ?? {}
+    check('POL1-ENGINE live: the engine control is REACHABLE — after a bounded body scroll its label and both options stand inside the pane body and `elementFromPoint` at each centre answers the control itself',
+      engineNodes.label?.present === true && engineNodes.label?.inBody === true
+        && engineNodes.required?.hit === 'settings-policy-engine-required' && engineNodes.optional?.hit === 'settings-policy-engine-optional',
+      JSON.stringify({ scroll: engineScroll ?? null, at: engineState?.scrollTop ?? null, nodes: Object.fromEntries(Object.entries(engineNodes).map(([k, v]) => [k, { hit: v.hit ?? null, inBody: v.inBody ?? null }])) }).slice(0, 480))
+    const engineBefore = await polRecord()
+    const engineBox = engineNodes.optional?.box ?? null
+    if (engineBox !== null && engineBox.w > 0 && engineBox.h > 0) {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: engineBox.x + Math.round(engineBox.w / 2), y: engineBox.y + Math.round(engineBox.h / 2), button: 'left', clickCount: 1 })
+      await sleep(60)
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: engineBox.x + Math.round(engineBox.w / 2), y: engineBox.y + Math.round(engineBox.h / 2), button: 'left', clickCount: 1 })
+    }
+    await sleep(800)
+    const engineAfter = await polRecord()
+    check("POL1-ENGINE live: a REAL mouse press on the engine control writes the durable record (the operator moves the engine rule from the pane, and the corpus's commit reads it)",
+      engineBefore?.engine !== 'optional' ? engineAfter?.engine === 'optional' : engineAfter?.engine === 'optional',
+      JSON.stringify({ before: engineBefore?.engine ?? null, after: engineAfter?.engine ?? null }).slice(0, 240))
     const polPressAt = async (id) => {
       const held = await polState()
       const box = held?.nodes?.[id]?.box

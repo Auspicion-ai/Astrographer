@@ -626,3 +626,52 @@ size, so the corpus's full document records cross IPC on every commit ask.
 **No package defect was found** in `provident-electron@0.3.0` — and one **load-bearing property** was confirmed and is now recorded:
 the package's emit-namespace rule (`emittedEventName` returns `null` for an event naming another module) is what makes the bus door
 unspoofable by a foreign module, and it is the ONLY thing standing behind "the commit ask can only come from the corpus".
+
+## 14. AS BUILT — the ENGINE-LESS POLICY and the host's LIFECYCLE adoption (`provident-electron@0.4.0`), `2026-12-20`
+
+This section records the ONE change the 0.4.0 adoption makes to THIS spec's commit contract, plus the lifecycle facts the commit's
+engine leg now rests on. It is as-built, not a proposal.
+
+**14.1 — `workspace.policy.engine` gates the engine-less commit.** §10.2's boundary ("a mirror owner with NO STORE is ABSENT, not
+refusing — the corpus leg commits and the receipt says `prepared.unavailable`") is now the OPERATOR's decision, not a default:
+
+- the policy record gains **`engine:'required'|'optional'`**; an ABSENT member reads as **`'required'`** (an absence is not a licence
+  to skip the engine), and the family's shape refuses any other word by name (`policy-invalid: 'policy.engine' must be 'required' or
+  'optional'`);
+- the corpus asks the shell for the policy over the SAME pair the gnosis module already uses
+  (`module:astrographer-corpus.policy-request` → `module:astrographer-shell.policy-reply`, 1500 ms, and NO ANSWER MEANS `'required'`),
+  and it asks ONLY when the prepare answered `unavailable` — the normal path costs no extra ask;
+- with `'required'` and no override the commit REFUSES **`engine-required`** carrying `{policy:{engine, answered},
+  override:'PROVIDENT_ALLOW_ENGINE_LESS'}`: nothing is applied, no journal row, no bundle state change — the refusal happens on the
+  same instant the old code took to commit the corpus leg alone;
+- `PROVIDENT_ALLOW_ENGINE_LESS=1` is the ONE override and it is an explicit act: every engine-less battery declares it and prints it
+  (`verify`, `verify:cascade-persist`, corpus-unit's `INTENT-7`/`COMMIT-5`). `'optional'` in the policy needs no environment at all.
+- **Rows:** `INTENT-6` (default refuses), `INTENT-6b` (the refusal wrote nothing and asked once), `INTENT-7` (declared override
+  commits with `prepared.unavailable`), `INTENT-8` (`optional` commits with no override), `COMMIT-5` (the engine-less leg still makes
+  ZERO `batch-commit` asks), `POL1-ENGINE` **×5** in `verify` (the control writes the record, the value row follows, the audit row names the
+  knob, a bad word is refused by name at the member AND at the three-segment address, a top-K write carries the members, the pane
+  restores `required`) plus the three `D:` service-row checks.
+
+**14.2 — the host now OWNS the engine process, and the engine leg's transport is the operator's choice.** The service declaration
+carries `lifecycle` (see `FEATURE-MATRIX` §2a(iv)); the host spawns it, gates on `/engine/status`, supervises restarts and stops it on
+quit. **0.4.0 does NOT inject the ready token** (D-103), so the app's production path is the same declaration under the operator's
+field-wise override (`command` = the app's interpreter, `args` = the transport adapter) — and the commit's `/batch` leg passes the
+adapter's own admission — whose opt-in (`PROVIDENT_ALLOW_BATCH_COMMIT=1`) the batteries set in the bridge's own spawn env; the
+production override does NOT carry it yet, so an engine COMMIT under the host-supervised adapter is refused `bridge_commit_refused`
+until that variable is added to the override's `env` (recorded, not silently assumed). The batteries keep the
+adapter in the TEST-ONLY role (`verify:gnosis` starts it and the app's policy is the release's `mode:'remote'` redirect to it), and
+`verify:engine-lifecycle` proves the host's spawn is the production path (`sent:5` through the door with the adapter under the host,
+the 401 without it).
+
+**14.2a — THE BOUNDARY THIS RULE DOES AND DOES NOT DRAW (measured by the adversarial pass, stated here so no reader over-reads it).**
+`engine:'required'` gates the arm where **no mirror owner answered the prepare** — the instant before the corpus leg is written. It is
+NOT a transaction over the two legs: §10.2/§10.3 order the corpus leg FIRST and the engine leg last, so a LIVE-then-DEAD engine reaches
+the corpus leg legitimately and is refused (or timed out) at the ENGINE leg, where the existing rules already apply — a clean transport
+refusal restores the corpus and drops the intent (`cascade-failed` + `engineReason`), and a lost answer leaves the bundle `committing`
+(`batch-commit-timeout`, never retried). A commit that must not land its corpus half without the engine needs a different contract (an
+engine-first order, or a two-phase commit), and this pass does not invent one.
+
+**14.3 — what did NOT change.** `commitIntent`'s members, `committing`, the `batch-commit` wire, the corpus leg's order (record first,
+journal row second, one delta), the deferred set, the clocks (`PREPARE_TIMEOUT_MS` 6000, `COMMIT_TIMEOUT_MS` 12000) and every word §13
+ruled. The engine-less refusal is the ONE new branch, and it sits exactly where §10.2's `unavailable` arm was.
+

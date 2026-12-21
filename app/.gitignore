@@ -3,3 +3,6 @@ runtime/
 dist/
 profile/
 profile-live/
+# THE PROOF BATTERY'S FRESH PROFILE (`verify:engine-lifecycle`): a runtime profile like the others, never committed.
+profile-engine/
+profile-d/

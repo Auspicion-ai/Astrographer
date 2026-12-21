@@ -1,3 +1,70 @@
+> **HUNDRED-AND-FIFTY-FIFTH UPDATE `2026-12-20` (`provident-electron@0.4.0` ADOPTED — FR-25's service LIFECYCLE: the HOST starts
+> the engine, the OPERATOR approves it, and the ENGINE-LESS commit is now a POLICY, not a habit).** The bump **0.3.0 → 0.4.0**
+> (`^0.4.0`, `npm i`, `npm run deploy` = the PUBLISHED package's `dist`; the composed `runtime/node_modules/provident-electron` states
+> **0.4.0** and `runtime/main/main.mjs` carries the supervisor and `service-ready`). The bump ALONE: typecheck clean, `verify:paths`
+> 24/24, `provident-preflight` GREEN (live boot 2,132 ms). **(1) THE ENABLE IS AN OPERATOR ACT.** `ModuleServiceDeclaration` gained an
+> optional **`lifecycle`** (`ModuleServiceLifecycle`) and the host executes it: `enabled` + the **approved EFFECTIVE-CONFIG DIGEST** in
+> `<userData>/provident-services.json` (0600, read once at boot; a module can never write it) — a mismatch is the named state
+> **`approval-required`** with the expected digest LOGGED, and no process starts. 0.4.0 has **no approval UI/CLI** (its own OWED row),
+> so this app captures the host's digest: `scripts/lib.mjs`'s `approveService` boots once with `enabled:true` and no digest, reads the
+> host's own `service-approval-required` line and writes what the HOST named — never a re-implemented digest (a second authority).
+> **(2) THE REMOTE REDIRECT IS A RULING, NOT A LOOSENING.** An endpoint OUTSIDE loopback does NOT refuse: the operator's override
+> gains `mode:'remote'` + `endpoint`/`pathPrefix`/`headers`/vault `auth.secretRef`, starts NO process, and resolves the effective
+> endpoint per request; the door's own bounds stand (relative paths, no redirects, the origin check against the EFFECTIVE endpoint).
+> **(3) THE EVENTS.** The host emits, on the DECLARING module's bus: `service-ready {service, endpoint}`, `service-exited
+> {service, code, signal}`, `service-stopped`, `service-refused {service, reason}` — there is NO `service-started` (the spawn is
+> queued AFTER the activation entry, and `ctx.service(n).state()` reads `starting` until the probe passes); no event or state carries
+> the token. **(4) THE PORT GRAMMAR IS NOT FR-25's SKETCH.** `port` is `{from:'allocated'}` ONLY — **there is no `token` member**: the
+> substitution string is the fixed literal **`${PORT}`**, replaced in the endpoint and in `args`, with `PORT` added to the env — and
+> allocation is **PER MODULE**, which is the constraint this app measured: TWO modules declare `gnosis` (the engine surface and the
+> retrieval fan-out's), so an allocated `${PORT}` would strand the second declarer and mint a second engine store. The declaration
+> therefore names the fixed endpoint/port, and that is stated at the declaration itself.
+>
+> **WHAT THE ADOPTION FOUND (three DEFECTS, all handed off — nothing in the package was patched).** **D-103 (HIGH)**: the supervisor
+> CAPTURES the ready token (`record.token`) and **injects it NOWHERE** — it is used only to REDACT the log ring — so a module with an
+> authenticated engine cannot call it: measured through the host's own door, `gnosis_sync` answers `sent:0, mirrored:0` and the engine
+> answers **`401 {"code":"unauthenticated"}`** on every route but `/engine/status`. D-596's ruling 2 and `docs/guides/services.md` §2
+> both say the host injects `Authorization: Bearer …`; the implementation does not. **D-104 (MEDIUM)**: the stdio disconnect path calls
+> `app.exit(0)`, which SKIPS `will-quit` — so an engine the host spawned is ORPHANED when the MCP client disconnects (measured: the
+> pid alive after `client.close()`; the same pid gone after a CDP `Browser.close`, which runs the hook). **D-105 (LOW-MEDIUM)**: the
+> host's only operator read is the RENDERER's `services.status()` preload member; there is **no module-facing service read** — the
+> module has `ctx.service(n).state()` + the four events, and the admission refuses any module source naming the preload token, so an
+> authored settings row can show `status/endpoint/code/reason/probe` and NOT `pid`/`digest`/`approval`/`logs`.
+>
+> **WHAT LANDED.** **B — engine-less is a POLICY.** `workspace.policy` gained **`engine:'required'|'optional'`** (DEFAULT
+> `'required'`, the family's shape refuses anything else by name — `policy-invalid: 'policy.engine' must be 'required' or
+> 'optional'`), SURFACED as one more authored control (a knob row `settings-policy-engine`, `settings-policy-engine-required` /
+> `-optional`, painted in place, and the value row grew `· engine: required`; it stands AFTER the value row because growing the pane to
+> hold a third group was measured to push it past the rail, so its guarantee is REACHABILITY — a scrolled `verify:rich` row proves it),
+> audited like the other two knobs (`engine: required →
+> optional`), carried by EVERY record write (`policyRecordOf`), and answered on the shell's `policy-reply` (the corpus asks the SAME
+> pair). The corpus's commit now consults it on the ONE arm that needs it — a prepare answered `unavailable` — and **REFUSES
+> `engine-required`** unless the policy says `optional` or the run DECLARES `PROVIDENT_ALLOW_ENGINE_LESS=1`. Every engine-less battery
+> declares the override and PRINTS it (`verify`, `verify:cascade-persist`, and the corpus-unit arms `INTENT-7`/`COMMIT-5` through one
+> `withEngineLess` wrapper), so the override is visible in the run and never implied by absence. **C — the HOST STARTS THE ENGINE.**
+> `astrographer-gnosis` **2.1.0 → 2.2.0** declares `lifecycle` (`command` `~/.cache/gnosis-local/target/debug/gnosis-server`, `args
+> ['--port','3788']`, `cwd:'userData'`, `ready:{probe:'http', path:'/engine/status', timeoutMs:15000}`, `stop:'sigterm'`,
+> `restart:{max:2, backoffMs:500}`); `npm run verify:engine-lifecycle` (NEW battery) measures, on a FRESH profile with no bridge
+> started by any script, that the host spawns it (pid **2032051**, its parent the app; readiness gate PASS), that the door through it
+> is the 401 above, and that the app's QUIT stops it (pid gone). The PRODUCTION form is the SAME declaration under the operator's
+> field-wise OVERRIDE (D-596's own escape): `command` = this app's interpreter, `args` = `scripts/gnosis-bridge.mjs --port 3788
+> --engine-port=auto --store gnosis-engine-store.json` — the host supervises the ADAPTER (pid **2032495**), the engine is its child
+> (pid **2032583**), the ready gate passes, `gnosis_sync` MIRRORS (`sent:5`), a query answers, and the quit stops BOTH. **D — the
+> OPERATOR'S ROW.** The settings pane authors `settings-engine-service` + `settings-engine-service-value`, fed by the declaring
+> module (`ctx.service('gnosis').state()` + the four `service-*` events, re-emitted as `gnosis-service-state`); D-105 is why the row
+> cannot show the pid/digest/logs and says so. **E — ONE SUPERVISOR OF RECORD.** The bridge STAYS, in two named roles: the host's
+> DECLARED adapter (production, until D-103 is fixed — then the override is deleted and the manifest's own command is the path) and
+> the batteries' TEST-ONLY supervisor (`verify:gnosis` keeps it because it needs a FRESH engine store per run and its own stub
+> provider; the host's spawn is proven by `verify:engine-lifecycle`, which is the row that pins the split).
+>
+> **Census/diffs.** `astrographer-gnosis` **23 tools / 42 leaves** (unchanged: the lifecycle adds no tool — the state rides the bus);
+> `astrographer-corpus` **62 tools / 119 leaves** (unchanged); `astrographer-shell` unchanged in tools (the settings rows are nodes,
+> not tools). Module versions **shell 1.5.0 → 1.6.0**, **corpus 1.11.0 → 1.12.0**, **gnosis 2.1.0 → 2.2.0**. **Rows:** corpus-unit
+> **151 → 154** (INTENT-6 rewritten + INTENT-6b/7/8; the harness plays the shell's policy peer), `verify` **+5** POL1-ENGINE **+3 service-row (`D:`)** (+2 rows
+> widened by the new control), `verify:engine-lifecycle` **9** (NEW: A0–A4, B1a, B1b, B2, B3), `verify:gnosis` unchanged (its policy is the release's REMOTE
+> arm: `mode:'remote'`, endpoint 3788, no spawn). **Gate:** every battery named below, one instance at a time, then `rm -rf profile
+> && npm run check`.
+
 # Feature matrix — Astrographer replicated as modules on the unchanged foundation
 
 > **HUNDRED-AND-FIFTY-THIRD UPDATE `2026-12-20` (`POL1` — authority is CONFIGURABLE, the commit is PREPARED and the act is
@@ -1242,11 +1309,11 @@ no module seam; **FOUNDATION** = retained from the shell, not re-implemented.
 
 | Module | Version | Kind | Owns |
 |---|---|---|---|
-| `astrographer-corpus` | 1.9.0 | full-stack | the durable corpus family, links/tags/folders, the journal address, the `corpus-view` and `cascades` families; the documents, cross-links and history panes; 62 tools / 119 leaves |
+| `astrographer-corpus` | 1.12.0 | full-stack | the durable corpus family, links/tags/folders, the journal address, the `corpus-view` and `cascades` families; the documents, cross-links and history panes; 62 tools / 119 leaves; **the commit consults `workspace.policy.engine` and refuses `engine-required`** |
 | `astrographer-retrieval` | 1.0.0 | full-stack | the query audit root and the search result list; 3 tools / 7 leaves |
-| `astrographer-gnosis` | 1.8.0 | full-stack | the engine service and the four engine panes; 23 tools / 42 leaves (the batch PREVIEW is agent-facing: it writes nothing and adds no pane) |
+| `astrographer-gnosis` | 2.2.0 | full-stack | the engine service — **declared with `lifecycle`** (`0.4.0`/FR-25: the HOST starts it) — and the four engine panes; 23 tools / 42 leaves (the lifecycle adds no tool: the service state rides the module bus to the settings row) |
 | `astrographer-template` | 1.2.0 | full-stack | the durable template record and its pane; 6 tools / 6 leaves |
-| `astrographer-shell` | 1.4.0 ⟨CORRECTED `2026-12-20`: the artifact reads 1.4.0⟩ | full-stack (thin) | the `workspace`/`private`/`session` families (the mode's ONE writer), the settings and search panes, the tab/landing wiring; no tools of its own |
+| `astrographer-shell` | 1.6.0 | full-stack (thin) | the `workspace`/`private`/`session` families (the mode's ONE writer), the settings and search panes, the tab/landing wiring; no tools of its own |
 | `provident-stage` | 1.4.0 ⟨CORRECTED `2026-12-20`: the artifact reads 1.4.0⟩ | generic, reusable | the stage shell: title/summary/mode line/status, the page frame, the mode routing, the editors' authored arms, the document receipt. **No undo/redo** (never a stage capability; DECIDED 2026-12-15); 6 tools / 6 leaves |
 | `provident-editor-markdown` | 1.1.1 | generic, reusable | the markdown surface (rendered + source arm); owns no data; 2 tools / 2 leaves |
 | `provident-editor-html` | 1.2.0 ⟨CORRECTED `2026-12-20`: the artifact reads 1.2.0⟩ | generic, reusable | the html surface (rendered + source + read arm), the sanitizer's OWNER; 2 tools / 2 leaves |
@@ -1413,6 +1480,26 @@ agent-facing, so a field is SURFACED when the same quantity is on screen from it
 | `cascade_*` | the history pane: `corpus-cascade-state` (state + item count), `corpus-cascade-slot-<0..11>`, and the `corpus-cascade-commit`/`corpus-cascade-rollback` controls (`app.call`, declared in `requests`) |
 | `cascades` (family) | NON-UI: the bundle table is the module's own durable record; an agent's write answers `read-only` |
 | `rag_impact.counts`/`.path`/`.truncated`/`.directions` | NON-UI: the pane paints reason + title per row; the counts, the chain and the direction set are the agent's answer |
+
+### 2a(iv). The SERVICE LIFECYCLE's fields and words (`provident-electron@0.4.0` adoption, `2026-12-20`) — every new one has a ruling
+
+`lifecycle` is manifest data, `engine` is a `workspace` member, and the service's state/refusals are the HOST's words. §2a's rule
+applies to all of them.
+
+| field / word | surface / ruling |
+| --- | --- |
+| `lifecycle` (manifest `services[]`) | NON-UI — **a DECLARATION**, admitted as data by the host (`service-lifecycle-malformed:<field>` on a bad member) and visible in `module.list`'s capabilities; it adds no control of its own. `command` absolute (`~`-rooted allowed, expanded by the host), `args` (with the fixed `${PORT}` literal when a port is allocated), `cwd` ∈ `app|userData|module`, `ready` (`http`/`stdout`, bounded), `stop`, `restart`, `port`. **The declaration is not consent**: the operator's enable is |
+| `provident-services.json` (`enabled` + `approved`) | NON-UI — **THE OPERATOR'S ACT** (`<userData>/provident-services.json`, 0600, read once at boot). Enabling is `enabled:true` AND `approved` = the **effective-config digest** (manifest merged with the override, its checks and — for a redirect — mode/endpoint/prefix/headers/auth-key/methods). Captured here by `scripts/lib.mjs`'s `approveService` from the HOST's own logged digest |
+| `approval-required` (state) | **SURFACED** — the settings row names it (`settings-engine-service`'s `props.data-state`; its value row `settings-engine-service-value` carries the sentence); the host ALSO logs `service-approval-required` with the expected digest (`1`). The module activates; the service does not start; every call refuses `service-approval-required` |
+| `engine` (`workspace.policy`) | **SURFACED** — one authored control: the knob row `settings-policy-engine` (`data-knob:"engine"`, `data-value` stating the standing word) and the options `settings-policy-engine-required` / `-optional` (`is-selected` painted in place). It stands AFTER the policy value row, which keeps naming the two approval knobs (`session: … · agent: …`): the value row's height is what the pane's first-viewport budget is measured in, and a third member wrapped it past the fold. DEFAULT `'required'` for an ABSENT member; audited (`engine: <from> → <to>`) |
+| `policy-invalid` (engine arm) | NON-UI — **a REFUSAL WORD** — `'policy.engine' must be 'required' or 'optional'`, asked at all THREE addresses the data route accepts (`['workspace']`, `['workspace','policy']`, `['workspace','policy','engine']`); the PANE's own arm refuses with `policy-invalid: 'engine' must be 'required' or 'optional'` (the bare knob). The standing word survives |
+| `engine-required` | NON-UI — **a REFUSAL WORD** — the corpus's commit, when no mirror owner answered the prepare and the policy says `required` (or answered nothing, whose default is `required`) and `PROVIDENT_ALLOW_ENGINE_LESS !== '1'`. It carries `policy:{engine, answered}` + `override:'PROVIDENT_ALLOW_ENGINE_LESS'` and writes NOTHING (no corpus write, no journal row, no bundle state change) |
+| `PROVIDENT_ALLOW_ENGINE_LESS=1` | NON-UI — **an ENVIRONMENT OVERRIDE a battery DECLARES**, printed in the run (`··  PROVIDENT_ALLOW_ENGINE_LESS=1 is DECLARED for …`) |
+| `service-ready` / `service-exited` / `service-stopped` / `service-refused` | NON-UI — **the host's events** on the DECLARING module's bus (`{service, endpoint}` / `{service, code, signal}` / `{service}` / `{service, reason}`). No `service-started`, no token |
+| `ctx.service(n).state()` | **SURFACED** (indirectly) — the anonymous view `{status, endpoint?, code?, reason?, probe?}`: `status` ∈ `stopped|starting|ready|exited|refused|approval-required|unreachable`, `endpoint?`, `code?`, `reason?`, `probe?`. The settings row paints exactly these words |
+| `settings-engine-service` (+ `-value`) | **SURFACED** — the operator's row beside the policy controls: `state: <status> · probe: <probe> · <endpoint> · <reason> · exit <code>`, painted in place by the shell from `module:astrographer-gnosis.gnosis-service-state`; `data-state` carries the bare status for an agent's read. `pid`/`digest`/`approval`/`logs` are NOT reachable from a module (D-105) |
+| `service-disabled` / `service-not-ready` / `service-unreachable` | NON-UI — **the DOOR's refusals** (a lifecycle with no operator entry does not start; a request before ready names the probe it waited on; a remote that fails its probe is `unreachable`). The gnosis panes paint the refusal word they get |
+| `mode:'remote'` (override) | NON-UI — **the operator's REDIRECT**: no process, the effective endpoint per request, unchanged paths/methods; this app's `verify:gnosis` uses it to point the module at the battery's own bridge |
 
 ### 2a(ii). The POLICY, the PREPARE and the INTENT (`POL1`, `2026-12-20`) — every new field and word has a ruling
 

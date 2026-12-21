@@ -37,11 +37,16 @@ async function boot() {
   const { Client } = await sdkImport('client/index.js')
   const { StdioClientTransport } = await sdkImport('client/stdio.js')
   const stderr = []
+  // **THE ENGINE-LESS OVERRIDE IS DECLARED, NEVER IMPLIED (B, 2026-12-20)**: this battery commits with NO engine, and the
+  // corpus's commit now REFUSES `engine-required` by default (`workspace.policy.engine`). The override is the battery's own act
+  // and it is printed, so the run itself says which arms are engine-less.
+  process.env.PROVIDENT_ALLOW_ENGINE_LESS = '1'
+  console.log('  ··  PROVIDENT_ALLOW_ENGINE_LESS=1 is DECLARED for this battery (the engine-less deployment is an explicit act)')
   const transport = new StdioClientTransport({
     command: electronBinary(),
     args: [ROOT, `--provident-user-data=${PROFILE}`, '--app-namespace=rag', '--mcp-transport=stdio'],
     cwd: ROOT,
-    env: { ...process.env },
+    env: { ...process.env, PROVIDENT_ALLOW_ENGINE_LESS: '1' },
     stderr: 'pipe',
   })
   transport.stderr?.on('data', (chunk) => {

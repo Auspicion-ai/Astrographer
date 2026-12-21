@@ -1,5 +1,43 @@
 # Astrographer — Pending / Parked / Speculative
 
+### PARKED `2026-12-20` (the `0.4.0` adoption) — the ENGINE'S SERVICE ROW cannot show the pid, the approval digest or the log ring: `provident-electron@0.4.0` exposes them to the RENDERER only
+
+**The fact (measured, `app/DEFECTS.md` D-105).** The supervisor holds a `ServiceStatusRecord` per service — `state`, `mode`,
+`endpoint`, `pid`, `exitCode`, `reason`, `probe`, `digest`, `approval`, `logs` — and publishes it at the preload's
+`services.status()` (`IPC_SERVICE_STATUS`). A MODULE cannot reach that read: the main-half ctx has `ctx.service(name).state()` (five of
+the ten members), the module bus carries no service record, and the admission refuses any module source naming the preload token
+(measured this pass: a COMMENT spelling it refused the whole `astrographer-gnosis` module at boot). This deployment's UI rule says every
+control is AUTHORED provident data, so the row that stands (`settings-engine-service` +
+`settings-engine-service-value`) paints exactly the five reachable members and says what it cannot say.
+
+**Parked, with the ask filed:** `app/foundation-requests/FR-26-service-token-and-status.md` §3 offers three shapes (a
+`ctx.services.status()` member, a `service-status` event on the declaring module's bus, or a host-owned settings section that paints
+its own rows). The pid/digest/logs row lands when one of them does — until then it would be an invention, and an invented operator read
+is worse than a narrow one.
+
+### PARKED `2026-12-20` (the `0.4.0` adoption) — the ENGINE'S TOKEN: the host captures the credential and injects it nowhere, so this app keeps a consumer-side adapter until D-103 lands
+
+**The fact.** `app/DEFECTS.md` D-103 / `foundation-requests/FR-26-service-token-and-status.md` §1: `provident-electron@0.4.0`'s
+supervisor captures the ready token (`stdout` probe + `prefix`) and uses it only for LOG REDACTION; the door sends an override's vault
+credential or nothing. Measured through the host's own door: `gnosis_sync` `sent:0, mirrored:0`, the engine answering `401
+unauthenticated` on every route but `/engine/status`.
+
+**What stands meanwhile (decided this pass, stated in `FOUNDATION-UPDATE` 155th and `SPEC-batched-commit` §14.2).** The manifest keeps
+FR-25's declaration (the engine binary, absolute, `${PORT}`-free because two modules declare the service) and the PRODUCTION path is the
+same declaration under the operator's field-wise OVERRIDE (`command` = this app's interpreter, `args` =
+`scripts/gnosis-bridge.mjs --port 3788 --engine-port=auto --store gnosis-engine-store.json`). The adapter is therefore the host's DECLARED
+service process — one supervisor of record — while `verify:gnosis` keeps it in its TEST-ONLY role (a fresh engine store per run) — the SPLIT is stated here and in
+`SPEC-batched-commit` §14.2, and `npm run verify:engine-lifecycle` pins the half that matters: the HOST'S spawn is the production path
+(it starts no bridge of its own, and the declared form is measured end to end). **The override is deleted when the host injects the captured token**; nothing else changes.
+
+### PARKED `2026-12-20` (`provident-electron@0.4.0`) — NO in-app APPROVAL for a service: the enable is a 0600 file plus a logged digest
+
+**The fact.** The release's own OWED row says 0.4.0's approval is *"the policy file plus the logged/status digest, read at boot"* — there
+is no settings surface that writes `provident-services.json` and no diff view for an `approval-required` service. This app's tooling
+captures the host's OWN digest (`scripts/lib.mjs`'s `approveService`: boot once with `enabled` and no digest, read the logged value,
+write it) rather than re-implementing it, which is the honest consumer-side shape until the UI lands. **What would close it:** the
+settings row gains an approve action that writes the digest the host logs (and a diff of the effective config, `D-598`).
+
 ### PARKED `2026-12-20` (`POL1`) — the POLICY RECORD is `module+agent`, so an AGENT can write it (the ceiling holds; the change is audited)
 
 **The fact.** `workspace` is declared `authority:'module+agent'` (the agent's data route may write it — S1's measured behaviour), and
@@ -25,7 +63,9 @@ beside an agent AND a module tool mutates state a guest must not touch. Consumer
 
 ### PARKED `2026-12-20` (`batch-preview-1`) — WHO MAY APPROVE (`SPEC-batched-commit` §4.4): the engine records `caller` + `authorship` and performs NO policy check, so the module refuses the op and the transport refuses the commit body until the rule exists
 
-**The refusal is shipped; the DECISION is not.** `gnosis_batch_preview` refuses `{method:'approveFact'}` in its LOCAL ops table
+**SUPERSEDED `2026-12-20` by `POL1` (`SPEC-batched-commit` §10.1):** who may approve IS decided (the `workspace.policy` record + the
+declarative ceiling) and `approval-deferred` no longer exists — the row is kept as filed. **The refusal was shipped at the time; the
+DECISION was not.** `gnosis_batch_preview` refused `{method:'approveFact'}` in its LOCAL ops table
 (`approval-deferred`) and never returns an attestation member, and this deployment's bridge refuses any `/batch` body whose `payload.dryRun` is
 not `true` (`bridge_commit_refused`) — so the unrevocable, unattributable record §4.4 describes cannot be written through this app's batch
 surface at ANY layer today. **What is undecided:** who may approve — which caller string, which `authority` token, and whether a tokenless local

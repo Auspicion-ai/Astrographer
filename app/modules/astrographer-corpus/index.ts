@@ -1067,6 +1067,67 @@ const entry = `function (ctx) {
   // engine, rebuild the write set), and the bundle stays \`committing\` so the act cannot be quietly repeated.
   var COMMIT_KIND = 'batch-commit';
   var COMMIT_TIMEOUT_MS = 12000;
+  // **THE ENGINE LEG IS A POLICY BEFORE IT IS A TRANSPORT (B, 2026-12-20).** The shell owns \`workspace.policy\`; the corpus
+  // reads it over the bus (the same ask the gnosis module makes) ONLY on the arm that needs it — the prepare answered
+  // \`unavailable\` (no mirror owner). With \`engine:'required'\` (the DEFAULT for an absent member) the commit REFUSES
+  // \`engine-required\` instead of landing the corpus leg alone; \`'optional'\` keeps the engine-less deployment lawful, and the
+  // battery-only override \`PROVIDENT_ALLOW_ENGINE_LESS=1\` makes the engine-less run visible in the run itself.
+  // THE MODULE SPELLS ITS OWN NAMESPACED NAME (the bus does not prefix an emit): this is the ask the shell answers.
+  var POLICY_REQUEST = 'module:astrographer-corpus.policy-request';
+  var POLICY_REPLY = 'module:astrographer-shell.policy-reply';
+  var POLICY_ASK_TIMEOUT_MS = 1500;
+  var policySeq = 0;
+  var policyPending = {};
+  // THE OVERRIDE IS READ, NOT IMPLIED: an ABSENT variable and a variable set to anything but \`1\` are both "not overridden".
+  function engineLessAllowed() {
+    try {
+      return typeof process !== 'undefined' && process !== null && process.env && process.env.PROVIDENT_ALLOW_ENGINE_LESS === '1';
+    } catch (error) { return false; }
+  }
+  function policyEngineAsk() {
+    policySeq += 1;
+    var requestId = 'engine-policy-' + String(policySeq) + '-' + EPOCH;
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        delete policyPending[requestId];
+        // NO ANSWER IS NOT A LICENCE: the default stands, and the refusal names the silence.
+        resolve({ engine: 'required', answered: false });
+      }, POLICY_ASK_TIMEOUT_MS);
+      policyPending[requestId] = function (value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        delete policyPending[requestId];
+        resolve(value);
+      };
+      try {
+        ctx.events.emit(POLICY_REQUEST, { requestId: requestId }, { quiet: true });
+      } catch (error) {
+        settled = true;
+        clearTimeout(timer);
+        delete policyPending[requestId];
+        resolve({ engine: 'required', answered: false });
+      }
+    });
+  }
+  try {
+    ctx.events.on(POLICY_REPLY, function (event) {
+      var data = event && event.data ? event.data : null;
+      if (data === null || typeof data !== 'object') return;
+      if (typeof data.requestId !== 'string' || data.requestId === '') return;
+      var settle = policyPending[data.requestId];
+      if (typeof settle !== 'function') return;
+      var policy = data.policy !== null && typeof data.policy === 'object' && Object.prototype.toString.call(data.policy) !== '[object Array]' ? data.policy : null;
+      // A MALFORMED ANSWER IS THE DEFAULT, not an \`'optional'\`: the shell's shape refuses such a record, so a reply the corpus
+      // cannot honour is the same fact as no reply at all.
+      settle({ engine: policy !== null && policy.engine === 'optional' ? 'optional' : 'required', answered: true });
+    });
+  } catch (error) {
+    ctx.log('policy', 'engine-policy subscription refused: ' + String(error));
+  }
   var commitSeq = 0;
   var commitPending = {};
   function preparePreparedReceipt(value) {
@@ -2067,7 +2128,24 @@ const entry = `function (ctx) {
       // needs no engine stands — and the receipt says the engine leg is outstanding (\`prepared.unavailable\`), which is exactly
       // what \`externalPending\` already means. A sync the ENGINE refused is \`sync-failed\` and refuses, as decided.
       if (answer.unavailable === true) {
-        return { prepared: { documents: 0, durationMs: answer.prepared.durationMs, conflicts: answer.prepared.conflicts, unavailable: true }, coordinates: [], unavailable: true };
+        return policyEngineAsk().then(function (held) {
+          // **THE OPERATOR'S POLICY DECIDES, AND THE OVERRIDE IS NAMED IN THE RUN** (B): \`engine:'required'\` refuses the
+          // corpus-leg-alone commit; the battery-only env makes an engine-less run an EXPLICIT act rather than an absence.
+          if (held.engine !== 'optional' && !engineLessAllowed()) {
+            return { refusal: {
+              status: 'refused',
+              reason: 'engine-required',
+              cascadeId: bundle.id,
+              policy: { engine: held.engine, answered: held.answered === true },
+              override: 'PROVIDENT_ALLOW_ENGINE_LESS',
+              // **THE SENTENCE STATES THE BOUNDARY HONESTLY** (adversarial fix): this arm is the one where NO MIRROR OWNER EXISTS — the
+              // corpus leg has not been written yet. It is not a guarantee about a live-then-dead engine: by design (10.2/10.3) the corpus leg
+              // is durable BEFORE the engine is asked, so that case is the engine leg's own refusal, not this one.
+              message: 'no mirror owner answered the prepare, and \`workspace.policy.engine\` is ' + (held.answered ? "'required'" : "'required' (the shell answered no policy, so the default stands)") + ': this deployment does not commit the corpus leg alone. Set the policy to \`optional\` (Settings · Engine), or declare \`PROVIDENT_ALLOW_ENGINE_LESS=1\` for an engine-less run',
+            } };
+          }
+          return { prepared: { documents: 0, durationMs: answer.prepared.durationMs, conflicts: answer.prepared.conflicts, unavailable: true }, coordinates: [], unavailable: true, enginePolicy: held.engine };
+        });
       }
       // **THE DEFERRED SET IS SCOPED TO WHAT THIS COMMIT WRITES** (an item the operator excluded must not refuse the commit):
       // target-not-mirrored survives the sync only when preparation genuinely could not express it, and broken-link-skipped
@@ -3711,7 +3789,7 @@ const manifest: AppModuleManifest = {
   // refusal becomes PER ITEM: an item preparation could not express carries `state:'deferred'`, `cascade_commit` refuses it by name
   // (`cascade-item-deferred`), and the pane's Commit filter skips it. No new tool, no new pane, no new event; one new kind on the
   // existing pair, four new words and three new members on the commit's answer.
-  version: '1.11.0',
+  version: '1.12.0',
   // THE DEPENDENCY EDGE THE MENU CONTRIBUTION NEEDS (C-6/CH-185): a module may inject items into the 'menus' pane's slots
   // only when it requires 'menus', and the item's role must be one of its OWN declared tools.
   requires: { modules: [{ name: 'menus', versionRange: '>=1' }] },

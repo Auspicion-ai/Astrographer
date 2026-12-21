@@ -45,6 +45,18 @@ const factory = new Function('return (' + artifact.entry + ')')()
 const short = (value, size = 240) => JSON.stringify(value ?? null).slice(0, size)
 
 const tick = async (turns = 4) => { for (let i = 0; i < turns; i += 1) await new Promise((done) => setTimeout(done, 0)) }
+// **THE ENGINE-LESS OVERRIDE IS DECLARED, NEVER IMPLIED (B, 2026-12-20)**: an arm that commits with no engine sets
+// `PROVIDENT_ALLOW_ENGINE_LESS=1` for its OWN scope and PRINTS it, so the run itself says which arms are engine-less. The
+// module reads the variable at the call, so the wrapper is enough.
+async function withEngineLess(label, body) {
+  const declared = process.env.PROVIDENT_ALLOW_ENGINE_LESS
+  process.env.PROVIDENT_ALLOW_ENGINE_LESS = '1'
+  console.log(`  ··  PROVIDENT_ALLOW_ENGINE_LESS=1 is DECLARED for ${label} (the engine-less arm is an explicit act)`)
+  try { return await body() } finally {
+    if (declared === undefined) delete process.env.PROVIDENT_ALLOW_ENGINE_LESS
+    else process.env.PROVIDENT_ALLOW_ENGINE_LESS = declared
+  }
+}
 function deferred() {
   const box = {}
   box.promise = new Promise((resolve, reject) => { box.resolve = resolve; box.reject = reject })
@@ -76,6 +88,11 @@ function createHarness(options = {}) {
   const chunkRequests = []
   const CHUNK_REQUEST = 'module:astrographer-corpus.chunk-impact-request'
   const CHUNK_REPLY = 'module:astrographer-gnosis.chunk-impact-reply'
+  // THE SHELL'S POLICY PAIR (B): the corpus's ask and the shell's answer, heard on the module bus.
+  const POLICY_REQUEST = 'module:astrographer-corpus.policy-request'
+  const POLICY_REPLY = 'module:astrographer-shell.policy-reply'
+  const policyAsks = []
+  const policyPeerRef = { value: options.policyPeer === undefined ? 'required' : options.policyPeer }
   const chunkPeer = options.chunkPeer === undefined ? 'unavailable' : options.chunkPeer
   // **THE MIRROR OWNER'S ANSWER TO PHASE 0 (`SPEC-batched-commit` §10.2).** The prepare ask rides the same pair with
   // `kind:'batch-preview'`; the harness is `astrographer-gnosis` here. The default (this harness's engine-free world) is
@@ -126,6 +143,18 @@ function createHarness(options = {}) {
   const reply = (payload) => deliver(CHUNK_REPLY, payload)
   function emit(name, data, meta) {
     events.push({ name, data, meta })
+    // **THE ENGINE POLICY'S ASK (`B`)**: the corpus asks the shell what `workspace.policy.engine` says ONLY on the arm that
+    // needs it (a prepare answered `unavailable`). The harness plays the shell: `policyPeer` is the policy object it answers
+    // (`'required'` default), `'none'` withholds the answer (the corpus's 1500 ms clock, and its default), and the reply rides
+    // the shell's own reply event exactly as the live shell's does.
+    if (name === POLICY_REQUEST) {
+      policyAsks.push(data)
+      if (policyPeerRef.value !== 'none') {
+        const engine = policyPeerRef.value === 'optional' ? 'optional' : 'required'
+        setTimeout(() => { deliver(POLICY_REPLY, { requestId: data.requestId, status: 'answered', policy: { approval: { requireSession: true, agentMayApprove: 'propose' }, engine } }) }, 0)
+      }
+      return
+    }
     if (name !== CHUNK_REQUEST) return
     // PHASE 0's ask is the same pair with its own discriminator: it is answered by the MIRROR's owner, and it is counted
     // apart from the chunk asks (so "the corpus never asks twice" is a number, not an impression).
@@ -329,6 +358,9 @@ function createHarness(options = {}) {
     // one that clears the cache), so the rule is deterministic here rather than only measurable live.
     deliverEvent: (name, data) => deliver(name, data),
     chunkEventName: () => CHUNK_REQUEST,
+    // **THE POLICY'S OWN WINDOW (B)**: every engine-policy ask in order, and the peer the shell plays.
+    policyAsks: () => policyAsks.slice(),
+    setPolicyPeer: (peer) => { policyPeerRef.value = peer },
   }
 }
 
@@ -1661,7 +1693,10 @@ async function scenarioCommitIntent() {
         && (await reborn.call('rag_health', {}))?.revision === (await reborn.call('rag_health', {}))?.revision,
       short({ answer: again, state: afterAgain?.state ?? null }))
   }
-  // (c) THE MIRROR OWNER WITH NO STORE: the corpus leg commits and the receipt says the engine leg is outstanding.
+  // (c) THE ENGINE IS A POLICY BEFORE IT IS A TRANSPORT (B, 2026-12-20): the mirror owner with no store used to commit the
+  // corpus leg alone. With `workspace.policy.engine` absent (the default `'required'`) the commit now REFUSES
+  // `engine-required`; the OPERATOR's `'optional'` — or a run that declares `PROVIDENT_ALLOW_ENGINE_LESS=1` — is what admits
+  // the engine-less commit, and the override is printed in this run so it is never implied by absence.
   {
     const h = createHarness({
       durableText: DURABLE_TEXT,
@@ -1677,10 +1712,58 @@ async function scenarioCommitIntent() {
     })
     await h.settle(SETTLED)
     const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const writesBefore = h.cascadeWrites().length
     const committed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the engine is absent, not refusing' }] })
-    check('INTENT-6: a mirror owner with NO STORE is absent (not refusing) — the corpus leg commits (D-79 survives) and the receipt says the engine leg is outstanding (`prepared.unavailable`)',
+    const refused = committed
+    check('INTENT-6: with NO ENGINE the default policy (`engine` absent ⇒ `required`) REFUSES `engine-required` — the corpus leg does NOT commit alone, and the refusal names the policy and the override',
+      refused?.status === 'refused' && refused?.reason === 'engine-required' && refused?.policy?.engine === 'required' && refused?.override === 'PROVIDENT_ALLOW_ENGINE_LESS',
+      short({ answer: refused }))
+    check('INTENT-6b: the refused commit left the corpus where it was (a refusal before the apply appends no write) and asked the shell for the policy exactly once',
+      (await h.call('rag_health', {}))?.revision === 1 && h.policyAsks().length === 1 && h.cascadeWrites().length === writesBefore,
+      short({ revision: (await h.call('rag_health', {}))?.revision ?? null, asks: h.policyAsks().length, writes: h.cascadeWrites().length, before: writesBefore }))
+  }
+  // (c2) THE OVERRIDE, DECLARED IN THE RUN: `PROVIDENT_ALLOW_ENGINE_LESS=1` is the ONE escape, and it is a battery's act.
+  await withEngineLess('INTENT-7', async () => {
+    const h = createHarness({
+      durableText: DURABLE_TEXT,
+      preparePeer: (ask) => ({
+        status: 'answered',
+        unavailable: true,
+        unavailableReason: 'the engine is not there',
+        coordinates: [],
+        unmirrored: (ask.documents ?? []).slice(),
+        prepared: { documents: 0, durationMs: 0, conflicts: [] },
+        sync: { attempted: false, unavailable: true, documents: 0, deadlineMs: 4000, deadlineHit: false, sent: 0 },
+      }),
+    })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const committed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the engine is absent, and this run says so' }] })
+    check('INTENT-7: with `PROVIDENT_ALLOW_ENGINE_LESS=1` DECLARED the engine-less commit proceeds (D-79 survives) — the corpus leg lands and the receipt says the engine leg is outstanding (`prepared.unavailable`)',
       committed?.status === 'committed' && committed?.prepared?.unavailable === true && committed?.committed === 1,
       short({ answer: committed }))
+  })
+  // (c3) THE OPERATOR'S OWN WORD: `engine:'optional'` in the policy needs no environment at all.
+  {
+    const h = createHarness({
+      durableText: DURABLE_TEXT,
+      policyPeer: 'optional',
+      preparePeer: (ask) => ({
+        status: 'answered',
+        unavailable: true,
+        unavailableReason: 'the engine is not there',
+        coordinates: [],
+        unmirrored: (ask.documents ?? []).slice(),
+        prepared: { documents: 0, durationMs: 0, conflicts: [] },
+        sync: { attempted: false, unavailable: true, documents: 0, deadlineMs: 4000, deadlineHit: false, sent: 0 },
+      }),
+    })
+    await h.settle(SETTLED)
+    const bundle = bundleOf(await h.call('cascade_create', { documentId: 'home' }))
+    const committed = await h.call('cascade_commit', { cascadeId: bundle?.id, writes: [{ documentId: 'architecture', body: 'the operator said optional' }] })
+    check("INTENT-8: `workspace.policy.engine: 'optional'` admits the engine-less commit with NO override in the environment (the operator's word is the licence)",
+      committed?.status === 'committed' && committed?.prepared?.unavailable === true && process.env.PROVIDENT_ALLOW_ENGINE_LESS !== '1',
+      short({ answer: committed, env: process.env.PROVIDENT_ALLOW_ENGINE_LESS ?? '(unset)' }))
   }
 }
 
@@ -1872,8 +1955,8 @@ async function scenarioCommitEngineLeg() {
       short({ answer: again }, 400))
   }
   // (e) THE ENGINE-LESS DEPLOYMENT: the mirror owner has no store, so it is ABSENT (not refusing) — the corpus leg commits,
-  // the receipt names the outstanding engine leg, and the corpus asks the engine NOTHING.
-  {
+  // the receipt names the outstanding engine leg, and the corpus asks the engine NOTHING. The arm DECLARES the override.
+  await withEngineLess('COMMIT-5', async () => {
     const h = createHarness({
       durableText: DURABLE_TEXT,
       preparePeer: (ask) => ({
@@ -1893,7 +1976,7 @@ async function scenarioCommitEngineLeg() {
       committed?.status === 'committed' && committed?.prepared?.unavailable === true && committed?.committed === 1
         && committed?.engineReceipt === undefined && h.commitAsks().length === 0,
       short({ answer: committed, asks: h.commitAsks().length }))
-  }
+  })
 }
 
 // ---- THE DEFERRED SET, PER ITEM (`SPEC-batched-commit` §8 (d), §13 AS BUILT) ------------------------------------------

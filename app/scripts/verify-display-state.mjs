@@ -201,7 +201,17 @@ try {
   // THE PAINT IS DRIVEN, NOT WAITED FOR: a device-metrics override RESIZES the window, which is the foundation's own layout
   // trigger (`reDriveTileLayout` → `driveLayoutRegions`), and the tile plan then writes the stage's exact flex basis — so the
   // paint's own output is the witness that the turn ran (a row that cannot see the paint must not claim a reading, D-43).
-  const stageStyle = () => evaluate(`(() => { const el = document.getElementById('stage'); return el === null ? null : String(el.getAttribute('style') || '') })()`)
+  // **THE PAINT'S WITNESS IS THE STAGE'S OWN GEOMETRY AS WELL AS ITS STYLE** (measured correction, this pass): the tile plan re-drives
+  // on a window resize and writes the stage's flex basis, so a STYLE-string change was the witness. That proxy is fragile — a plan whose
+  // written style is identical at two widths (it became so when the settings pane's content grew a third knob group) leaves the style
+  // untouched while the paint plainly ran. The claim this row makes is "the paint ran and the page stayed ON SCREEN", so the witness is
+  // now the paint's own OUTPUT: the stage's width followed the window, or its style changed.
+  const stageStyle = () => evaluate(`(() => {
+    const el = document.getElementById('stage')
+    if (el === null) return null
+    const box = el.getBoundingClientRect()
+    return { style: String(el.getAttribute('style') || ''), width: Math.round(box.width) }
+  })()`)
   const pageBox = (id) => evaluate(`(() => {
     const el = document.getElementById(${JSON.stringify(id)})
     if (el === null) return null
@@ -217,7 +227,7 @@ try {
     let paintRan = false
     for (let attempt = 0; attempt < 40; attempt += 1) {
       styleAfter = await stageStyle()
-      if (styleAfter !== styleBefore) { paintRan = true; break }
+      if (styleAfter !== null && styleBefore !== null && (styleAfter.style !== styleBefore.style || styleAfter.width !== styleBefore.width)) { paintRan = true; break }
       await sleep(150)
     }
     samples.push({ width, paintRan, stage: styleAfter, page: await pageBox('stage-doc'), workspace: await pageBox('stage-workspace') })

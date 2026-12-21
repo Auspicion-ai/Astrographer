@@ -1,5 +1,47 @@
 # Astrographer → Provident Development Agent — Feature-Request Handoff
 
+## `2026-12-20` — `provident-electron@0.4.0` ADOPTED (FR-25's lifecycle): three NEW items for the foundation (FR-26), and FR-25 marked CONSUMED
+
+**To the foundation:** the app adopted `0.4.0` the day it published (`^0.4.0`, `npm i`, `npm run deploy` from the published package;
+the composed runtime states 0.4.0). The lifecycle WORKS — `npm run verify:engine-lifecycle` measures the host spawning the declared
+engine on a fresh profile (pid **2032051**, its parent the app), the `/engine/status` readiness gate passing, and the app's quit stopping
+it. Three gaps were MEASURED while doing it, and they are filed as **`app/foundation-requests/FR-26-service-token-and-status.md`**:
+
+1. **D-103 (HIGH) — the ready token is captured and INJECTED NOWHERE.** The supervisor reads the engine's framed credential into
+   `record.token` and uses it only to redact the log ring; the request path sends an override's vault credential or nothing. Measured
+   through the host's own door: `gnosis_sync` `sent:0, mirrored:0`, and the engine answers
+   `401 {"code":"unauthenticated"}` on every route but `/engine/status`. That contradicts `D-596`'s ruling 2 AND
+   `docs/guides/services.md` §2 (*"The host **injects** that token"*). **Ask:** inject `Authorization: Bearer <captured>` when no
+   override `auth` stands; an override wins; rows per arm.
+2. **D-104 (MEDIUM) — one quit path skips the stop.** The stdio disconnect arm calls `app.exit(0)`, which runs neither `before-quit`
+   nor `will-quit`, so a host-spawned service is ORPHANED when the MCP client disconnects (measured: pid alive after `client.close()`;
+   the same boot quit through CDP `Browser.close` stops it). **Ask:** route that arm through `app.quit()` (or await the stop first).
+3. **D-105 (LOW-MEDIUM) — the service state is a RENDERER read.** `services.status()` carries the full record (pid/digest/approval/
+   logs) and a MODULE cannot reach it: the main-half ctx has `ctx.service(n).state()` (five of the ten members), the bus carries no
+   service record, and the admission refuses a module source naming the preload token (measured: a comment spelling it refused the whole
+   module at boot). **Ask (one of):** a `ctx.services.status()` member, a `service-status` bus event, or a host-owned settings section.
+
+**Also owed to us (the release's own OWED row already names it):** an in-app APPROVAL write. Today the enable is a 0600 file plus the
+logged digest read at boot, and this app therefore captures the host's OWN digest (`scripts/lib.mjs`'s `approveService`) rather than
+re-implementing the digest — a second authority over a value the host owns would be worse than a slow operator act.
+
+**Nothing was patched in the package.** All three are in `app/DEFECTS.md` with their reproduction, the parked members are in
+`docs/pending.md`, and the as-built state is `app/FEATURE-MATRIX.md` §2a(iv) + the hundred-and-fifty-fifth `FOUNDATION-UPDATE` entry +
+`app/SPEC-batched-commit.md` §14.
+
+**The gate's counts (this pass's own runs).** typecheck clean · `verify:paths` 24/24 · `verify:corpus-unit` **154/154** ·
+`verify:gnosis-unit` **57/57** · `verify` — **ALL CHECKS PASSED** in the final `rm -rf profile && npm run check` (exit 0); an earlier run read 889 rows with four
+red, all four D-92's profile-history search-count class · `verify:auth` 21 ·
+`verify:release` 44 · `verify:cascade-persist` 10 · `verify:event` 15 · `verify:template` 14 · `verify:gnosis` (the release's REMOTE
+redirect to the battery's own bridge) · `verify:engine-lifecycle` **9/9** · `verify:panes` 4 · `verify:display` 11 · `verify:rich`
+(the pane STAYS 380 px — growing it was measured to push it past the rail, so the engine control stands after the policy value row
+and its reachability is proven by a scrolled live row; the value row keeps naming the two approval knobs, and the engine word lives on
+its own knob row's `data-value`).
+
+**FR-25 is CONSUMED** (`app/foundation-requests/FR-25-service-lifecycle.md`): the grammar, the supervisor, the enable/approval record,
+the events and the remote redirect all landed, and the app declares + proves them. What it does not yet carry is FR-26's token.
+
+
 ## `2026-12-18` — P30 handoff: `provident-electron@0.3.0` (prepared, not published) and the four rows it closed
 
 **To the foundation:** (1) **D-93** — the `0.3.0` release note should state that it SUPERSEDES `0.2.2` and name that release's three

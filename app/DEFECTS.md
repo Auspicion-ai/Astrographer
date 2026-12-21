@@ -5,6 +5,70 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-103 — **HIGH** (`provident-electron@0.4.0`, FR-25's SUPERVISOR): the ready token is CAPTURED and **INJECTED NOWHERE** — a host-spawned authenticated engine cannot be called, so the lifecycle's whole point (the engine the host starts is the engine the module uses) is unreachable (**OBSERVED, HANDED OFF; nothing in the package patched**)
+
+**STATUS `2026-12-20` — OBSERVED AND HANDED OFF (`foundation-requests/FR-26-service-token-and-status.md`).** Symptom: with the manifest's
+own `lifecycle` approved (`provident-services.json`), the host spawns `gnosis-server`, the `/engine/status` readiness gate passes, and
+every module call through the service door is answered by the engine **`401 {"code":"unauthenticated","message":"the transport token
+was not accepted"}`** — `gnosis_sync` mirrors NOTHING (`sent:0, mirrored:0`), `gnosis_document_list` refuses, the wiki is never
+created. `provident-electron@0.4.0`'s supervisor reads the engine's framed stdout line into `record.token` and uses it in EXACTLY one
+place: redaction of the log ring (`dist/main/main.mjs`, the `pushLog`/`onStdout` arm — `src/main/modules/service-lifecycle.ts`'s
+`record.token` appears only in `pushLog` and the `stdout` watcher). The request path injects `effective.auth` from the operator's
+override (`readSecret` → the vault) or NOTHING; there is no arm that uses the captured token as a credential.
+
+**REPRODUCTION.** `npm run verify:engine-lifecycle` (the `A` block): a fresh `profile-engine`, `enabled:true` + the host's own digest,
+boot, engine pid appears with the app as its parent, readiness passes, `gnosis_sync` → `sent:0`/`mirrored:0`, a direct unauthenticated
+`GET /documents` → `401` + the body above.
+
+**WHY IT MATTERS.** D-596's ruling 2 — *"the host captures the ready token and injects `Authorization: Bearer …` at the door"* — and
+`docs/guides/services.md` §2 — *"The host **injects** that token as the override's `auth` header"* — both name the behaviour; the
+implementation does not have it. Every consumer with a token-authenticated engine therefore keeps its own transport proxy, which is
+exactly the FR-25 gap the release closed for lifecycle but not for the credential.
+
+**PROPOSED FIX SHAPE (upstream).** In the request path, when the record captured a token (`ready.probe:'stdout'` + `prefix`) and the
+effective config names no `auth`, inject `Authorization: Bearer <captured>` (and let an override `auth` WIN, so an operator can still
+redirect with a vault credential); carry the rule in `service-lifecycle.ts` with one row per arm, and state it in §5 of the guide. Until
+then this app ships the operator's field-wise OVERRIDE (`command` = its interpreter, `args` = `scripts/gnosis-bridge.mjs …`), which is
+the SAME declaration under the SAME executor — and the override is deleted the day this lands.
+
+## D-104 — MEDIUM (`provident-electron@0.4.0`): the stdio disconnect path calls `app.exit(0)`, which SKIPS `will-quit` — a host-spawned service is ORPHANED when the MCP client disconnects (**OBSERVED, HANDED OFF**)
+
+**STATUS `2026-12-20` — OBSERVED AND HANDED OFF (`foundation-requests/FR-26-service-token-and-status.md` §2).** Symptom: the client
+closes the stdio transport (the normal end of a scripted session) and the engine the host spawned stays alive — measured in
+`verify:engine-lifecycle`'s first draft: pid **2027182** alive after `client.close()`, with the app that spawned it gone. The cause is
+`src/main/main.ts`'s stdin-close arm: `void mcp.close().finally(() => app.exit(0))`. Electron's `app.exit()` quits IMMEDIATELY and runs
+NEITHER `before-quit` NOR `will-quit`, so the supervisor's stop (`app.on('will-quit', …)` → `stopAllServices()`) never runs.
+
+**REPRODUCTION.** Boot the app over stdio with an approved lifecycle, find the engine pid (`pgrep -f 'gnosis-server --port'`), close
+the MCP client, wait: the pid is still there.
+
+**THE CONTRAST THAT PROVES IT.** The SAME boot, quit through CDP's `Browser.close` (the window-close path → `app.quit()` →
+`will-quit`), stops the engine every time (pid gone — `verify:engine-lifecycle` A4/B3, measured twice in this pass). So the hook is
+right and ONE quit path bypasses it.
+
+**PROPOSED FIX SHAPE (upstream).** Route the stdin-close arm through `app.quit()` (or `await stopAllServices()` before `app.exit`),
+the way the `will-quit` hook does; a quit path that skips a documented inverse is the D-599 inverse-owed row's own subject.
+
+## D-105 — LOW-MEDIUM (`provident-electron@0.4.0`): the service STATE the supervisor holds is exposed to the RENDERER only (`services.status()` preload/IPC) — a module has `ctx.service(n).state()` and the four events, so an AUTHORED settings row cannot show the pid, the approval digest or the bounded log ring (**OBSERVED; the row ships with what IS reachable; the rest is parked**)
+
+**STATUS `2026-12-20` — OBSERVED; the settings row ships with the reachable subset (`settings-engine-service`), and the missing
+members are parked in `docs/pending.md` + requested (`foundation-requests/FR-26-service-token-and-status.md` §3).** Symptom: the host
+DOES expose a service status surface — `ServiceStatusRecord[]` at the preload's `services.status()` (main's `IPC_SERVICE_STATUS`;
+`state`, `mode`, `endpoint`, `pid`, `exitCode`, `reason`, `probe`, `digest`, `approval`, `logs`) — and the guide's §6 is written for a
+settings pane that paints it. But that member lives on the RENDERER's preload: the module MAIN half's ctx has no service-status member
+(`ctx.service(name).state()` carries `status/endpoint/code/reason/probe` only), the module-to-module bus carries no service state, and the
+admission REFUSES any module source that names the preload token (`host-api-token: window.provident` — measured this pass, when a
+COMMENT that spelled it refused the whole `astrographer-gnosis` module at boot). So an authored row can state the state and the probe
+it waited on, and nothing more.
+
+**REPRODUCTION.** `ctx.service('gnosis').state()` in the module vs the preload's `services.status()` for the same service: the first
+answers five members, the second ten. A settings row authored by a module can only reach the first.
+
+**PROPOSED FIX SHAPE (upstream).** ONE of: (a) `ctx.services.status()` on the main half (the same rows, minus the token — which the
+release already guarantees); (b) a `service-status` event the supervisor emits on the declaring module's bus (state changes already
+ride it, so the full record is one payload away); or (c) a host-owned settings section (the `C-21` frame) that paints its own rows,
+so no module needs the read at all. Until one lands, a pid/digest/logs row would be an invention, and this app does not invent one.
+
 ## D-101 — MEDIUM (OUR TRANSPORT HOST, `scripts/gnosis-bridge.mjs`): `PROVIDENT_ENGINE_STORE` was DOCUMENTED and UNREAD — the store-reuse path the comment promised fell through to a fresh random store every time (found by this unit's COMPOSED live row; **FIXED in the same pass**)
 
 **STATUS `2026-12-20` — FIXED HERE.** Symptom: the bridge's own header says *"`PROVIDENT_ENGINE_STORE` reuses a path deliberately (a

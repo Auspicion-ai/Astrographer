@@ -1,3 +1,88 @@
+## HUNDRED-AND-FIFTY-FIFTH UPDATE — **`provident-electron@0.4.0` ADOPTED: the HOST starts the engine, the OPERATOR approves it, and the engine-less commit becomes a POLICY** (2026-12-20)
+
+**The release.** `provident-electron` **0.3.0 → 0.4.0** (`^0.4.0`; `npm i`; `npm run deploy` composed `runtime/` from the PUBLISHED
+package's `dist` — `runtime/node_modules/provident-electron` states **0.4.0**, and `runtime/main/main.mjs` carries the supervisor and
+`service-ready`). On the bump ALONE: typecheck clean, `verify:paths` 24/24, `provident-preflight` GREEN (live boot 2,132 ms).
+
+**THE FOUR RULINGS, AND WHAT THEY CHANGE FOR US.**
+
+1. **Enable / approval is an OPERATOR ACT** (`provident-services.json`, 0600, read once at boot): `enabled:true` AND `approved` = the
+   digest of the EFFECTIVE config (manifest merged with the override, its checks, the redirect). A mismatch is **`approval-required`** —
+   the module activates, the service does not start, and the host LOGS the expected digest. There is **no in-app approval in 0.4.0**
+   (its own OWED row), so this app takes the host's word: `scripts/lib.mjs`'s `approveService` boots once with `enabled` and no digest,
+   reads `service-approval-required {digest}`, and writes what the HOST named. A module never writes the file, and a digest the host
+   disagrees with is a refusal at the next boot.
+2. **The remote redirect does NOT refuse on loopback-ness.** The operator's per-service `override` gains `mode:'remote'` + `endpoint`
+   (https unless loopback) + `pathPrefix`/`headers`/vault `auth.secretRef`/narrowed `methods`, starts NO process and resolves the
+   effective endpoint per request; the door's bounds stand (relative paths only, no redirects, the origin check against the EFFECTIVE
+   endpoint, the body/timeout bounds). So *"an endpoint outside loopback"* is LAWFUL when it is the operator's redirect, and a module
+   still cannot point the door anywhere by itself.
+3. **The events are the module's, and there is no `service-started`.** `service-ready {service, endpoint}`, `service-exited
+   {service, code, signal}`, `service-stopped`, `service-refused {service, reason}` ride the DECLARING module's bus; the spawn is
+   QUEUED after the activation entry (so a synchronous `ctx.events.on('service-ready')` is installed first), `ctx.service(n).state()`
+   reads `starting` until the probe passes, and no event or state carries the token.
+4. **The port grammar is NOT FR-25's sketch.** `port` is `{from:'allocated'}` only — **no `token` member**: the substitution string is
+   the fixed literal **`${PORT}`**, replaced in `endpoint` and in `args`, with `PORT` added to the env. **Allocation is PER MODULE**,
+   and this app has TWO declarers of `gnosis` (its engine surface and `astrographer-retrieval`'s fan-out), so an allocated `${PORT}`
+   would strand the second declarer on a dead endpoint and mint a second engine store: the declaration names the fixed port instead, and
+   says so at the declaration.
+
+**THE THREE DEFECTS THE ADOPTION FOUND** (all in `DEFECTS.md`, all handed off — nothing in the package was patched):
+
+- **D-103 (HIGH)** — the supervisor captures the ready token and **injects it nowhere** (it is the log-redaction value only), so a
+  host-spawned AUTHENTICATED engine cannot be called: through the host's own door `gnosis_sync` answers `sent:0, mirrored:0` and the
+  engine answers `401 {"code":"unauthenticated"}` on every route but `/engine/status`. D-596's ruling 2 and the guide's §2 both promise
+  injection.
+- **D-104 (MEDIUM)** — the stdio-disconnect arm calls `app.exit(0)`, which SKIPS `will-quit`: an engine the host spawned is ORPHANED
+  when the MCP client disconnects (pid alive after `client.close()`), while the same boot quit through CDP `Browser.close` stops it.
+- **D-105 (LOW-MEDIUM)** — the service state the supervisor holds is exposed to the RENDERER's preload (`services.status()`) and NOT to
+  a module (`ctx.service(n).state()` has five of the ten members; no bus arm; the admission refuses a module source naming the preload
+  token). The settings row ships with the reachable five and no invented sixth.
+
+**WHAT LANDED (B).** `workspace.policy` gained **`engine:'required'|'optional'`**, DEFAULT `'required'`, validated by the family's shape
+(`policy-invalid: 'policy.engine' must be 'required' or 'optional'` at both addresses), SURFACED as one more authored control (knob row
+`settings-policy-engine`, options `-required`/`-optional` with `is-selected` painted in place, the value row grew `· engine: required`),
+AUDITED like the other two knobs, carried by every record write (`policyRecordOf`) and answered on the shell's `policy-reply` (the
+corpus asks the same pair). `astrographer-corpus`'s commit consults it ONLY on the arm that needs it — a prepare answered
+`unavailable` — and **refuses `engine-required`** unless the policy says `optional` or the run declares
+**`PROVIDENT_ALLOW_ENGINE_LESS=1`**; every engine-less battery declares and PRINTS that override (`verify`, `verify:cascade-persist`,
+corpus-unit's `INTENT-7`/`COMMIT-5` via one `withEngineLess` wrapper). Rows: the default refuses; the override commits with
+`prepared.unavailable`; the operator's `optional` commits with no environment at all; the control writes the record; a bad word refuses
+`policy-invalid`.
+
+**WHAT LANDED (C).** `astrographer-gnosis` **2.1.0 → 2.2.0** declares `lifecycle` per FR-25's ask and the release's grammar:
+`command:'~/.cache/gnosis-local/target/debug/gnosis-server'`, `args:['--port','3788']`, `cwd:'userData'`,
+`ready:{probe:'http', path:'/engine/status', timeoutMs:15000}`, `stop:'sigterm'`, `restart:{max:2, backoffMs:500}`; `port` omitted with
+the reason above. **`npm run verify:engine-lifecycle` (NEW, 9 rows: A0–A4, B1a, B1b, B2, B3)** proves it from OUTSIDE the app on a FRESH profile with no bridge
+started by any script: the host spawns the engine (**pid 2032051**, its parent the app), the readiness gate passes through the door, the
+door's 401 is MEASURED (D-103), and the app's QUIT (CDP `Browser.close` → `app.quit()` → `will-quit`) stops it (pid gone). The
+PRODUCTION form is the same declaration under the operator's field-wise OVERRIDE — `command` = this app's interpreter, `args` =
+`scripts/gnosis-bridge.mjs --port 3788 --engine-port=auto --store gnosis-engine-store.json` — where the host supervises the ADAPTER
+(**pid 2032495**), the engine is its child (**pid 2032583**), readiness passes, `gnosis_sync` **mirrors (`sent:5`)**, a query answers,
+and the quit stops BOTH. The override is deleted when D-103 is fixed.
+
+**WHAT LANDED (D).** The settings pane authors `settings-engine-service` + `settings-engine-service-value` beside the policy controls,
+painted in place from `module:astrographer-gnosis.gnosis-service-state` (the module's read of `ctx.service('gnosis').state()` plus the
+four host events): `state: <status> · probe: <probe> · <endpoint> · <reason> · exit <code>`, with `props.data-state` carrying the bare
+status for an agent's read. No pid/digest/logs row: D-105 says it is not reachable, and the row says what it cannot say.
+
+**WHAT LANDED (E).** ONE supervisor of record. `scripts/gnosis-bridge.mjs` stays in TWO named roles: the host's DECLARED adapter
+(production, through the override above — the host owns the process, the ready gate, the restart and the quit stop) and the batteries'
+TEST-ONLY supervisor (`verify:gnosis` keeps it because it needs a FRESH engine store per run and its own stub provider; its policy is
+the release's `mode:'remote'` redirect to that bridge, so the app spawns nothing there). The row that pins the split is
+`verify:engine-lifecycle`: it measures the host's spawn as the production path and never starts a bridge itself.
+
+**THE GATE** (sequential, one instance at a time, all shut down; each named): typecheck clean · `verify:paths` 24/24 ·
+`verify:corpus-unit` 154/154 · `verify:gnosis-unit` 57/57 · `verify` · `verify:auth` · `verify:release` · `verify:cascade-persist` ·
+`verify:event` · `verify:panes` · `verify:display` · `verify:rich` · `verify:gnosis` · `verify:template` ·
+`verify:engine-lifecycle` · `rm -rf profile && npm run check`. The counts are the ones the gate printed: `rm -rf profile && npm run check` ends **exit 0** with `verify` **ALL CHECKS PASSED** (an
+earlier run read 889 rows with the four D-92 profile-history search-count rows red; the class is documented and flipped both ways this
+pass); every listed battery is green except `verify:display`'s P30-C2 (an environment reading, recorded in the doc-review archive).
+
+**Census.** No tool, leaf or pane was added by the lifecycle adoption: 109 module registrations / 189 `publicTools`, guest 108. Module
+versions: **shell 1.5.0 → 1.6.0** (the engine row + the `engine` control), **corpus 1.11.0 → 1.12.0** (the policy read +
+`engine-required`), **gnosis 2.1.0 → 2.2.0** (the lifecycle declaration + the service-state event).
+
 ## HUNDRED-AND-FIFTY-FOURTH UPDATE — **the ENGINE COMMIT ARM lands: the corpus → engine leg EXISTS, the bridge's commit is OFF unless opted in, and a deferred item is refused by name** (2026-12-20)
 
 **The unit.** `SPEC-batched-commit` §10.3's SECOND LEG — the last piece of option A (`SPEC-batched-commit` §13 AS BUILT).
