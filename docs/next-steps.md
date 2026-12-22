@@ -3,6 +3,66 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ DONE `2026-12-21` — `provident-electron@0.4.1` ADOPTED (`CH-333`/`CH-334` CONSUMED): the operator's service settings are the HOST's panel and not ours, the approval digest is UNCHANGED, and "live reload" is the admin-gated IPC
+
+**What it is.** The bump `0.4.0 → 0.4.1` (`^0.4.1`, `npm i`, `npm run deploy` from the PUBLISHED package; the composed runtime states
+0.4.1). **Provenance, both hashes:** `npm pack provident-electron@0.4.1` → sha256
+`f128abc126c456c0b93c66428b30e75a265d6b93dbd706c69ea89d0a5e0e4892`, 25 entries / 1,743,014 bytes — **identical** (same sha256, same
+`tar tzf` listing) to a pack of the foundation tree's `dist` at HEAD `dc9c0813` (tree `0.4.1`); `files` still carries `docs/guides`.
+
+**1 — THE OPERATOR SETTINGS EXIST, AND NO ROW OF OURS MAY AUTHOR THEM.** `0.4.1` adds `provident:services:policy`
+(`dist/main/main.mjs:55347`, admin-gated `:55348-55350`, reload at `:55370`), the same admin gate on the STATUS read (`:55346`), and the
+host's isolated **Auth settings…** panel's **Services** section (`dist/renderer/renderer.js:22352-22374`, scope `:22285`). A MODULE
+cannot reach any of it: the panel is graph-isolated, a module source naming `window.provident` is refused `host-api-token`
+(`:37461`/`:37574-37576`), and no MCP tool answers for the policy. So the `0.4.0` precedent (D-105) holds: **nothing authored, PARKED
+with the evidence** (`docs/pending.md`, FEATURE-MATRIX §2a(vi)).
+
+**2 — THE APPROVAL STEP IS A ROW NOW, AND THE DIGEST IS NOT STALE.** The digest's input is unchanged (`0.4.1`: `:39168` input / `:39226` the
+function; `0.4.0`: `:39154`/`:39212` — the source diff touches neither), measured BOTH ways on this host: the same effective config makes `0.4.0` and `0.4.1` name the
+SAME digest (`e44c64bf…b943`), and the digest our deployment CAPTURED under `0.4.0` starts the adapter under `0.4.1` with no
+`service-approval-required`. A fresh profile still owes the sequence, and `verify:engine-lifecycle` now asserts it as STEPS: **`A1a`** the
+refusal (the host names the digest, the door refuses by that name, NO process spawned — a refusal is not a start) → **`A1`** the act
+(`approveService` writes exactly that digest, two independent readings agreeing, 0600) → **`A2`** the green boot. The deployment's
+documented step is unchanged: `boot once, read the host's digest, write it, boot again`.
+
+**3 — "LIVE RELOAD" IS THE HOST'S IPC, NOT A WATCHER — AND IT ANNOUNCES ITSELF THROUGH THE FOUR EXISTING EVENTS.** `B4`: writing
+`enabled:false` into the standing file while the adapter runs changes NOTHING in 4 s (pid alive, `/engine/status` still answers, and the
+engine's own state word is the SAME before and after the edit) — `readServiceConfig` runs once at boot (`:54949`) and
+`refreshServicePolicy` has ONE caller, the admin-gated IPC (`:55370`). `C1`: the same file IS honoured by the next boot (`service-disabled`,
+`:39761`). `C2`: the host emits exactly FOUR service events and **no policy/approval-NAMED** one — and the reload speaks through those
+four: `supervisor.reload` stops a running child un-quietly (`:39861`), so `service-stopped` (`:39748`) rides the declaring module's bus
+and the restart follows — the events this app ALREADY subscribes to (`astrographer-gnosis`'s `SERVICE_EVENTS`, which repaint
+`settings-engine-service`). Nothing NEW was wired; what the adversarial pass BROKE was the earlier sentence that the reload is silent.
+
+**4 — `CH-334` AND THE USER MODEL ID: NOTHING HERE MOVES.** `capabilities.app.appUserModelId` is Windows-only and this app declares no
+`capabilities.app` at all; the Linux `.desktop` name (pre-`ready`) and the macOS bundle id have no runtime module equivalent. PARKED as a
+packaging act (`docs/pending.md`).
+
+**Red → green, as the record — and honestly.** The four new rows (`A1a`, `B4`, `C1`, `C2`) were written FIRST and the leg was run; it
+came back **GREEN IMMEDIATELY** (11 → 15 rows, 42.8 s) because no HOST CODE changed this pass — the release's behaviour IS the claim, so
+there is **no red set to record for the rows themselves**, and that is stated rather than manufactured. The red set this pass DID have
+belongs to the adversarial + documentation reviews, and it is real: **six** findings in our own material (a FALSE claim that the reload is
+silent, a B4 door clause that could not fail, a one-instant spawn sample promoted to "no spawn", an unasserted `cwd` premise, an
+untested 0600 claim, and a helper that dropped the standing file's top level) — each fixed in-pass, with the two helper fixes now
+MEASURED by `A1` (mode `0o600` on a file seeded 0644, `version:1` intact) and the reload claim corrected everywhere. After the fixes the
+leg reads **15 rows green (44.3 s / 56.6 s, re-run twice after the fixes)**. **Two DEFECTS the adoption found, both upstream and handed off:** **D-113** (the STATUS read is
+admin-gated in `0.4.1` but `docs/guides/services.md` §6 presents it as a plain read, and a non-admin session gets `[]` — the same shape as
+"no service") and **D-114** (the panel's policy write serialises the BOOT-TIME snapshot and rewrites the whole file, so a hand edit made
+while the app runs is silently reverted by any Enable/Approve/Disable).
+
+**Gate.** `bash scripts/gate.sh` — EVERY SELECTED LEG PASSED, **2,172 s**: battery-exit 8 · typecheck 1 · paths 25 · corpus-unit 155 ·
+gnosis-unit 73 · verify 890 · auth 22 · release 45 · cascade-persist 11 · event 16 · panes 6 · display-1 26 · display-2 26 · rich 225 ·
+gnosis 146 · template 15 · engine-lifecycle 16 · `rm -rf profile && npm run check` 1,155 (379.8 s). **The SECOND full gate (final code) was
+NOT green and the cause was the BOX:** four legs red — `verify` (the four D-112 order-dependent rows), `gnosis` (one transient fetch),
+`template` (D-94's `.slice` crash after a retryable `realm-timeout`) and `check` (D-112 + three `realm-timeout` rows) — at load ~9.5 with
+a Steam game and a FOREIGN worktree's `tsc`/Electron running. Re-run on the same code: `gnosis` 146/146 GREEN, `verify` 889/1 and `check`
+913/1 (both the same single `realm-timeout`), `template` the same D-94. **No leg moved for a reason this pass caused**; the bump-alone
+gate above is the counter-reading. A third reading on the FINAL code (`rm -rf profile && npm run check`, bound 1800 s) read **375 pass / 5 fail in 203 s** — the same four
+D-112 top-K rows plus one `McpError -32001: Request timed out` (the `&&` chain stops there, so the later suites did not run). Across the
+pass the D-112 family read GREEN (gate #1, 1,155/0) · RED (gate #2, 9) · 1 timeout (redo, 913/1) · RED (final, 375/5) on identical
+modules: the documented flip, recorded rather than retried away. The legs the last edits touched were re-run after them:
+`verify:engine-lifecycle` 15 rows green (44.3 s / 56.6 s), typecheck clean, `verify:paths` 25/25.
+
 ### ⟶ DONE `2026-12-20`/`21` — `provident-electron@0.4.0` ADOPTED (`FR-25` CONSUMED): the HOST starts the engine, the OPERATOR approves it, and the ENGINE-LESS commit is a POLICY
 
 **What it is.** The bump `0.3.0 → 0.4.0` (`^0.4.0`, `npm i`, `npm run deploy` from the PUBLISHED package; the composed runtime states

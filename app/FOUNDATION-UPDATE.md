@@ -1,3 +1,148 @@
+## HUNDRED-AND-FIFTY-SEVENTH UPDATE — **`provident-electron@0.4.1` ADOPTED: the operator's service settings exist and are NOT ours to author, the approval digest is UNCHANGED, and "live reload" is the host's admin-gated IPC — measured, not assumed** (2026-12-21)
+
+**The pass.** `provident-electron` **0.4.0 → 0.4.1** (`^0.4.1`; `npm i`; `npm run deploy`). Nothing in the package was patched and no
+module version moved: the release's whole surface is the HOST's operator panel, its admin-gated IPC and the Windows user model id, and
+this app's answer to each is measured below. Four rows were ADDED to `verify:engine-lifecycle` (`A1a`, `B4`, `C1`, `C2` — 11 → 15
+rows), and the deployment's approval step is now asserted as a step rather than described as a sentence.
+
+**1. THE PROVENANCE (both hashes).** `npm pack provident-electron@0.4.1` → **`f128abc126c456c0b93c66428b30e75a265d6b93dbd706c69ea89d0a5e0e4892`**,
+**25 entries / 1,743,014 bytes** — **byte-identical** to `npm pack --ignore-scripts` of the foundation tree's own `dist` at the `0.4.1` release
+commit `dc9c0813` (the tree's `dist/main/main.mjs` is byte-identical to the installed package's): **the same sha256, the same entry list** (`diff` of the two `tar tzf` listings: empty). `files` still carries
+**`docs/guides`** (`auth.md`, `forking.md`, `modules.md`, `services.md`) beside `dist`, `README.md` and `LICENSE`. `npm i` installed 0.4.1,
+`npm run deploy` printed **`[deploy] artifact source: the published package (…/node_modules/provident-electron/dist)`** and composed
+`runtime/node_modules/provident-electron` = **0.4.1** (`runtime/main/main.mjs` carries `provident:services:policy` once and
+`setAppUserModelId` twice).
+
+**2. THE BUMP ALONE, GREEN — AND THEN TWO MORE RUNS ON A LOADED BOX, RECORDED AS THEY CAME.** typecheck clean · `verify:paths` **25/25** ·
+`provident-preflight` **GREEN** (live boot reached readiness in **1,586 ms**) · **`bash scripts/gate.sh`** (every leg through
+`scripts/battery-run.mjs`, bounded, exit/verdict asserted) — **GATE: EVERY SELECTED LEG PASSED, 2,172 s**: battery-exit 8 · typecheck 1 ·
+paths 25 · corpus-unit 155 · gnosis-unit 73 · verify **890** · auth 22 · release 45 · cascade-persist 11 · event 16 · panes 6 · display-1
+**26** · display-2 **26** · rich **225** · gnosis **146** · template 15 · engine-lifecycle 16 · check **1,155** (`rm -rf profile && npm run
+check`, 379.8 s).
+**THE SECOND FULL GATE (final code) WAS NOT GREEN, AND THE CAUSE IS THE BOX, NOT THE BUMP.** It red'd four legs — `verify` (4 rows),
+`gnosis` (1), `template` (1) and `check` (9) — while the machine sat at **load ~9.5** with a Steam game at 75 % CPU and a FOREIGN
+worktree running its own `tsc --noEmit` (104 %) and Electron. The rows were: `verify`/`check`'s four **D-112** order-dependent top-K rows
+(the class the 156th recorded red-then-green on identical code), **three `realm-timeout`** rows ("the renderer did not answer the realm
+request inside the bounded wait"), and `template`'s **D-94** crash — a retryable `realm-timeout` reaching an unguarded `.slice`
+(`verify-template-persist.mjs:93`), the exact documented reproduction. **THE SAME FOUR LEGS RE-RUN ON THE SAME CODE**: `gnosis` **146/146
+GREEN** (the fetch was transient), `verify` **889 pass / 1 fail** and `check` **913 pass / 1 fail** — both the SAME single `realm-timeout`
+row — and `template` the same D-94 TypeError. So the reading is: **one instrument row times out under load; nothing this pass changed
+moved a leg** (the bump-alone gate above is the counter-reading, on the same modules and scripts).
+**A THIRD READING ON THE FINAL CODE** (`rm -rf profile && node scripts/battery-run.mjs --profile profile -- npm run check`, bound 1800 s):
+**375 pass / 5 fail in 203 s** — the same four D-112 top-K rows plus ONE `McpError -32001: Request timed out` (the MCP request bound, the
+same timeout class one level up); `npm run check`'s `&&` chain stops there, which is why the corpus-unit/gnosis-unit/event legs did not run
+in that reading. So across this pass the D-112 family read: **GREEN (gate #1, 1,155/0) · RED (gate #2, 9 fails) · 1 timeout (redo, 913/1) ·
+RED (final code, 375/5)** — the documented flip, on identical modules. **Nothing this pass changed is in any of those rows** (they are the
+top-K/search-count and realm/MCP-timeout instruments, D-112's own subject, filed and parked).
+**THE LEGS THE LAST EDITS TOUCHED WERE RE-RUN AFTER THEM:** `verify:engine-lifecycle` **15 rows green twice** (44.3 s / 56.6 s, and 82.6 s
+inside the second gate), `typecheck` clean, `verify:paths` **25/25**.
+
+**3. WHAT `CH-333` ACTUALLY ADDS, AND WHERE (the thing that matters to us).** `0.4.1` gives an operator a SURFACE for the policy —
+and it is the HOST's, not ours:
+
+- **the write** — `ipcMain.handle('provident:services:policy')`, `dist/main/main.mjs:55347`, **admin-gated in main** at `:55348-55350`
+  (the main session's roles, never a renderer claim); it composes the digest in MAIN, writes the file atomically 0600
+  (`writeServiceConfig`, `:39321`) and reloads the live supervisors (`void refreshServicePolicy(…), :55370`). Actions: `enable|disable|approve`.
+- **the read** — `provident:services:status`, `:55346`, **also admin-gated** in `0.4.1` (it was ungated in `0.4.0`).
+- **the panel** — the isolated **Auth settings…** panel's **Services** section (`dist/renderer/renderer.js:22352-22377`: per service
+  `state · approval [· command] [· checks: kind:path]`, then `digest …` / `· approved` (or the approved digest when the two differ),
+  the snapshot's `· approved command: …` when one stands, and Refresh/Enable/Approve/Disable), in the panel's own
+  `createIsolatedScope()` (`:22285`), opened from the host's settings-overlay line (`auth-admin-open`, `:20910`). The SECTION has no
+  `mode` member (the release's guide §6 still lists one — a small guide/panel drift, folded into D-113).
+- **CAN A MODULE OR THE APP REACH IT? NO — and the evidence is the `0.4.0` precedent's (D-105), re-measured:** the panel is
+  graph-isolated (the app graph and MCP cannot read it); a module source that names the bridge is refused at admission
+  (`HOST_API_TOKENS` at `:37461`, the refusal at `:37574-37576` — `host-api-token: window.provident`); and NO MCP tool answers for the
+  policy (the host's tool names carry no service route). So it is **renderer-only and admin-gated, exactly the class `services.status()`
+  was**: the operator's path in this app is the host's own panel, and **no row of ours may author it**. **PARKED with that evidence**
+  (`FEATURE-MATRIX` §2a(vi), `docs/pending.md`) — nothing invented, and the settings row keeps the five `ctx.service().state()` members.
+
+**4. THE APPROVAL INPUT DID NOT CHANGE — MEASURED, BOTH WAYS.** The digest is the same ten fields with the same
+`sha256(canonical(…))` in both releases — `0.4.1`: `:39168` the input object, `:39226` the function; `0.4.0`: `:39154` / `:39212` (the
+`0.4.1` source diff touches neither):
+
+| measurement (fresh profile, the SAME effective config — the production override) | 0.4.0 | 0.4.1 |
+| --- | --- | --- |
+| the digest the host NAMES for `enabled:true` with no approval | `e44c64bfa7b9957ad45252a44555781b7ef4d82d8a51f48f6890cc18e294b943` | **`e44c64bf…b943` — IDENTICAL** |
+| our STANDING `0.4.0`-captured digest, booted as-is | adapter started | **adapter started (no `service-approval-required`)** |
+
+So a digest captured on `0.4.0` is **NOT stale**: the bump changes no approved field. What a FRESH profile still owes is the SEQUENCE,
+and that is now a ROW instead of a sentence — `A1a` (the refusal: the host prints `service-approval-required` with the digest, the door
+refuses by that name, and a **150 ms sampler across the whole refusal window saw no process** — a refusal is not a start, and the
+declaration's `cwd:'userData'` premise that makes the filter mean anything is asserted in the row) then `A1` (the act: `approveService`
+writes exactly the digest the refusal named — **two independent readings agree** — into a file whose **0600 is MEASURED** on a file that
+was 0644 before the write, with the standing top-level `version` intact), then `A2` (the same profile boots green and the HOST spawns the
+engine). The deployment step is therefore unchanged and stated as a step: **boot once, read the host's digest, write it, boot again.**
+**THE ADVERSARIAL PASS MEASURED TWO PROPERTIES OF OUR OWN HELPER, BOTH FIXED HERE:** `writeFileSync(…, {mode:0o600})` applies the mode
+ONLY AT CREATION (an operator's 0644 file received the approval digest world-readable — `setServiceEntry` now `chmodSync`s after every
+write), and the helper rebuilt the top level as `{services}`, dropping the host's own `version` (it is now `{...standing, services}`).
+
+**5. "LIVE RELOAD" RELOADS THE LIVE SUPERVISORS — AND ONLY THROUGH THE HOST'S IPC. THE FILE IS NOT WATCHED, AND THE ANNOUNCEMENT IS THE
+FOUR EXISTING EVENTS (NOT A POLICY EVENT).** Three rows, measured on the shipped build:
+
+- **`B4`** — writing `enabled:false` into `provident-services.json` WHILE the adapter runs changes **nothing in 4 s**: the pid is alive
+  and `/engine/status` still answers through the door. `readServiceConfig` runs ONCE, at boot (`:54949`), and `refreshServicePolicy`
+  has exactly ONE caller — the admin-gated IPC handler (`:55370`).
+- **`C1`** — the same file IS honoured by the NEXT boot: the door answers `service-disabled` (`:39761`) and no process exists. Together
+  B4 + C1 pin the semantics: the FILE is a boot-time seed, the IPC is the live reload.
+- **`C2`** — the host emits exactly **four** service events (`service-ready`/`service-exited`/`service-stopped`/`service-refused`, read
+  off the DEPLOYED `runtime/main/main.mjs`) and **NO policy/approval-NAMED event**. **THE RELOAD IS NOT SILENT — the first version of
+  this row said it was, and the adversarial pass broke it:** `supervisor.reload` stops a RUNNING child un-quietly
+  (`stopRecord(record, record.child === null)`, `:39861`), so the reload announces itself as **`service-stopped`** (`:39748`) on
+  the DECLARING module's bus (`:55104`), and an `approve` then re-starts the record → `service-ready`/`service-refused`. Those are the
+  four events **this app already subscribes to** (`modules/astrographer-gnosis/index.ts:265-268` republishes the service state from them,
+  which is what repaints `settings-engine-service`) — so nothing NEW had to be wired and nothing waits on a policy-named event. Our own
+  policy path (the shell's `workspace.policy`, asked over the bus per prepare) is a different record a service-policy write cannot
+  stale.
+
+**6. `CH-333`'s SECOND FEATURE AND `CH-334`: THE WINDOWS USER MODEL ID AND THE PLATFORM IDENTITY — NO BEHAVIOUR CHANGE HERE.**
+`capabilities.app.appUserModelId` (Windows-only, `app.setAppUserModelId`, validated at admission and re-judged at the write, reverted to
+`com.provident.electron` on deactivation) is a member this app does not declare: **we declare no `capabilities.app` at all**, and the id
+is the PACKAGED app's taskbar/notification identity — adopting it is a Windows packaging act, not a module feature. `CH-334`'s
+`docs/guides/forking.md` §1.4 states the Linux `.desktop` name (pre-`ready`, must match the installed file) and the macOS bundle id
+(`Info.plist`) have **no runtime module equivalent**, which matches what this app does: nothing.
+
+**7. THE DEFECT THE ADOPTION FOUND — D-113 (LOW, upstream documentation + one wire shape).** `0.4.1` gates the STATUS read on an admin
+session (`:55346`) but `docs/guides/services.md` §6 still presents `services.status()` as a plain read-only member, and the refusal is
+`[]` — the same shape as "no service is declared", so the host's panel renders a **Services** heading and no rows with no sentence
+saying why. Recorded with the `file:line` reproduction and a three-way fix shape; **nothing in the package was patched**. D-105 is
+re-observed: the release gave the RENDERER a write and five more read members and gave a MODULE **nothing new**, so the module-facing
+read (or the `service-status` bus event) is still owed.
+
+**7b. AND THE ONE THE ADVERSARIAL PASS FOUND IN THE RELEASE — D-114 (MEDIUM, upstream: the panel's write is a LOST-UPDATE vector).**
+`ipcMain.handle(IPC_SERVICE_POLICY, …)` composes from the BOOT-TIME snapshot (`servicePolicyAction(servicePolicy.config, …)` at `:55361`)
+and writes the WHOLE file back (`writeServiceConfig`, `:55365`, the body `{version:1, services}` at `:39326`) — so any operator hand edit made while the app runs (the documented
+deployment step!) is silently reverted by the next Enable/Approve/Disable of ANY service. B4's own measurement is the premise: the file
+is a boot-time seed, so the panel's write serialises a stale copy of it. Filed in `DEFECTS.md` (D-114) and `docs/HANDOFF.md` with the
+reproduction and a fix shape (re-read at the act, or a stat/mtime check with a named refusal). **Nothing in the package was patched.**
+
+**7c. THE ADVERSARIAL PASS AND THE DOCUMENTATION REVIEW, AND WHAT THEY CHANGED IN-PASS.** Both ran read-only after the greens; both found
+real drift, and every finding is FIXED here (the record is the point — a self-verified pass is the anti-pattern RCA-3/RCA-6 name):
+
+| finding | what it was | the fix in this pass |
+| --- | --- | --- |
+| **C2's conclusion was FALSE** (adversarial, HIGH) | the row said the reload is "silent to a module … nothing to wire"; `supervisor.reload` stops a running child UN-QUIETLY, so `service-stopped` (then `service-ready`/`service-refused`) rides the module's bus — the four events this app ALREADY subscribes to | the row, `FEATURE-MATRIX` §2a(vi), this entry's §5 and `docs/{decisions,next-steps}.md` now state the truth: no policy-NAMED event exists; the reload reuses the existing announcement, which we already consume |
+| **B4's door clause could not fail** (adversarial, MED) | `gnosis_status` always answers `{status:'answered', engine: …}`, so `engine !== undefined` was true even for a door that had gone `service-disabled` | the row now takes the engine's `state` BEFORE the edit and requires the SAME state after it, and that the before-state is a real one (never the module's `Unreachable` fallback) |
+| **A1a's "no process" was one instant** (adversarial, MED) | a spawn that started and exited inside the wait left no `/proc` entry, and the row's comment claimed the opposite | a 150 ms SAMPLER over the whole refusal window (a pid SET, empty required) + the declaration's `cwd:'userData'` PREMISE asserted in the row + the false sentence deleted |
+| **the `cwd` premise was unstated** (adversarial, MED) | the profile-scoped process filter is only meaningful because `cwd:'userData'` resolves to the profile this battery passes | read from the deployed manifest and asserted as part of `A1a` |
+| **A1 claimed 0600 and tested nothing** (adversarial, MED) | `writeFileSync(…,{mode:0o600})` applies the mode only at creation, so a 0644 file received the digest world-readable | `setServiceEntry` chmods 0600 after every write; `A1` MEASURES `0o600` on a file seeded 0644 |
+| **the helper dropped the file's top level** (adversarial, MED) | it rebuilt `{services}`, deleting the host's own `version` | `{...standing, services}`; `A1` asserts `version:1` survives |
+| **an un-filed upstream defect** (adversarial, MED) | the panel's write serialises the BOOT-TIME snapshot, so a hand edit made while the app runs is reverted by any policy act | filed as **D-114** (`DEFECTS.md` + `docs/HANDOFF.md`) with the reproduction and a fix shape; nothing patched |
+| **the digest capture was implemented twice** (adversarial, LOW) | `approveService` and `A1a` each had a regex and they had already drifted (800 vs 900 gap) | ONE exported `serviceDigestFrom` in `scripts/lib.mjs`; both callers use it |
+| engine-lifecycle 15 vs 16, battery-exit 7 vs 8 (doc review, MED) | trackers disagreed with the gate's own reading | every count now matches the gate's own log (`/tmp/opencode/adopt041/gate-bump-alone.log`) (16 = 15 rows + the harness's row; battery-exit 8) |
+| digest line numbers were 0.4.1's only (doc review, MED) | the "same code in both releases" citation named `:39168`/`:39226` for `0.4.0` too (`0.4.0` is `:39154`/`:39212`) | both readings given everywhere |
+| the panel has no `mode` member (doc review, LOW) | the panel row listed `mode` | restated as shipped: `state · approval · command · checks`, the two digests and the snapshot's approved command |
+| `pending.md`'s "NO in-app APPROVAL" read as current (doc review, MED) | `0.4.1` shipped the operator half | the row is marked HALF SUPERSEDED with what landed (the host's panel) and what is still parked (the module half) |
+| a non-admin session "loses only the READ" (doc review, LOW) | the WRITE refuses too | both stated |
+| the matrix's lead banner still said "0.4.0 … no approval UI" (doc review, LOW) | the active tracker's entry point | a `2026-12-21` release note prefixes it; the 155th banner is kept as filed and marked superseded FOR THE OPERATOR |
+| `app.exit(0)` cited by the `stdin.on` registration lines (doc review, LOW) | `:55631`/`:55635` are the registrations; the exits are `:55633`/`:55636` | all three citations corrected |
+| the battery quoted `:55347` as "the gate" (both reviewers, LOW) | `:55347` is the handler registration | `:55348-55350` |
+| `next-steps` claimed a red→green cycle (doc review, LOW) | no host code changed, so there was no red set to record | restated honestly: the rows were written first and ran green immediately; the red set is NONE, and that is stated |
+
+**8. THE TRIO / CENSUS.** No tool, leaf, pane or module version moved: this pass is the FOUNDATION's operator surface, and our UI gains
+nothing (there is nothing reachable to author). `verify:engine-lifecycle` is the one battery that grew (11 → 15 rows); its 600 s bound holds (**44.3 s / 56.6 s** measured after the adversarial
+hardening — which added a sampler, two stat/version assertions and one more boot — and 82.6 s inside the second gate). The gate now passes that leg `--profile profile-engine`, so
+the harness's own cleanup can name the profile's processes.
+
 ## HUNDRED-AND-FIFTY-SIXTH UPDATE — **the service lifecycle's two remaining arms: the credential that was captured and never sent, the inverse that was announced and never run — measured, triaged, and fixed on OUR side of the line** (2026-12-21)
 
 **The pass.** No package change (the foundation is not ours to patch: `node_modules/provident-electron` and the sibling trees are

@@ -5,6 +5,67 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-114 — MEDIUM (**`provident-electron@0.4.1`**, upstream): the operator panel's policy write SERIALISES THE BOOT-TIME SNAPSHOT and overwrites the whole file — a hand edit made while the app runs is silently REVERTED by the next Enable/Approve/Disable of ANY service (**OBSERVED by reading the shipped executor; the effect is B4's premise taken one step further**)
+
+**STATUS `2026-12-21` — OBSERVED, HANDED OFF (upstream-owned).** Found by this pass's adversarial review of the `0.4.1` adoption, after the
+battery had already MEASURED the premise: `provident-services.json` is read ONCE, at boot (`readServiceConfig(…), dist/main/main.mjs:54949`),
+and the app's `servicePolicy` is thereafter the in-memory copy (`let servicePolicy = readServiceConfig(…)`, `:54949`; reassigned only by the
+policy IPC, `:55369`). The panel's write then goes the other way:
+
+- **it composes from the SNAPSHOT** — `servicePolicyAction(servicePolicy.config, module, declaration, action)` (`:55361`): the in-memory
+  copy, not the file on disk;
+- **and writes the WHOLE file** — `writeServiceConfig(app.getPath('userData'), acted.config)` (`:55365`), whose body is
+  `JSON.stringify({ version: 1, services: config.services })` (`:39326`, then `renameSync` at `:39328`) — a full replacement, atomic (temp + rename, 0600) but not a merge.
+
+**SYMPTOM.** The documented deployment step is *"edit `provident-services.json`"* — and the release's own guide §3 says so (*"the file below
+remains the seed and can be edited before boot"*). An operator who edits it WHILE the app is open (adds another module's service, adds a
+`checks` pin, fixes a command) and then clicks **Approve** on ANY service in the panel loses that edit: the file is rewritten from the
+boot-time copy. Nothing warns, nothing refuses, and the panel shows the pre-edit state it just restored — so the operator sees a
+consistent screen and a file that no longer says what they wrote.
+
+**REPRODUCTION (read; the act itself is the host's IPC, which a module cannot drive — see D-105).** On the installed bundle: boot with a
+standing policy, edit `<userData>/provident-services.json` from outside, then invoke `provident:services:policy` from the host's panel —
+the edit is gone from the file (the executor's only input is `servicePolicy.config`). The battery's `B4` is the measured half: the file is
+not watched, so the in-memory copy IS the authority, and `B4`'s `enabled:false` edit is discarded by the next boot's read of the same
+mechanism in reverse.
+
+**SUSPECTED ROOT CAUSE.** Two authorities over one file (the boot-time read and the panel's snapshot) with no freshness check between the
+write and the read. The release deliberately reads once (a policy that changed under a running supervisor is a different feature), so the
+gap is not the read-once rule — it is that the WRITE does not re-read.
+
+**PROPOSED FIX SHAPE (upstream).** ONE of: (a) `readServiceConfig(userDataDir)` at the moment of the act and compose from THAT (the
+in-memory copy stays the supervisor's view, and `refreshServicePolicy` then applies the merged result); (b) keep the snapshot and refuse a
+stale file by name — stat/mtime (or a content digest) captured at boot, a mismatch answering `service-config-stale` so the operator is told
+to restart rather than losing an edit; or (c) a documented, guide-level statement that the file is READ-ONLY while the app runs, with the
+panel as its only writer. Our consumer side does not patch this: `scripts/lib.mjs`'s `setServiceEntry` merges one entry and preserves the
+standing top level (fixed this pass after the same review found it dropped `version`), so a CAPTURE never discards an operator's members —
+the loss is the panel's.
+
+## D-113 — LOW (**`provident-electron@0.4.1`**, upstream DOCUMENTATION + one wire shape): the release gates `services.status()` on an ADMIN session, but `docs/guides/services.md` §6 still presents it as a plain read-only member — and the refusal is `[]`, the same shape as "no service is declared" (**OBSERVED by READING the shipped code; the non-admin arm cannot be produced on this host**)
+
+**STATUS `2026-12-21` — OBSERVED, HANDED OFF (upstream-owned).** Found while adopting `0.4.1`'s operator settings (CH-333). The
+release RECORD is accurate: `strata/records/service-policy-041-patch.md` says *"the `IPC_SERVICE_STATUS` read is admin-gated the same
+way"*. What did not follow is (a) the guide an operator is told to read, and (b) the shape of the refusal.
+
+- **The gate** — `dist/main/main.mjs:55346`:
+  `ipcMain.handle(IPC_SERVICE_STATUS, () => authService.status().session.roles.includes("admin") ? serviceStatus() : [])`.
+- **The guide** — `docs/guides/services.md` §6 (*"The operator's status read"*) says
+  *"`window.provident.services.status()` (the preload's read-only member) answers, per service: state, mode, endpoint … the approved
+  digest/snapshot and the bounded log ring"*. It states the WRITE's admin gate in §3 and says nothing about the READ's.
+- **The shape** — for a session without `admin` the answer is the EMPTY ARRAY: a consumer cannot tell *"this app declares no
+  service"* from *"you are not an admin"*. The host's own panel inherits that: its **Services** section renders a heading, a hint and
+  a Refresh button, and NO rows and no sentence saying why (`dist/renderer/renderer.js:22352-22374` has no empty-state arm).
+
+**REPRODUCTION (read, not measured — say so plainly).** The gate is a RENDERER-session role; this host's default auth mode is
+`'open'`, whose session carries `admin` (`openRoles()`, `main.mjs:52546`), so producing the non-admin arm needs a configured identity
+this app does not have. The claim is therefore a code reading at the two cited lines, and the guide/code disagreement is checkable by
+reading both. What this app CAN measure — and does, every gate — is that it never reads the gated surface at all (D-105).
+
+**PROPOSED FIX SHAPE (upstream).** ONE of: (a) answer a named refusal (`{status:'refused', reason:'auth-forbidden'}` — the shape
+`services.policy` already uses at `:55349`) instead of `[]`; (b) keep `[]` and give the panel an empty-state sentence naming the
+session requirement; (c) both, plus one sentence in `docs/guides/services.md` §6 stating the gate beside the WRITE's. Any of the
+three is a documentation-or-shape edit, not an API break.
+
 ## D-111 — **HIGH** (OUR GATE, not the app): a battery printed `ALL CHECKS PASSED` and **never exited** — the gate spent **7 h 37 m** waiting for a verdict it had already been handed (**FIXED HERE; every leg now runs under a bound and an exit assertion**)
 
 **STATUS `2026-12-21` — FIXED HERE.** Symptom, as found: `verify:panes` printed its four PASS rows and
@@ -84,7 +145,7 @@ credential and injects the Bearer) answers `gnosis_sync sent:5 / mirrored:5`, a 
 (`verify:engine-lifecycle` B2a/B2b/B2c). Two facts this pass ADDED to the filing: (a) the credential is captured ONLY inside the
 `ready.probe:'stdout'` arm (`dist/main/main.mjs:39591`), so an engine whose readiness route is HTTP captures nothing — and this
 engine prints its credential BEFORE it binds, so `probe:'stdout'` cannot be the readiness gate either; FR-27 therefore asks for
-the capture as its OWN declaration member (`auth:{from:'stdout',prefix,header,scheme}`), not as a side effect of `ready`. (b) The
+the capture as its OWN declaration member (`auth:{from:'stdout',prefix,header,scheme}`), not as a side effect of `ready`. **CITATION NOTE `2026-12-21` (`0.4.1` adopted):** the `file:line` readings in this entry are the **`0.4.0` bundle's**; on the INSTALLED `0.4.1` bundle the same symbols sit ~75 lines later — the capture `record2.token = line.slice(…)` at `:39666`, `pushLog`'s redaction at `:39462`, and the door's header block at `:39793-39803`. The DEFECT is unchanged by `CH-333` (re-read this pass: the capture is still redaction-only, and `docs/guides/services.md` §2 still says the host injects it). (b) The
 consumer's own refusal used to be ANONYMOUS — `gnosis_document_list` answered `{status:'refused'}` with no cause at all; D-106
 makes it `{reason:'engine-unavailable', engineCode:'unauthenticated'}`, which is what the battery's PARK row now asserts.
 
@@ -139,6 +200,8 @@ did nothing at all — the CDP port answered for 30 s and the window never close
 app in 679 ms (D-108's fix measures this every run). So A4/B3's green is `Browser.close`'s real effect on the stdio shape they boot,
 and the HTTP batteries must not assume it.
 
+**STATUS `2026-12-21` (`0.4.1` adopted) — UNCHANGED, re-read on the installed bundle:** the stdin-close arms are registered at `:55631` (`end`) / `:55635` (`error`) and call `app.exit(0)` at `:55633`/`:55636`, and the inverse still lives only at `will-quit` → `stopAllServices()` (`:55720`, `:39394`). `CH-333`'s new `SL-15` row asserts that `stopAllServices()` kills a child — it does NOT route a quit path through it.
+
 **PROPOSED FIX SHAPE (upstream).** Route the stdin-close arm through `app.quit()` (or `await stopAllServices()` before `app.exit`),
 the way the `will-quit` hook does; a quit path that skips a documented inverse is the D-599 inverse-owed row's own subject.
 
@@ -161,6 +224,14 @@ answers five members, the second ten. A settings row authored by a module can on
 release already guarantees); (b) a `service-status` event the supervisor emits on the declaring module's bus (state changes already
 ride it, so the full record is one payload away); or (c) a host-owned settings section (the `C-21` frame) that paints its own rows,
 so no module needs the read at all. Until one lands, a pid/digest/logs row would be an invention, and this app does not invent one.
+
+**STATUS `2026-12-21` — RE-OBSERVED on `provident-electron@0.4.1` (CH-333), and the answer is UNCHANGED for a module.** The release
+gave the renderer a WRITE (`provident:services:policy`, `main.mjs:55347`, admin-gated at `:55348`) and five more read members
+(`enabled`/`approved`/`approvedSnapshot`/`command`/`checks`); it gave a MODULE nothing new. The write's only caller is the host's
+isolated panel, a module source naming `window.provident` is still refused `host-api-token` (`:37461`, `:37574-37576`), and no MCP tool
+answers for the policy. So (c) landed for the OPERATOR (the host's own **Auth settings…** panel) and NOT for a declaring module; the
+settings row stays the five `state()` members, and `FEATURE-MATRIX` §2a(vi) records the park with `file:line`. A module-facing read
+(or the bus event, shape (b)) is still owed.
 
 ## D-109 — MEDIUM (OURS, the app): the caret/scroll RESTORE works on a fresh boot and is LOST on a SECOND session over a standing profile — the capture lands, the document paints, and the reopen restores nothing (**OBSERVED, PARKED with its evidence; the display battery measures it on the fresh boot only**)
 

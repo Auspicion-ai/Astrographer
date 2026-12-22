@@ -2,14 +2,18 @@
 //
 // LAYER (RCA-12): the ASSEMBLED-APP layer. A manifest's `lifecycle` is admitted and then EXECUTED by the host — spawn, the
 // readiness gate, the restart budget and the quit stop are host behaviour, so no unit harness can see them. This battery boots
-// the DEPLOYED app on a FRESH profile, with NO bridge started by the script, and measures four things from OUTSIDE the app:
+// the DEPLOYED app on a FRESH profile, with NO bridge started by the script, and measures three blocks from OUTSIDE the app:
 //
 //   A. THE DECLARED FORM (the manifest's own lifecycle: `command` is the engine binary, `args` name the port, `ready` is
-//      `/engine/status`):  A0 the fresh slate, A1 the approval act, A2 the host's spawn + the ready gate, A3 the NAMED PARK
-//      (the measured 401), A4 the quit stop.  B. THE PRODUCTION FORM (the operator override): B1a the digest, B1b the two pids,
-//      B2a/B2b/B2c the authenticated chain (mirror, query, fact read), B3 the stop.
-//      A1  an enabled service with NO approved digest is `approval-required` — enabling is an OPERATOR act, and the host names
-//          the digest it expects;
+//      `/engine/status`):  A0 the fresh slate, A1a/A1 the DEPLOYMENT STEP (the measured refusal, then the approval act),
+//      A2 the host's spawn + the ready gate, A3 the NAMED PARK (the measured 401), A4 the quit stop.
+//      B. THE PRODUCTION FORM (the operator override): B1a the digest, B1b the two pids, B2a/B2b/B2c the authenticated chain
+//      (mirror, query, fact read), B4 THE FILE IS THE SEED (a policy edit while the app runs changes nothing), B3 the stop.
+//      C. `0.4.1`'s TWO CLAIMS, MEASURED: C1 the file's only path is the NEXT boot (`service-disabled`), C2 the host emits
+//      exactly FOUR service events and no policy/approval change event (so a module has nothing to subscribe to).
+//      A1a the refusal a FRESH DEPLOYMENT must answer: `enabled:true` with NO approved digest does not start the service, and
+//          the host names the digest it expects (a refusal is not a start: no process is spawned);
+//      A1  the approval ACT: the deployment's helper writes exactly the digest the host named (two independent readings);
 //      A2  with that digest in place the HOST spawns the engine: a `gnosis-server` process appears whose parent is the app (the
 //          battery spawned nothing), and the readiness gate passes;
 //      A3  **THE NAMED PARK (D-103 / FR-27)**: the DIRECT spawn cannot be authenticated — the host captures the engine's
@@ -25,14 +29,17 @@
 // The two forms are the SAME declaration and the SAME executor: B differs only by the operator's field-wise override, which is
 // the release's own escape (`D-596`). When the host injects the ready token, B's override is deleted and A is the deployment.
 import { execSync } from 'node:child_process'
-import { rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { approveService, serviceEntryOf, servicePolicyPath, sdkImport, electronBinary, ROOT, ensureProfileGrant, declareCapabilities, writeServicePolicy } from './lib.mjs'
+import { approveService, readServicePolicy, serviceDigestFrom, serviceEntryOf, servicePolicyPath, setServiceEntry, sdkImport, electronBinary, ROOT, ensureProfileGrant, declareCapabilities } from './lib.mjs'
 
 const CAPS = declareCapabilities('verify-engine-lifecycle', { transport: 'stdio', dom: 'none', guard: 'none' })
 void CAPS
 
 const PROFILE_DIR = join(ROOT, 'profile-engine')
+// **`cwdOf` RETURNS A REALPATH** (`readlink -f /proc/<pid>/cwd`), so the profile it is compared against must be one too — a
+// symlinked checkout would otherwise compare two spellings and make every negative row vacuous-green (adversarial finding).
+const PROFILE_REAL = (() => { try { return realpathSync(PROFILE_DIR) } catch { return PROFILE_DIR } })()
 const GRANT = ['read', 'dispatch', 'data', 'module', 'code']
 const MODULE = 'astrographer-gnosis'
 const SERVICE = 'gnosis'
@@ -137,9 +144,9 @@ rmSync(PROFILE_DIR, { recursive: true, force: true })
 function cwdOf(pid) {
   try { return execSync(`readlink -f /proc/${pid}/cwd`, { encoding: 'utf8' }).trim() } catch { return '' }
 }
-const strays = [...engineProcesses(), ...adapterProcesses()].filter((held) => cwdOf(held.pid) !== PROFILE_DIR)
+const strays = [...engineProcesses(), ...adapterProcesses()].filter((held) => cwdOf(held.pid) !== PROFILE_REAL)
 for (const held of [...engineProcesses(), ...adapterProcesses()]) {
-  if (cwdOf(held.pid) !== PROFILE_DIR) continue
+  if (cwdOf(held.pid) !== PROFILE_REAL) continue
   try { process.kill(held.pid, 'SIGKILL') } catch { /* gone */ }
 }
 if (strays.length > 0) {
@@ -151,11 +158,71 @@ check('A0: the fresh profile starts with NO engine, no adapter and a closed port
   short({ engines: engineProcesses().map((p) => p.pid), adapters: adapterProcesses().map((p) => p.pid) }))
 
 // ---- A. THE DECLARED FORM: THE HOST SPAWNS THE ENGINE -----------------------------------------------------------------
+// **A1a — THE DEPLOYMENT STEP, MEASURED (1/2): THE REFUSAL** (`D-601`, `provident-electron@0.4.1`). A deployment's profile is
+// fresh: it has no approval, and `0.4.1`'s policy is `enabled` + the digest of the EFFECTIVE config. So the FIRST boot of a
+// deployed profile is a REFUSAL, and the operator's step is the answer to it. This row measures the refusal from OUTSIDE the
+// app on the SHIPPED build: the host prints `service-approval-required` with the digest it expects, the DOOR refuses by that
+// name (which is the supervisor's own `approval-required` state — NOT `starting`/`ready`), and no process was SEEN.
+// **THE PREMISE IS ASSERTED, NOT ASSUMED** (adversarial finding, this pass): "no process" is only measurable because this
+// declaration says `cwd:'userData'`, which the host resolves to the `--provident-user-data` this battery passes — so a process
+// the host spawns carries `cwd === PROFILE_DIR`, and A0's stray-kill + this row's filter mean the same thing. The manifest is
+// read here and the premise is part of the row.
+// **AND THE SAMPLE IS A SAMPLER, NOT ONE LOOK** (adversarial finding): a spawn that started and exited inside the wait is not
+// in `/proc` at an arbitrary instant, so an interval samples the whole refusal window and the row requires the SET to be empty.
+const ownedByThisProfile = (held) => held.filter((process) => cwdOf(process.pid) === PROFILE_REAL)
+const declaredCwd = (() => {
+  try {
+    const manifest = JSON.parse(readFileSync(join(ROOT, 'runtime', 'modules', 'astrographer-gnosis.json'), 'utf8'))
+    return manifest?.capabilities?.services?.find((held) => held.name === SERVICE)?.lifecycle?.cwd ?? null
+  } catch { return null }
+})()
+// THE SEED: an OPERATOR-SHAPED standing file — the host's own top-level `version`, and a LOOSE mode (an editor's save), so
+// A1 can measure that the approval keeps the member and narrows the mode rather than claiming it.
+mkdirSync(PROFILE_DIR, { recursive: true })
+writeFileSync(servicePolicyPath(PROFILE_DIR), `${JSON.stringify({ version: 1, services: {} }, null, 2)}\n`, { mode: 0o644 })
+chmodSync(servicePolicyPath(PROFILE_DIR), 0o644)
+setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: true })
+let refusalNamedA = null
+let refusedA = null
+let seenA = new Set()
+{
+  const app = await boot('refusal')
+  const sampler = setInterval(() => {
+    for (const held of ownedByThisProfile([...engineProcesses(), ...adapterProcesses()])) seenA.add(held.pid)
+  }, 150)
+  sampler.unref?.()
+  try {
+    refusalNamedA = await waitFor('approval-digest-line', () => serviceDigestFrom(app.stderr.join('\n'), MODULE, SERVICE), 25_000)
+    refusedA = await waitFor('approval-refusal', async () => {
+      const held = await app.call('module:astrographer-gnosis.gnosis_wiki_list', {})
+      return held?.reason === 'service-approval-required' ? held : null
+    }, 20_000)
+    for (const held of ownedByThisProfile([...engineProcesses(), ...adapterProcesses()])) seenA.add(held.pid)
+  } finally { clearInterval(sampler) }
+  check('A1a: THE DEPLOYMENT STEP (1/2) — a fresh profile with `enabled:true` and NO approved digest does NOT start the service: the host prints `service-approval-required` with the digest it expects, the DOOR refuses by that name (`reason:\'service-approval-required\'` = the supervisor\'s own state, not `starting`/`ready`), and a 150 ms SAMPLER across the whole refusal window saw NO process (asserted premise: the declaration\'s `cwd` is `userData`, so a spawn would carry this profile\'s directory). Every fresh deployment answers this refusal once',
+    typeof refusalNamedA === 'string' && /^[0-9a-f]{64}$/.test(refusalNamedA)
+      && refusedA !== null && refusedA?.status === 'refused' && seenA.size === 0 && declaredCwd === 'userData'
+      && serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)?.approved === undefined,
+    short({ digest: refusalNamedA, cwdPremise: declaredCwd, seen: [...seenA], door: { status: refusedA?.status, reason: refusedA?.reason }, entry: serviceEntryOf(PROFILE_DIR, MODULE, SERVICE) }, 560))
+  await app.close()
+  await sleep(900)
+}
 // A1: the operator's enable WITHOUT an approval is a named state, and the host prints the digest it expects.
+// **THE MODE IS LOOSENED FIRST** (adversarial fix): the row claims the APPROVAL's write narrows the file to 0600, so the file must be
+// 0644 at the moment the approval runs — otherwise the claim would be satisfied by A1a's earlier write. An operator's editor save is
+// exactly this shape.
+chmodSync(servicePolicyPath(PROFILE_DIR), 0o644)
 const approvedA = await approveService({ profile: PROFILE_DIR, module: MODULE, service: SERVICE, grant: GRANT })
-check('A1: enabling the declared service WITHOUT an approved digest is `approval-required` — the host named the expected digest (an operator act, no module consent)',
-  typeof approvedA.digest === 'string' && /^[0-9a-f]{64}$/.test(approvedA.digest) && serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)?.approved === approvedA.digest,
-  short({ digest: approvedA.digest, file: servicePolicyPath(PROFILE_DIR) }))
+// **THE FILE\'S OWN PROPERTIES ARE MEASURED, NOT ASSERTED IN PROSE** (adversarial finding, this pass): the row used to say
+// "at 0600" and test nothing, and `writeFileSync(…, {mode:0o600})` applies the mode ONLY AT CREATION — so a 0644 file left by a
+// hand edit would have received the approval digest world-readable. A1a seeds the file with `version:1` (the host\'s own writer
+// emits it, `main.mjs:39326`) and with 0644; the row requires that the approval keeps BOTH the top-level member and the 0600.
+const policyMode = (() => { try { return statSync(servicePolicyPath(PROFILE_DIR)).mode & 0o777 } catch { return null } })()
+check('A1: THE DEPLOYMENT STEP (2/2) — the approval ACT writes the digest the HOST named (two independent readings agree: the refusal\'s line and the helper\'s capture), the file carries it at **0600 MEASURED** on a file that was 0644 before the write, and the STANDING file\'s top-level members (`version`) survive the merge',
+  typeof approvedA.digest === 'string' && /^[0-9a-f]{64}$/.test(approvedA.digest) && serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)?.approved === approvedA.digest
+    && approvedA.digest === refusalNamedA
+    && policyMode === 0o600 && readServicePolicy(PROFILE_DIR).version === 1,
+  short({ digest: approvedA.digest, refusalNamed: refusalNamedA, mode: policyMode === null ? null : `0o${policyMode.toString(8)}`, version: readServicePolicy(PROFILE_DIR).version ?? null, file: servicePolicyPath(PROFILE_DIR) }))
 let pidA = null
 let appA = null
 {
@@ -265,6 +332,32 @@ let adapterB = null
   check('B2c: the FACT READ answers a page (`gnosis_fact_list` → `status:\'answered\'` with `items`; empty is a page, a `401` is `engine-unavailable` and is NOT this shape) — the third route, on the wiki the mirror resolved',
     factPage?.status === 'answered' && Array.isArray(factPage?.items),
     short({ facts: { status: factPage?.status, total: factPage?.total, items: Array.isArray(factPage?.items) ? factPage.items.length : null, reason: factPage?.reason } }, 360))
+  // **B4 — THE POLICY FILE IS THE SEED, READ ONCE AT BOOT** (`0.4.1`'s "live reload", measured). The release's reload is
+  // `refreshServicePolicy` — called from ONE place, the admin-gated `provident:services:policy` IPC handler
+  // (`dist/main/main.mjs:55370`, gated at `:55347`), which no module can reach (a module source naming `window.provident` is
+  // refused `host-api-token`, `:37574`). There is NO watcher on `provident-services.json`: measured here by writing
+  // `enabled:false` into the standing file WHILE the adapter runs — nothing changes in 4 s (the pid is alive, the engine
+  // answers). The file takes effect at the NEXT boot (C1), and the app's own cache is therefore still the only path.
+  // **THE DOOR ARM IS A COMPARISON, NOT A PRESENCE CHECK** (adversarial finding, this pass): `gnosis_status` ALWAYS answers
+  // `{status:'answered', engine: …}` — the module's own reader falls back to `{state:'Unreachable', reason}` — so
+  // `engine !== undefined` was true for every possible answer, including a door that had gone `service-disabled`. The row now
+  // takes the engine's own word BEFORE the edit and requires the SAME word after it, and that the BEFORE word is a real one.
+  const standingB = serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)
+  // the BEFORE state is BOUNDED-WAITED, not sampled once: a transient status-request failure would otherwise red the row
+  const doorBeforeB = await waitFor('door-before', async () => {
+    const held = await appB.call('module:astrographer-gnosis.gnosis_status', {})
+    return typeof held?.engine?.state === 'string' && held.engine.state !== 'Unreachable' ? held : null
+  }, 20_000)
+  setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: false })
+  await sleep(4_000)
+  const reloadedB = adapterB !== null && alive(adapterB) && (await portOpen(ENGINE_PORT))
+  const doorAfterEditB = await appB.call('module:astrographer-gnosis.gnosis_status', {})
+  const stateBeforeB = doorBeforeB?.engine?.state ?? null
+  const stateAfterB = doorAfterEditB?.engine?.state ?? null
+  check('B4: the policy FILE is NOT watched — writing `enabled:false` into `provident-services.json` while the adapter runs changes NOTHING in 4 s: the pid is alive, `/engine/status` still answers, and the DOOR states the SAME engine state before and after the edit (a real one, never the module\'s `Unreachable` fallback). `0.4.1`\'s live reload is the host\'s admin-gated IPC write and nothing else (`refreshServicePolicy` at `main.mjs:55370`, inside `provident:services:policy`, its role check at `:55348-55350`); a module cannot reach it (`host-api-token`, `:37574`) and our app has no IPC route of its own. The file is the SEED, read once at boot',
+    reloadedB === true && typeof stateBeforeB === 'string' && stateBeforeB !== 'Unreachable' && stateAfterB === stateBeforeB,
+    short({ adapter: adapterB, alive: adapterB === null ? null : alive(adapterB), port: reloadedB, stateBefore: stateBeforeB, stateAfter: stateAfterB, fileEntry: serviceEntryOf(PROFILE_DIR, MODULE, SERVICE) }, 480))
+  setServiceEntry(PROFILE_DIR, MODULE, SERVICE, standingB)
   let quitB = null
   try { await quitViaCdp(CDP_PORT) } catch (error) { quitB = String(error?.message ?? error) }
   await sleep(1_000)
@@ -273,6 +366,48 @@ let adapterB = null
   check('B3: the app QUIT stops BOTH processes — the adapter (the host\'s service process) and the engine (its child) are gone',
     adapterB !== null && pidB !== null && stoppedB === true,
     short({ adapter: adapterB, adapterAlive: adapterB === null ? null : alive(adapterB), engine: pidB, engineAlive: pidB === null ? null : alive(pidB), quit: quitB }))
+}
+
+// ---- C. `0.4.1`'s TWO CLAIMS, MEASURED --------------------------------------------------------------------------------
+// C1: the file's only path is the NEXT boot. `enabled:false` was restored to `true` above; here it is written again and the
+// app is BOOTED with it — the door answers `service-disabled` and no process exists, which is what makes B4's negative a
+// claim about the SEED and not about an ignored file.
+setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: false })
+{
+  const appC = await boot('disabled')
+  const disabledC = await waitFor('service-disabled', async () => {
+    const held = await appC.call('module:astrographer-gnosis.gnosis_wiki_list', {})
+    return held?.reason === 'service-disabled' ? held : null
+  }, 20_000)
+  const runningC = ownedByThisProfile([...engineProcesses(), ...adapterProcesses()]).length
+  check('C1: `enabled:false` in the file is honoured by the NEXT boot — the door answers `service-disabled` (`main.mjs:39761`) and NO adapter or engine exists. Together with B4 this pins the semantics `0.4.1` actually ships: the FILE is a boot-time seed, the IPC is the live reload',
+    disabledC !== null && disabledC?.status === 'refused' && runningC === 0,
+    short({ door: { status: disabledC?.status, reason: disabledC?.reason }, processes: runningC, entry: serviceEntryOf(PROFILE_DIR, MODULE, SERVICE) }, 420))
+  await appC.close()
+  await sleep(900)
+}
+setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: true })
+// C2: THE HOST'S EVENT SET IS FOUR NAMES, AND THE RELOAD SPEAKS THROUGH THEM — THERE IS NO POLICY-NAMED EVENT.
+// **CORRECTED THIS PASS** (adversarial finding): the first version of this row concluded "the reload is silent to a module",
+// which is FALSE. `refreshServicePolicy` → `supervisor.reload()` stops a RUNNING child un-quietly (`stopRecord(record, record.child === null)`, `main.mjs:39861`), so the reload announces itself as **`service-stopped`** (`:39748`) on the DECLARING
+// module's bus (`emit: … eventsFor(manifest.name).emit(name, data)`, `:55104`) — and an `approve` then re-starts the record, so
+// `service-ready`/`service-refused` follow. Those are the four events this app ALREADY subscribes to
+// (`modules/astrographer-gnosis/index.ts:265-268` republishes the service state from them), which is why nothing NEW had to be
+// wired: the reload reuses the existing announcement, it does not add one. The claim this row can make is measured on the
+// DEPLOYED artifact: the emission set is EXACTLY those four, and no policy/approval-named event exists to subscribe to.
+{
+  const mainSource = readFileSync(join(ROOT, 'runtime', 'main', 'main.mjs'), 'utf8')
+  const emitted = [...new Set([...mainSource.matchAll(/emit\([^,]*, "(service-[a-z]+)"/g)].map((match) => match[1]))].sort()
+  const EXPECTED = ['service-exited', 'service-ready', 'service-refused', 'service-stopped']
+  const policyEvent = /emit\([^,]*, "(?!service-(?:exited|ready|refused|stopped))[a-z-]*(?:policy|approval)[a-z-]*"/.exec(mainSource)
+  // THE RELOAD'S OWN ANNOUNCEMENT, read where the release states it: `reload` passes `quiet` ONLY for a record that never ran,
+  // and `stopRecord` emits `service-stopped` when it is not quiet. Both facts are read off the deployed bundle, so a release that
+  // renames the announcement turns this row RED instead of leaving a doc claim behind.
+  const reloadQuietOnlyWhenNeverRan = /reload: async \(next\) => \{\s*await Promise\.all\(\[\.\.\.records\.values\(\)\]\.map\(\(record2\) => stopRecord\(record2, record2\.child === null\)\)\)/u.test(mainSource)
+  const stoppedEmittedUnquiet = /if \(!quiet\) emit\(record2, "service-stopped", \{\}\)/u.test(mainSource)
+  check('C2: the HOST emits exactly FOUR service events (`service-ready`/`service-exited`/`service-stopped`/`service-refused`) and NO policy/approval-named event — and the live RELOAD announces itself through the EXISTING `service-stopped` (a running child is stopped un-quietly, then `service-ready`/`service-refused` follow the restart), the events this module ALREADY subscribes to. So there is no NEW event to wire and no policy-named one to wait for: this app\'s policy path (`workspace.policy`, this app\'s OWN record, asked over the bus per prepare) is untouched by a service-policy write',
+    emitted.join(',') === EXPECTED.join(',') && policyEvent === null && reloadQuietOnlyWhenNeverRan && stoppedEmittedUnquiet,
+    short({ emitted, policyEvent: policyEvent === null ? null : policyEvent[0], reloadQuietOnlyWhenNeverRan, stoppedEmittedUnquiet }, 420))
 }
 
 console.log(failures.length === 0

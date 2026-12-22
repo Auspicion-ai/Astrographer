@@ -1,5 +1,46 @@
 # Astrographer → Provident Development Agent — Feature-Request Handoff
 
+## `2026-12-21` — `provident-electron@0.4.1` ADOPTED (`CH-333`/`CH-334`): the operator settings LAND for the operator and NOT for a module, one NEW documentation/refusal-shape item (D-113), and FR-27 UNCHANGED
+
+**To the foundation:** the app adopted `0.4.1` the day it published (`^0.4.1`, `npm i`, `npm run deploy` from the published package;
+the composed runtime states 0.4.1; the published tarball's sha256 is BYTE-IDENTICAL to a pack of the tree's `dist` at HEAD `dc9c0813`).
+Two things the release got right for us, and one it left where it was:
+
+1. **THE OPERATOR SETTINGS ARE REAL — AND RENDERER-ONLY (the D-105 class, again).** `provident:services:policy`
+   (`dist/main/main.mjs:55347`, admin-gated `:55348-55350`) plus the isolated **Auth settings…** panel's **Services** section
+   (`dist/renderer/renderer.js:22352-22374`) give an operator Enable/Approve/Disable with the digest composed in MAIN. A MODULE still
+   cannot reach any of it (`host-api-token` at `:37461`/`:37574-37576`; no MCP tool answers for the policy), so this app authors no row
+   for it and keeps capturing the host's own digest. **D-105 stands**; the module-facing read (or the `service-status` bus event) is
+   still the ask.
+2. **THE LIVE RELOAD IS THE IPC, NOT A WATCHER — AND IT ANNOUNCES ITSELF THROUGH THE EVENTS THAT ALREADY EXIST.** `provident-services.json`
+   is not watched (measured: an edit while the adapter runs changes nothing in 4 s) and takes effect at the next boot
+   (`service-disabled`). The host emits FOUR service events and **no policy/approval-NAMED** one — but the reload is **not silent**: a
+   RUNNING child is stopped un-quietly (`stopRecord(record2, record2.child === null)`, `:39861`), so `service-stopped` (`:39748`) rides
+   the DECLARING module's bus (`:55104`) and the restart follows with `service-ready`/`service-refused`. A consumer subscribes to those
+   four (this app already does — it repaints the settings row from them); what does not exist is an event NAMED for the policy, and a
+   consumer who expects a FILE EDIT to reload will not get one.
+3. **D-113 (LOW) — the STATUS read is admin-gated in `0.4.1`, the guide says it is not, and the refusal is `[]`.** `:55346` answers
+   `[]` for a session without `admin`, so *"no service is declared"* and *"you are not an admin"* are one shape on the wire, and the
+   host's own panel renders a **Services** heading with no rows and no explanation. `docs/guides/services.md` §6 still presents
+   `services.status()` as a plain read-only member (its §3 states the WRITE's gate). **Ask (one of):** a named refusal
+   (`{status:'refused', reason:'auth-forbidden'}` — the shape `services.policy` already answers), an empty-state sentence in the panel,
+   or a sentence in the guide; the read's gate is the only unstated fact.
+
+**Also owed (unchanged by this release):** **FR-27 §1** (the ready credential is still captured for redaction only — `:39666` captured,
+`:39462` the sole reader, the door's header block `:39793-39803` with no arm for it) and **FR-27 §2** (the stdin-close arms — registered at
+`:55631`/`:55635` — still call `app.exit(0)` at `:55633`/`:55636`, skipping `will-quit` at `:55720`). `SL-15`, the release's own new row, asserts that `stopAllServices()`
+kills a child; it does not route a quit path through it.
+
+4. **D-114 (MEDIUM) — the panel's write is a LOST-UPDATE vector.** `provident:services:policy` composes from the BOOT-TIME snapshot
+   (`servicePolicyAction(servicePolicy.config, …)`, `:55361`) and writes the WHOLE file back (`writeServiceConfig`, `:55365`, its body at `:39326`: 
+   `{version:1, services}`), so an operator hand edit made while the app runs is silently reverted by
+   the next Enable/Approve/Disable of ANY service. **Ask (one of):** re-read at the act, a stale-file refusal (`service-config-stale`), or a
+   guide-level statement that the file is read-only while the app runs.
+
+**Nothing was patched in the package.** D-113 and D-114 are in `app/DEFECTS.md` with its reading and a three-way fix shape; the operator surface is
+PARKED in `docs/pending.md` with the `file:line` evidence; the as-built state is `app/FEATURE-MATRIX.md` §2a(vi) + the
+hundred-and-fifty-seventh `FOUNDATION-UPDATE` entry + the `2026-12-21` DONE row in `docs/next-steps.md`.
+
 ## `2026-12-20` — `provident-electron@0.4.0` ADOPTED (FR-25's lifecycle): three NEW items for the foundation (FR-26), and FR-25 marked CONSUMED
 
 **To the foundation:** the app adopted `0.4.0` the day it published (`^0.4.0`, `npm i`, `npm run deploy` from the published package;

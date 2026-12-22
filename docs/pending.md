@@ -1,5 +1,34 @@
 # Astrographer — Pending / Parked / Speculative
 
+### PARKED `2026-12-21` (the `0.4.1` adoption) — the OPERATOR'S SERVICE SETTINGS are the HOST's isolated panel + admin-gated IPC, and a MODULE cannot reach them: we author NOTHING and keep capturing the digest
+
+**The fact (`file:line`, installed `provident-electron@0.4.1`).** The surface `CH-333` adds is
+`ipcMain.handle('provident:services:policy')` — `dist/main/main.mjs:55347`, **admin-gated in main** at `:55348-55350`, the digest composed
+in MAIN, the file written atomically 0600 (`writeServiceConfig`, `:39321`), the live supervisors reloaded (`refreshServicePolicy`,
+`:55370`) — plus the same gate on the STATUS read (`:55346`) and the host's isolated **Auth settings…** panel
+(`dist/renderer/renderer.js:22352-22374`, its own `createIsolatedScope()` at `:22285`, opened from the host's settings-overlay line at
+`:20910`). A MODULE cannot reach any of it: the panel is graph-isolated (the app graph and MCP cannot read it), a module source naming
+the bridge is refused at admission (`HOST_API_TOKENS`, `:37461`; refusal `:37574-37576`), and no MCP tool answers for the policy.
+
+**Parked, with the `0.4.0` precedent (`D-105`) rather than a new invention.** The operator's path in THIS app is the host's own panel
+(a line the HOST authors), not a row of ours; the settings pane keeps `settings-engine-service` + `-value`, which paint exactly the five
+`ctx.service().state()` members. What a deployment does instead is `scripts/lib.mjs`'s `approveService` — the host's OWN digest, captured
+from its refusal line (rows `A1a`/`A1`/`A2` of `verify:engine-lifecycle`). The day the package gives a module a route (a
+`ctx.services.status()`/policy member, or a `service-status` event), the row lands; until then an authored operator surface would be an
+invention, and `FEATURE-MATRIX` §2a(vi) records the park.
+
+### PARKED `2026-12-21` (the `0.4.1` adoption) — the WINDOWS USER MODEL ID and the PLATFORM IDENTITY are PACKAGING acts, not module features: this app declares no `capabilities.app`
+
+**The fact.** `0.4.1` adds `capabilities.app.appUserModelId` (Windows-only; applied with `app.setAppUserModelId` from the same
+last-active declaration as the name/icon, refused at admission as `app-malformed`/`appUserModelId` and re-judged at the write, reverted
+to the foundation's `com.provident.electron` on deactivation) and `CH-334` documents that the Linux `.desktop` name (which must be set
+BEFORE `ready` and match the installed file) and the macOS bundle id (`Info.plist`) have **no runtime module equivalent**.
+
+**Why it is parked, not adopted.** This app declares **no `capabilities.app` at all** (no module carries the member), and the id is the
+PACKAGED app's taskbar/notification identity — it belongs to a Windows packaging pass (where the fork also owns the id's reverse-DNS
+name), never to a module feature. Linux/macOS identity is packaging-owned by the release's own words, so there is nothing to wire; the
+one thing worth remembering is that a module `name` does NOT move the OS identity.
+
 ### PARKED `2026-12-20` (the `0.4.0` adoption) — the ENGINE'S SERVICE ROW cannot show the pid, the approval digest or the log ring: `provident-electron@0.4.0` exposes them to the RENDERER only
 
 **The fact (measured, `app/DEFECTS.md` D-105).** The supervisor holds a `ServiceStatusRecord` per service — `state`, `mode`,
@@ -30,7 +59,15 @@ service process — one supervisor of record — while `verify:gnosis` keeps it 
 `SPEC-batched-commit` §14.2, and `npm run verify:engine-lifecycle` pins the half that matters: the HOST'S spawn is the production path
 (it starts no bridge of its own, and the declared form is measured end to end). **The override is deleted when the host injects the captured token**; nothing else changes.
 
-### PARKED `2026-12-20` (`provident-electron@0.4.0`) — NO in-app APPROVAL for a service: the enable is a 0600 file plus a logged digest
+### PARKED `2026-12-20` (`provident-electron@0.4.0`) — NO in-app APPROVAL for a service: the enable is a 0600 file plus a logged digest — **HALF SUPERSEDED `2026-12-21` (`0.4.1`): the OPERATOR half LANDED as the host's panel; the MODULE half is still parked (next row)**
+
+> **`2026-12-21` — `provident-electron@0.4.1` SHIPPED the surface this row was waiting for, for the OPERATOR and not for us.** The
+> isolated **Auth settings…** panel's **Services** section now writes `provident-services.json` through the admin-gated
+> `provident:services:policy` IPC (`dist/main/main.mjs:55347`, gate `:55348-55350`) with Enable/Approve/Disable and a
+> digest/approved-command view (`dist/renderer/renderer.js:22352-22377`), so *"no settings surface and no diff view"* is no longer
+> true **for an operator with the app open**. What remains parked is the MODULE half: no authored row of ours can drive or read that
+> route (PARKED row above, `FEATURE-MATRIX` §2a(vi), D-105), and a headless DEPLOYMENT still approves with
+> `scripts/lib.mjs`'s `approveService` (rows `A1a`→`A1`→`A2`). The premise below is kept as filed.
 
 **The fact.** The release's own OWED row says 0.4.0's approval is *"the policy file plus the logged/status digest, read at boot"* — there
 is no settings surface that writes `provident-services.json` and no diff view for an `approval-required` service. This app's tooling

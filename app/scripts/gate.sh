@@ -105,7 +105,7 @@ fi
 want rich && run rich /tmp/opencode/verify-rich-caret yes npm run verify:rich
 want gnosis && run gnosis - yes npm run verify:gnosis
 want template && run template - yes npm run verify:template
-want engine-lifecycle && run engine-lifecycle - yes npm run verify:engine-lifecycle
+want engine-lifecycle && run engine-lifecycle profile-engine yes npm run verify:engine-lifecycle
 
 # ---- THE WHOLE CHECK, ON A WIPED PROFILE ------------------------------------------------------------------------------
 if want check; then

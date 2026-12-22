@@ -1,6 +1,13 @@
 # FR-27 — the ready credential must reach the DOOR, and the DEACTIVATE inverse must run on EVERY quit path: the two arms of `provident-electron`'s service lifecycle that a host-spawned authenticated service needs (`0.4.0`)
 
 **Status:** OPEN (2026-12-21) — filed from `provident-electron@0.4.0` (FR-25's lifecycle, adopted `2026-12-20`)
+**RE-READ ON `0.4.1` (`2026-12-21`) — NEITHER ARM IS CLOSED, AND THE OPERATOR SETTINGS DO NOT TOUCH THEM.** `CH-333` gives the
+operator a service policy surface, a live reload and a Windows user model id; the two asks below are untouched. On the installed
+`0.4.1` bundle the capture is still redaction-only (`dist/main/main.mjs:39666` captured, `:39462` the sole reader, the door's
+header block `:39793-39803` with no arm for it) and the stdin-close arms (`:55631` end / `:55635` error registrations) still call `app.exit(0)` (`:55633`/`:55636`)
+while the inverse lives only at `will-quit` → `stopAllServices()` (`:55720`, `:39394`). `SL-15` (the release's own new row)
+asserts that `stopAllServices()` kills a child — it does NOT route a quit path through it, so §2 is still owed. The `file:line`
+readings in the body below are the **`0.4.0` bundle's**, as filed.
 **Priority:** **P1** for §1 (the ready credential). **P1** for §2 (the orphaned service), narrowed: the app's own adapter
 carries a consumer-side guard since this pass, so §2 no longer strands *this* deployment's engine, but the foundation's
 inverse is still skipped on the same path for every other consumer.

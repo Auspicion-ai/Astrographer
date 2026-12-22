@@ -684,4 +684,6 @@ credential as DECLARATION DATA (`auth:{from:'stdout',prefix,header,scheme}`) bec
 today and this engine prints its credential BEFORE it binds, so `probe:'stdout'` cannot be the readiness gate. D-104 (`app.exit(0)`
 on stdin close skips `will-quit`, `main.mjs:55507`/`:55590`) gets the same request's §2, and the app's adapter now guards itself
 (D-107). The commit's engine leg is unaffected: it speaks to the adapter on the declared port, and every commit row's transport is
-unchanged.
+unchanged. **`2026-12-21` (`0.4.1` adopted):** the readings above are the **`0.4.0` bundle's** and the two arms are UNCHANGED by
+`CH-333` — on the installed `0.4.1` bundle the capture is `:39666`, its only reader `:39462`, the door's header block
+`:39793-39803`, and the stdin-close arms `:55631`/`:55635` (the inverse `:55720`). `FR-27` stays OPEN with both sections owed.

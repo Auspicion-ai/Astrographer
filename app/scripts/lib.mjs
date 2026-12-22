@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -215,30 +215,45 @@ export function servicePolicyPath(profile = PROFILE) {
 export function readServicePolicy(profile = PROFILE) {
   try {
     const parsed = JSON.parse(readFileSync(servicePolicyPath(profile), 'utf8'))
-    return parsed !== null && typeof parsed === 'object' ? parsed : { services: {} }
+    // **AN ARRAY IS NOT A POLICY** (adversarial fix, `0.4.1` pass): an object spread of an array yields `{0:…, services:…}`, and
+    // `setServiceEntry` now PRESERVES the standing top level — so a malformed file would have been written back with the garbage
+    // attached. The host's own reader ignores a non-object the same way.
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : { services: {} }
   } catch { return { services: {} } }
 }
-/** **A SERVICE ENTRY IS MERGED INTO THE STANDING FILE, NEVER REPLACED** (adversarial fix, this pass): the file is the
- *  operator's, it may carry OTHER services and OTHER modules, and an entry may carry `checks` (a binary pin) the caller knows
- *  nothing about — a whole-file rebuild silently deleted both, i.e. approval would have REMOVED hardening. `setServiceEntry`
- *  writes one entry over the standing one and leaves every other member alone; `writeServicePolicy` stays for a caller that
- *  really means the whole file (it is 0600, as the release reads it). */
+/** **A SERVICE ENTRY IS MERGED INTO THE STANDING FILE, NEVER REPLACED** (adversarial fix): the file is the operator's, it
+ *  may carry OTHER services and OTHER modules, and an entry may carry `checks` (a binary pin) the caller knows nothing about — a
+ *  whole-file rebuild silently deleted both, i.e. approval would have REMOVED hardening. `setServiceEntry` writes one entry over
+ *  the standing one and leaves every other member alone; `writeServicePolicy` stays for a caller that really means the whole file.
+ *
+ *  **TWO FIXES FROM THE `0.4.1` PASS'S ADVERSARIAL REVIEW, BOTH ABOUT MEMBERS THIS HELPER DOES NOT OWN:**
+ *  (a) **THE TOP LEVEL IS PRESERVED, NOT REBUILT.** `0.4.1`'s own writer emits `{version:1, services:{…}}` (`main.mjs:39329`), and
+ *      the first version of this helper rebuilt `{services}` — so an approval over a panel-written file silently DROPPED
+ *      `version` (harmless on `0.4.1`, which ignores it, but the day a release reads any top-level member, our helper would have
+ *      been the thing that deleted it). The spread is now `{...standing, services}`.
+ *  (b) **THE MODE IS SET, NOT REQUESTED.** `writeFileSync(…, {mode:0o600})` applies `mode` ONLY AT CREATION: over an existing
+ *      0644 file (an operator's hand edit, an editor's save) the approval digest landed world-readable. `chmodSync` after the
+ *      write makes the 0600 a property of every write. The battery's row `A1` asserts it rather than claiming it. */
 export function setServiceEntry(profile, module, service, entry) {
   const standing = readServicePolicy(profile)
   const services = standing !== null && typeof standing === 'object' && standing.services !== null && typeof standing.services === 'object' ? standing.services : {}
   const heldModule = services[module] !== null && typeof services[module] === 'object' ? services[module] : {}
   const merged = { ...heldModule, [service]: { ...(heldModule[service] ?? {}), ...entry } }
-  const next = { services: { ...services, [module]: merged } }
+  const next = { ...standing, services: { ...services, [module]: merged } }
   const file = servicePolicyPath(profile)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+  try { chmodSync(file, 0o600) } catch { /* a filesystem without modes is the same absence */ }
   return file
 }
-/** Write the policy ATOMICALLY-ish and 0600 (the release's own file mode): the host reads it once, at boot. */
+/** Write the policy ATOMICALLY-ish and 0600 (the release's own file mode): the host reads it once, at boot. **THE MODE IS SET,
+ *  NOT REQUESTED** — the same adversarial fix `setServiceEntry` carries: `writeFileSync`'s `mode` applies only at creation, so an
+ *  existing 0644 file would otherwise keep its permissions and receive an approval digest world-readable. */
 export function writeServicePolicy(profile, policy) {
   const file = servicePolicyPath(profile)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify(policy, null, 2)}\n`, { mode: 0o600 })
+  try { chmodSync(file, 0o600) } catch { /* a filesystem without modes is the same absence */ }
   return file
 }
 /** One service's entry, without mutating anything: `{enabled, approved?, override?}` or `undefined`. */
@@ -246,6 +261,18 @@ export function serviceEntryOf(profile, module, service) {
   const held = readServicePolicy(profile)
   return held?.services?.[module]?.[service] ?? undefined
 }
+/** **THE HOST'S OWN DIGEST LINE, READ ONE WAY** (adversarial fix, `0.4.1` pass): the host prints the expected digest inside
+ *  the same `console.error` sink a MODULE's `ctx.log` uses, so the scan must name the module and the service and allow
+ *  `util.inspect`'s line wrapping between the tokens. This was a private scan inside `approveService`; the battery's own
+ *  refusal row re-implemented it and the two had already drifted (one buffer window was 800, the other 900), so it is ONE
+ *  exported function both callers use — a second authority over a value the host owns is the defect this file exists to avoid. */
+export function serviceDigestFrom(text, module, service) {
+  const escapeOf = (held) => String(held).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const wanted = new RegExp(`service-approval-required[\\s\\S]{0,900}?module: '${escapeOf(module)}'[\\s\\S]{0,300}?service: '${escapeOf(service)}'[\\s\\S]{0,600}?digest: '([0-9a-f]{64})'`)
+  const match = wanted.exec(text)
+  return match === null ? null : match[1]
+}
+
 /**
  * **THE APPROVAL CAPTURE.** Write `enabled:true` (+ the caller's override) with NO digest, boot the app once, and take the
  * digest the HOST prints (`service-approval-required {digest}`). The boot is a throwaway: no MCP client, no renderer, and the
@@ -287,17 +314,10 @@ export async function approveService({ profile = PROFILE, module, service, overr
       if (value instanceof Error) reject(value)
       else resolve(value)
     }
-    // **THE RECORD MUST NAME THIS MODULE AND THIS SERVICE** (adversarial fix, this pass): the host prints the digest inside the
-    // same `console.error` sink a MODULE's `ctx.log` uses, so an unfiltered `digest: '<64 hex>'` anywhere in the stream could be
-    // captured from a module's own log line. The host's record carries `module: '<m>', service: '<s>'` — correlate on that.
-    // **AND util.inspect WRAPS A LONG RECORD ACROSS LINES** (measured): the three tokens can sit on three different lines, so the
-    // scan is over the BUFFER, not a line, with bounded gaps between the tokens.
-    const escapeOf = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const wanted = new RegExp(`service-approval-required[\\s\\S]{0,800}?module: '${escapeOf(module)}'[\\s\\S]{0,300}?service: '${escapeOf(service)}'[\\s\\S]{0,600}?digest: '([0-9a-f]{64})'`)
-    const scanLine = (text) => {
-      const match = wanted.exec(text)
-      return match === null ? null : match[1]
-    }
+    // **THE SCAN IS THE EXPORTED ONE** (`serviceDigestFrom`): the record must name THIS module and THIS service (the host's
+    // `console.error` sink is shared with a module's own `ctx.log`), and `util.inspect` wraps a long record across lines, so it
+    // scans the BUFFER with bounded gaps rather than a line. One implementation, so the battery's refusal row cannot drift.
+    const scanLine = (text) => serviceDigestFrom(text, module, service)
     let carry = ''
     const scan = (chunk) => {
       carry += String(chunk)

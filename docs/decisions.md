@@ -1,5 +1,20 @@
 # Astrographer — Active Decisions Summary
 
+**DECIDED `2026-12-21` (`0.4.1` ADOPTION) — `DECIDED: THE-OPERATOR-SETTINGS-ARE-THE-HOST'S-PANEL` (ACTIVE).** Source:
+`app/FOUNDATION-UPDATE.md` HUNDRED-AND-FIFTY-SEVENTH + `app/FEATURE-MATRIX.md` §2a(vi) + `app/DEFECTS.md` D-105/D-113.
+`provident-electron@0.4.1` gives the service policy an operator SURFACE — the host's isolated **Auth settings…** panel, behind the
+admin-gated `provident:services:policy` IPC (`dist/main/main.mjs:55347`, gate `:55348-55350`). **This app authors no surface for it**:
+the panel is graph-isolated, a module source naming the bridge is refused `host-api-token` (`:37461`/`:37574-37576`), and no MCP tool
+answers for the policy — the `0.4.0` precedent (D-105) exactly. The operator's path is the host's own panel line; a DEPLOYMENT's path
+stays `scripts/lib.mjs`'s `approveService` (the host's own digest, never a re-implementation), and `verify:engine-lifecycle`
+`A1a`→`A1`→`A2` assert the refusal, the act and the green boot as STEPS. The approval INPUT did not change in `0.4.1` (measured A/B: the
+same effective config names the same digest under both releases), so a captured digest is not stale. **And "live reload" is the host's
+admin-gated IPC only** — the file is NOT watched (`B4`: an edit while the app runs changes nothing), takes effect at the next boot
+(`C1`: `service-disabled`), and there is NO policy/approval-NAMED event (`C2`: four service events, none about the policy). **The reload is
+not silent, though:** a running child is stopped un-quietly, so `service-stopped` — then `service-ready`/`service-refused` — rides the
+declaring module's bus, and this app ALREADY subscribes to those four (`astrographer-gnosis`'s `SERVICE_EVENTS` repaint the settings row).
+So nothing NEW is wired, and this app's own policy path (the shell's `workspace.policy`, asked over the bus per prepare) is untouched.
+
 **DECIDED `2026-12-20` (`POL1`) — `DECIDED: AUTHORITY-IS-A-RECORD` (ACTIVE).** Source: `app/SPEC-batched-commit.md` §10.1 + §11.
 The approval policy is `workspace.policy` (`{approval:{requireSession, agentMayApprove}}`, defaults `{true,'propose'}`), written by the
 shell (its family) through two authored settings controls and read by the approval-issuing module over the bus, cached with the
