@@ -675,3 +675,13 @@ engine-first order, or a two-phase commit), and this pass does not invent one.
 journal row second, one delta), the deferred set, the clocks (`PREPARE_TIMEOUT_MS` 6000, `COMMIT_TIMEOUT_MS` 12000) and every word §13
 ruled. The engine-less refusal is the ONE new branch, and it sits exactly where §10.2's `unavailable` arm was.
 
+**14.4 — the LIFECYCLE's two remaining arms, triaged (`2026-12-21`).** §14.2's "0.4.0 does NOT inject the ready token (D-103)" now has
+its owner, its `file:line` and its REQUEST: the capture is `dist/main/main.mjs:39591` (inside `startLocal`'s `ready.probe:'stdout'`
+arm), its only reader is `:39387` (log redaction), and the door's header block `:39718-39729` injects `effective.auth` or nothing —
+so the defect hits the DIRECT spawn, while the shipped override (the host supervises the adapter, the adapter injects the Bearer)
+answers the whole authenticated chain (`verify:engine-lifecycle` B2a/B2b/B2c: `sent:5`, a query, a fact read). `FR-27` asks for the
+credential as DECLARATION DATA (`auth:{from:'stdout',prefix,header,scheme}`) because the capture is bound to the readiness probe
+today and this engine prints its credential BEFORE it binds, so `probe:'stdout'` cannot be the readiness gate. D-104 (`app.exit(0)`
+on stdin close skips `will-quit`, `main.mjs:55507`/`:55590`) gets the same request's §2, and the app's adapter now guards itself
+(D-107). The commit's engine leg is unaffected: it speaks to the adapter on the declared port, and every commit row's transport is
+unchanged.

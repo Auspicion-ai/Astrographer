@@ -140,7 +140,16 @@ async function waitForEngine() {
 }
 
 async function main() {
+  watchHost()
   if (stubServer !== null) {
+    // **A LOST PORT MUST NOT ORPHAN THE CHILD** (adversarial finding): an `EADDRINUSE` here used to throw out of `main`, and
+    // the catch at the bottom called `shutdown` — but a failed LISTEN that emits `error` with no listener crashes the process
+    // WITHOUT that catch. Both servers therefore answer their own errors through the same inverse, so the engine spawned a
+    // few lines later (or already spawned) is reaped rather than left with no parent.
+    stubServer.on('error', (error) => {
+      console.error(`[gnosis-bridge] the embedding stub could not bind ${String(STUB_PORT)}: ${String(error?.message ?? error)}`)
+      shutdown(1)
+    })
     await new Promise((resolve) => stubServer.listen(STUB_PORT, '127.0.0.1', resolve))
   }
   const env = { ...process.env }
@@ -276,19 +285,87 @@ async function main() {
       }
     })
   })
+  proxy.on('error', (error) => {
+    console.error(`[gnosis-bridge] the proxy could not bind ${String(PROXY_PORT)}: ${String(error?.message ?? error)}`)
+    shutdown(1)
+  })
   await new Promise((resolve) => proxy.listen(PROXY_PORT, '127.0.0.1', resolve))
   console.log(`[gnosis-bridge] engine ready (${USE_OLLAMA ? 'ollama embeddings: ' + OLLAMA_MODEL : USE_STUB ? 'stub embeddings' : 'no embedding provider'}); proxy on http://127.0.0.1:${PROXY_PORT}`)
 }
 
+// **THE STOP IS COMPLETED, NOT ANNOUNCED** (D-107, ours — the adapter's own inverse). `shutdown` used to send `SIGTERM` and
+// call `process.exit` on the NEXT STATEMENT: a child that ignores `SIGTERM` — or one whose signal delivery races the exit —
+// was left running with no parent, which is the very class D-104 names one process up. A host of a child owes the child's
+// death, so the order is: say stop, WAIT (bounded), escalate to `SIGKILL`, and exit only when the child is reaped.
+// **THE GRACE AND THE CALLER'S BUDGET** (adversarial finding): a host that stops this adapter and waits has its OWN stop
+// window (`provident-electron@0.4.0`'s is 5000 ms, then it SIGKILLs the whole process group), so the grace below must stay
+// well inside it — 1.2 s, with the wedged-reap bound at 3 s, leaves a 5 s window intact. A caller with a SHORTER budget would
+// SIGKILL this process before it can reap its child; that is the one shape this ordering cannot protect.
+const STOP_GRACE_MS = 1_200
+const STOP_KILL_MS = 3_000
+// THE FIRST STOP WINS, INCLUDING ITS EXIT CODE: a second `shutdown` (an engine crash during a host-initiated stop) does not
+// change the code this process exits with — the code describes the FIRST reason it was told to stop.
+let shuttingDown = false
 function shutdown(code) {
+  if (shuttingDown) return
+  shuttingDown = true
   try { proxy?.close() } catch { /* ignore */ }
   try { stubServer?.close() } catch { /* ignore */ }
-  try { engine?.kill() } catch { /* ignore */ }
-  process.exit(code)
+  const child = engine
+  const finish = () => process.exit(code)
+  if (child === null || child.pid === undefined || child.exitCode !== null || child.signalCode !== null) { finish(); return }
+  child.once('exit', finish)
+  try {
+    child.kill('SIGTERM')
+  } catch {
+    finish()
+    return
+  }
+  setTimeout(() => {
+    try { child.kill('SIGKILL') } catch { /* already gone */ }
+    // `SIGKILL` cannot be caught, so the child is gone by the time this fires; the second bound only keeps a wedged reap from
+    // holding this process open forever.
+    setTimeout(finish, STOP_KILL_MS - STOP_GRACE_MS)
+  }, STOP_GRACE_MS)
+}
+
+// **THE INVERSE ALSO RUNS WHEN NOBODY TELLS US** (DEFECTS D-104's consumer half). The host stops its services on `will-quit`
+// — but its stdio-disconnect arm calls `app.exit(0)`, which runs NO quit hook, and this adapter is `detached` (its own process
+// group), so nothing signals it: it would keep its engine alive forever with the host gone. The one signal-free fact available
+// is our PARENT: when the host exits we are reparented and `process.ppid` moves. That is the watchdog below — one second of
+// latency at most, and it is the SAME `shutdown` every other path uses.
+const HOST_PID = process.ppid
+// **THE OWNER MAY BE NAMED, AND WHEN IT IS, IT IS POLLED BY LIVENESS** (adversarial finding, this pass): `process.ppid` moving is
+// the only signal a detached child gets, but it ALSO moves when a launcher exits on purpose (`node … &` from a shell that
+// closes, `setsid`, a forking supervisor) — and then this guard would kill a healthy adapter and its engine. The shipped
+// supervisor can say who its owner is (`PROVIDENT_HOST_PID`), and with that set the check is "is THAT pid alive", which no
+// launcher can fake. Unset — the batteries and a hand-run bridge — the parent's identity is all there is.
+const NAMED_OWNER = typeof process.env.PROVIDENT_HOST_PID === 'string' && /^[0-9]+$/.test(process.env.PROVIDENT_HOST_PID)
+  ? Number(process.env.PROVIDENT_HOST_PID)
+  : null
+let hostGoneLogged = false
+function watchHost() {
+  const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+  const timer = setInterval(() => {
+    const gone = NAMED_OWNER !== null ? !alive(NAMED_OWNER) : process.ppid !== HOST_PID
+    if (!gone) return
+    if (!hostGoneLogged) {
+      hostGoneLogged = true
+      console.error(NAMED_OWNER !== null
+        ? `[gnosis-bridge] the host that owns this adapter is gone (pid ${String(NAMED_OWNER)}) — stopping the engine`
+        : `[gnosis-bridge] the host that started this adapter is gone (ppid ${String(HOST_PID)} → ${String(process.ppid)}) — stopping the engine`)
+    }
+    shutdown(0)
+  }, 500)
+  // The watchdog must never be the reason this process stays alive: the proxy server is.
+  timer.unref?.()
+  return timer
 }
 
 process.on('SIGINT', () => shutdown(0))
 process.on('SIGTERM', () => shutdown(0))
+// `SIGHUP` is how a session ends when a terminal goes away, and a host that dies of one leaves the same orphan.
+process.on('SIGHUP', () => shutdown(0))
 
 main().catch((error) => {
   console.error(`[gnosis-bridge] ${error instanceof Error ? error.stack : String(error)}`)

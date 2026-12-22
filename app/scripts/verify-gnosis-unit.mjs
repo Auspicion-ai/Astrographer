@@ -14,8 +14,10 @@
 // The artifact is the deployed one (`runtime/modules/astrographer-gnosis.json`): the harness reads the same bytes the app
 // loads, so a stale build fails here first. Run with `npm run verify:gnosis-unit`.
 import { readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
 import { join } from 'node:path'
-import { RUNTIME } from './lib.mjs'
+import { ROOT, RUNTIME } from './lib.mjs'
 
 const failures = []
 function check(name, ok, detail) {
@@ -54,8 +56,9 @@ function createHarness(options = {}) {
   const reads = []         // every getDocument read: {documentId, answered}
   const docs = new Map()   // the engine's store: documentId → {document_id, wiki_id, title, revision, state, tags, author, body}
   const conflictFor = new Set(options.conflictFor ?? [])
-  const policy = { readRefused: options.readRefused === true, unreachable: false, authRefused: false, writeRefused: false }
+  const policy = { readRefused: options.readRefused === true, unreachable: false, authRefused: false, writeRefused: false, opRefused: null }
   const batchScript = []   // queued literal answers for the `POST /batch` arm (scriptBatch)
+  let scriptedAnswer = null // ONE scripted answer, any route and any shape (scriptAnswer) — the adversarial arms
   let nextDoc = 0
   let opSeq = 0
   let cursor = 0
@@ -228,6 +231,9 @@ function createHarness(options = {}) {
   function engineRequest(request) {
     const record = { method: request.method, path: request.path, wire: '', body: typeof request.body === 'string' ? request.body : '' }
     requests.push(record)
+    // THE ONE-SHOT SCRIPTED ANSWER: a shape the real engine can produce but this harness's arms do not (a 401 whose body
+    // is a plain sentence, a host `bridge_*` body, an envelope with no `result`). Consumed by ONE request.
+    if (scriptedAnswer !== null) { const held = scriptedAnswer; scriptedAnswer = null; return held }
     if (request.method !== 'POST') return answered(200, { state: 'Ready', wiki_count: 1, document_count: docs.size })
     let envelope = null
     try { envelope = JSON.parse(request.body) } catch (error) { envelope = null }
@@ -240,6 +246,16 @@ function createHarness(options = {}) {
     if (policy.writeRefused && (method === 'createDocument' || method === 'updateDocument')) return { status: 'refused', reason: 'service-unreachable', message: 'the scenario refuses the write' }
     // THE 401 ARM: the route requires the boot's Bearer token; a missing/wrong one is `401 {code:'unauthenticated'}` (§1.1).
     if (policy.authRefused) return answered(401, { code: 'unauthenticated', message: 'a valid Bearer token is required' })
+    // THE ENVELOPE'S OP-LEVEL REFUSAL (`encode_error`): `{payload:{method, error:{code,message}}}`, the shape a `conflict` or a
+    // `validation_error` takes when the transport accepted the request and the OPERATION was judged. The scenario names the
+    // method that refuses, so a row can measure WHICH arm the module reads (and that nothing else moved with it).
+    if (policy.opRefused !== null && policy.opRefused.method === method) {
+      return answered(policy.opRefused.status ?? 400, {
+        schemaVersion: 1,
+        idFormat: 'opaque-string-v1',
+        payload: { method: method, error: { code: policy.opRefused.code, message: policy.opRefused.message } },
+      })
+    }
     // **THE `/batch` ARM DISPATCHES BEFORE THE METHOD BRANCH** (SPEC-batched-commit §8, second baseline fact): a batch body
     // carries NO `payload.method` at all, so a dispatcher that branches on `payload.method` first 404s every batch the way
     // the bridge 404s the route — the only harness that can test the unit would call a real batch "a missing route". The
@@ -368,6 +384,7 @@ function createHarness(options = {}) {
     // A SCENARIO'S HAND ON THE WIRE: the next `/batch` request answers this literal service answer, verbatim (the
     // request-level 400 the engine's own decoder emits, a host `{code:'bridge_path_refused'}`, a preview success body).
     scriptBatch: (answer) => { batchScript.push(answer) },
+    scriptAnswer: (answer) => { scriptedAnswer = answer },
     // THE ENGINE ITSELF, for the fidelity self-checks (the scripted arm's shape must be batch.rs's, not our intent).
     engineRequest: (request) => engineRequest(request),
     setConflictFor: (documentId) => conflictFor.add(documentId),
@@ -375,6 +392,7 @@ function createHarness(options = {}) {
     setUnreachable: (value) => { policy.unreachable = value === true },
     setWriteRefused: (value) => { policy.writeRefused = value === true },
     setAuthRefused: (value) => { policy.authRefused = value === true },
+    setOpRefused: (held) => { policy.opRefused = held === null || typeof held !== 'object' ? null : { method: held.method, code: held.code, message: held.message, status: held.status } },
     // THE SESSION'S ROLES (the ceiling) and the shell's policy answers (§10.1).
     setRoles: (roles) => {
       roleScript.roles = Array.isArray(roles) ? roles.slice() : ['guest']
@@ -1241,6 +1259,257 @@ async function commitDoor() {
     noBase !== null && noBase.status === 'refused' && noBase.reason === 'value-invalid'
       && /d1/.test(String(noBase.message)) && harness.batches().length === beforeNoBase,
     short({ noBase, sent: harness.batches().length - beforeNoBase }, 400))
+}
+
+// ======================================================================================================================
+// CRUD-NAMES — **A REFUSAL NAMES ITS CAUSE** (the unit this pass added; THE ENGINE'S AUTH TIER IS NOT AN ANONYMOUS
+// `refused`). THE DEFECT: `gnosisCrudRun` (the ten wiki/document CRUD tools) reduced EVERY non-answer to a bare
+// `{status:'refused'}` — no `reason`, no `message`, no `engineCode`. So the two cases a consumer must tell apart answered the
+// same shape: the ENGINE's auth tier refusing (`401 {code:'unauthenticated'}`, D-103's direct-spawn measurement) and the
+// DOOR refusing (the host's `service-disabled`/`service-approval-required`/`service-unreachable`). The batch arm already
+// ruled this (`P9`: a 401 is the engine-unusable class, and the engine's own code rides the message); the CRUD arm did not.
+//
+// The claim pinned here is the DISCRIMINATOR and the CARRIED CAUSE — `reason` is the module's own ruled word, `engineCode`
+// the engine's, `message` whoever's sentence it was — on three arms plus a control that the success path is unmoved.
+// ======================================================================================================================
+{
+  // THE TRANSPORT ARM: the host's door refused (a stopped service, an unapproved one, an unreachable engine). The DOOR's
+  // word is the cause, and it must survive the CRUD mapping instead of collapsing to `refused`.
+  const harness = createHarness()
+  harness.seedCorpus([corpusDoc('d1', 'CRUD door', '# Door\ndoor body')])
+  const healthy = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  check('CRUD-CONTROL: with the engine answering, the ten CRUD tools are unmoved — `gnosis_document_list` answers `status:\'answered\'` with its `value`',
+    healthy !== null && healthy.status === 'answered' && healthy.value !== undefined && healthy.reason === undefined,
+    short(healthy, 300))
+  harness.setUnreachable(true)
+  const door = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  check('CRUD-DOOR-1: a DOOR refusal is NAMED — `reason:\'service-unreachable\'` and the host\'s own sentence, never a bare `{status:\'refused\'}`',
+    door !== null && door.status === 'refused' && door.reason === 'service-unreachable'
+      && /took the engine away/.test(String(door.message)),
+    short(door, 400))
+  harness.setUnreachable(false)
+  // THE AUTH ARM (D-103's measured shape): the engine answers `401 {code:'unauthenticated'}` on every route but
+  // `/engine/status`. That is the ENGINE-UNAVAILABLE class (`P9`'s ruling, the same one the batch arm made) and the engine's
+  // own code rides beside it — a consumer can tell "the credential was refused" from "the engine is absent".
+  harness.setAuthRefused(true)
+  const authDocuments = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  const authWikis = await harness.call('gnosis_wiki_list', {})
+  check('CRUD-AUTH-1: the engine\'s `401 unauthenticated` is the engine-unavailable CLASS with the engine\'s code carried — `{reason:\'engine-unavailable\', engineCode:\'unauthenticated\'}` and a sentence naming the auth tier',
+    authDocuments !== null && authDocuments.status === 'refused' && authDocuments.reason === 'engine-unavailable'
+      && authDocuments.engineCode === 'unauthenticated' && /auth tier/.test(String(authDocuments.message)),
+    short(authDocuments, 500))
+  check('CRUD-AUTH-2: EVERY CRUD tool takes that same arm — `gnosis_wiki_list` names the auth tier too (one reader, one word, no per-tool paraphrase)',
+    authWikis !== null && authWikis.status === 'refused' && authWikis.reason === 'engine-unavailable'
+      && authWikis.engineCode === 'unauthenticated' && /auth tier/.test(String(authWikis.message)),
+    short(authWikis, 400))
+  harness.setAuthRefused(false)
+  // THE OPERATION ARM: the transport accepted the request and the ENGINE judged the OPERATION — an `error` envelope. Its code
+  // and its sentence are the engine's, and the module's word is its own (`engine-refused`), so the three arms are three shapes.
+  harness.setOpRefused({ method: 'listDocuments', code: 'validation_error', message: 'page_size must be in 1..=100', status: 400 })
+  const judged = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  check('CRUD-ERROR-1: an ENGINE operation refusal is `reason:\'engine-refused\'` with the engine\'s `engineCode` and message carried verbatim — the sentence is the other party\'s, the word is this module\'s',
+    judged !== null && judged.status === 'refused' && judged.reason === 'engine-refused'
+      && judged.engineCode === 'validation_error' && judged.message === 'page_size must be in 1..=100',
+    short(judged, 400))
+  harness.setOpRefused(null)
+  const quiet = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  check('CRUD-CONTROL: with every arm released the reader is back to its success shape — no sticky refusal',
+    quiet !== null && quiet.status === 'answered' && quiet.reason === undefined,
+    short(quiet, 300))
+
+  // ---- THE ADVERSARIAL ARMS: the bodies a real engine/proxy sends that this harness's own arms do not -----------------
+  // THE FIRST DRAFT OF THIS FIX DECIDED THE AUTH TIER BY THE BODY (`body.code === 'unauthenticated'`) — so a `401` whose body
+  // is a bare sentence, plain text, or an envelope lost BOTH the tier and the cause (measured: `{"status":"refused",
+  // "value":null}` for `{detail:…}`, and `gnosis-malformed` for `Unauthorized`). The STATUS is the transport's own fact and
+  // decides first; the body only refines the sentence.
+  harness.scriptAnswer({ status: 'answered', code: 401, body: JSON.stringify({ detail: 'missing bearer token' }) })
+  const bareSentence = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  harness.scriptAnswer({ status: 'answered', code: 401, body: 'Unauthorized' })
+  const plainText = await harness.call('gnosis_wiki_list', {})
+  check('CRUD-AUTH-3: a `401` whose body is NOT `{code:"unauthenticated"}` — a bare `{detail:…}` sentence, or plain text — is STILL the auth tier: `reason:"engine-unavailable"`, `engineCode:"unauthenticated"`, never `value:null` and never `gnosis-malformed`',
+    bareSentence?.status === 'refused' && bareSentence?.reason === 'engine-unavailable' && bareSentence?.engineCode === 'unauthenticated'
+      && plainText?.status === 'refused' && plainText?.reason === 'engine-unavailable' && plainText?.engineCode === 'unauthenticated',
+    short({ bareSentence, plainText }, 500))
+  // THE TRANSPORT HOST IS NOT THE ENGINE: its `bridge_*` bodies mean "the engine never saw the request", which is the
+  // ENGINE-UNAVAILABLE class the batch arm already rules (`BATCH_HOST_CODES`) — reporting them as `engine-refused` blames the
+  // engine for the adapter's own decision.
+  harness.scriptAnswer({ status: 'answered', code: 404, body: JSON.stringify({ code: 'bridge_path_refused', message: 'the bridge forwards …' }) })
+  const hostBody = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  check('CRUD-HOST-1: a TRANSPORT-HOST body (`bridge_path_refused`/`bridge_unreachable`/…) is `engine-unavailable` with the host code carried — never `engine-refused`, because the engine never saw the request',
+    hostBody?.status === 'refused' && hostBody?.reason === 'engine-unavailable' && hostBody?.engineCode === 'bridge_path_refused'
+      && /transport host/.test(String(hostBody?.message)),
+    short(hostBody, 400))
+  // AN OPERATION'S `error` THAT IS A STRING IS THE ENGINE'S SENTENCE: carried as the message, not replaced by a placeholder.
+  harness.scriptAnswer({ status: 'answered', code: 200, body: JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method: 'listDocuments', error: 'the wiki is archived' } }) })
+  const stringError = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  // …AND `error: null` IS NO ERROR: the envelope's result decides (here: absent, so a NAMED malformed refusal).
+  harness.scriptAnswer({ status: 'answered', code: 200, body: JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method: 'listDocuments', error: null } }) })
+  const nullError = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  check('CRUD-ERROR-2: an operation `error` that is a STRING rides the message verbatim, and `error:null` is NOT an error — the envelope falls through to its result test',
+    stringError?.status === 'refused' && stringError?.reason === 'engine-refused' && stringError?.message === 'the wiki is archived'
+      && nullError?.status === 'refused' && nullError?.reason === 'gnosis-malformed' && !('value' in (nullError ?? {})),
+    short({ stringError, nullError }, 500))
+  // **THE REFUSAL NEVER WEARS THE SUCCESS SHAPE**: a payload with no `result` used to answer `{status:'refused', value:null}` —
+  // the SAME `value` member a success carries, with no cause. A consumer testing `'value' in answer` read it as success.
+  harness.scriptAnswer({ status: 'answered', code: 200, body: JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: { method: 'listDocuments' } }) })
+  const noResult = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  check('CRUD-MALFORMED-1: an envelope with NO `payload.result` is a NAMED refusal (`gnosis-malformed`) carrying NO `value` member — a refusal never wears the success shape',
+    noResult?.status === 'refused' && noResult?.reason === 'gnosis-malformed' && !('value' in (noResult ?? {}))
+      && /payload\.result/.test(String(noResult?.message)),
+    short(noResult, 400))
+  const afterScripts = await harness.call('gnosis_document_list', { wikiId: 'w1' })
+  check('CRUD-CONTROL: the scripted answers are ONE-SHOT — the reader is back to its success shape with none queued',
+    afterScripts !== null && afterScripts.status === 'answered' && afterScripts.reason === undefined,
+    short(afterScripts, 300))
+}
+
+// ======================================================================================================================
+// BRIDGE-LIFECYCLE — **THE TRANSPORT HOST'S OWN INVERSE** (the unit this pass added; THE ADAPTER IS WHAT MAKES THE SHIPPED
+// CONFIGURATION WORK, and it must not be the thing that leaks).
+//
+// WHAT IS MEASURED, AND WHY IT IS OURS RATHER THAN THE FOUNDATION'S. `scripts/gnosis-bridge.mjs` is this app's own process:
+// it spawns the engine, reads the framed credential, injects the Bearer, and re-serves the routes. So the two lifecycle
+// claims a host of a child owes are ITS claims, and both are about PROCESSES (a child that ignores `SIGTERM`, a parent that
+// vanishes) — no pure function can carry them, and the real engine cannot be asked to misbehave. `scripts/fixtures/fake-engine.mjs`
+// stands in the engine's seat and speaks its handshake; `scripts/fixtures/bridge-orphan-wrapper.mjs` is a host that exits
+// abruptly, the shape `app.exit(0)` has (DEFECTS D-104).
+//
+//   · BRIDGE-TOKEN-1  the framed credential IS injected (`Authorization: Bearer …`) — the positive control for the shipped
+//                     configuration, read from what the fixture RECEIVED, not from the module's success;
+//   · BRIDGE-TOKEN-2  a SECOND frame is adopted — the token is re-read from the stream, never cached once;
+//   · BRIDGE-STOP-1   a child that IGNORES `SIGTERM` is still gone when the adapter stops: the inverse is COMPLETED (a
+//                     bounded grace, then `SIGKILL`, and only then exit), not announced;
+//   · BRIDGE-ORPHAN-1 a host that exits with NO signal (D-104's `app.exit(0)`) does not orphan the engine: the adapter
+//                     notices its parent is gone and runs its inverse.
+//
+// THE LAYER (RCA-12): these rows are the PROCESS layer — real children, real signals, no app and no renderer. An app-green is
+// still NOT claimable from them (`verify:engine-lifecycle` is the assembled battery).
+// ======================================================================================================================
+{
+  const BRIDGE = join(ROOT, 'scripts', 'gnosis-bridge.mjs')
+  const FAKE_ENGINE = join(ROOT, 'scripts', 'fixtures', 'fake-engine.mjs')
+  const WRAPPER = join(ROOT, 'scripts', 'fixtures', 'bridge-orphan-wrapper.mjs')
+  const sleepMs = (ms) => new Promise((done) => setTimeout(done, ms))
+  // **THE PORTS ARE ALLOCATED, NOT NAMED** (adversarial fix, this pass): a fixed pair collides with a leftover process — and a
+  // leftover process is EXACTLY what this section's defect produces — so a named port would let the previous run's orphan
+  // answer for this one (measured: the row read the old adapter's token). The same one-shot listen/close the bridge's own
+  // `--engine-port=auto` uses.
+  const freePort = () => new Promise((done, fail) => {
+    const probe = createServer()
+    probe.once('error', fail)
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address()
+      const held = typeof address === 'object' && address !== null ? address.port : 0
+      probe.close(() => (held > 0 ? done(held) : fail(new Error('no port allocated'))))
+    })
+  })
+  const pidAlive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+  async function waitDead(pids, timeoutMs) {
+    // **A DEGENERATE LIST IS NOT A MEASUREMENT** (adversarial finding): `[].every(…)` is `true`, so a caller that passed a list
+    // of `null`/`NaN` pids got "everything is dead" for free. A list with no live-able pid answers FALSE, never true.
+    const wanted = pids.filter((pid) => Number.isInteger(pid) && pid > 0)
+    if (wanted.length === 0 || wanted.length !== pids.length) return false
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (wanted.every((pid) => !pidAlive(pid))) return true
+      await sleepMs(150)
+    }
+    return wanted.every((pid) => !pidAlive(pid))
+  }
+  async function waitUp(port, timeoutMs = 20_000) {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      try { if ((await fetch(`http://127.0.0.1:${String(port)}/bridge/health`, { signal: AbortSignal.timeout(500) })).ok) return true } catch { /* not up */ }
+      await sleepMs(150)
+    }
+    return false
+  }
+  /** A bridge under THIS process, with its own stdout/stderr kept — the rows read the engine pid off its own line. */
+  function spawnBridge(port, enginePort, env = {}) {
+    const child = spawn(process.execPath, [BRIDGE, `--port=${String(port)}`, `--engine-port=${String(enginePort)}`, '--no-stub', `--engine=${FAKE_ENGINE}`], {
+      cwd: ROOT,
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const held = { out: '', err: '' }
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => { held.out += chunk })
+    child.stderr.on('data', (chunk) => { held.err += chunk })
+    return { child, held, enginePid: () => { const match = /\[gnosis-bridge\] engine pid (\d+)/.exec(held.out); return match === null ? null : Number(match[1]) } }
+  }
+  const proxied = async (port) => {
+    const answer = await fetch(`http://127.0.0.1:${String(port)}/documents`, { signal: AbortSignal.timeout(4_000) })
+    return JSON.parse(await answer.text())
+  }
+
+  // BRIDGE-TOKEN-1 / -2: ONE bridge over the fixture, which prints a SECOND frame mid-run.
+  const ports = { proxy: await freePort(), engine: await freePort() }
+  const tokens = spawnBridge(ports.proxy, ports.engine, { FAKE_ENGINE_TOKEN: 'fixture-token-1', FAKE_ENGINE_SECOND_TOKEN: 'fixture-token-2', FAKE_ENGINE_SECOND_DELAY_MS: '1200' })
+  const up = await waitUp(ports.proxy)
+  // **A NON-JSON ANSWER MUST NOT KILL THE BATTERY WITH A LIVE BRIDGE** (adversarial finding): this was the one `proxied()` call
+  // without a catch, so a 502 or an empty body threw out of the block and left the bridge and its engine running.
+  const first = up ? await proxied(ports.proxy).catch(() => null) : null
+  check('BRIDGE-TOKEN-1: the adapter READS the engine\'s framed credential and INJECTS it — the request the engine receives carries `Authorization: Bearer <framed token>` (the shipped configuration\'s whole reason to exist)',
+    up === true && first !== null && first.authorization === 'Bearer fixture-token-1',
+    short({ up, authorization: first === null ? null : first.authorization, stdout: tokens.held.out.slice(0, 200) }))
+  let second = null
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    await sleepMs(200)
+    const held = await proxied(ports.proxy).catch(() => null)
+    if (held !== null && held.authorization === 'Bearer fixture-token-2') { second = held; break }
+  }
+  check('BRIDGE-TOKEN-2: a SECOND framed line is ADOPTED — the token is re-read from the stream (not captured once at boot), so a re-printed credential is the one presented',
+    second !== null && second.authorization === 'Bearer fixture-token-2',
+    short({ second: second === null ? null : second.authorization, engine: tokens.enginePid() }))
+  // THE INVERSE, ARM 1: a child that IGNORES SIGTERM. A host that sends its signal and exits at once leaves this child behind.
+  tokens.child.kill("SIGTERM")
+  await waitDead([tokens.child.pid], 6_000)
+  const tokenEngine = tokens.enginePid()
+  if (tokenEngine !== null) await waitDead([tokenEngine], 6_000)
+  const stubbornPorts = { proxy: await freePort(), engine: await freePort() }
+  const stubborn = spawnBridge(stubbornPorts.proxy, stubbornPorts.engine, { FAKE_ENGINE_TOKEN: 'fixture-token-stubborn', FAKE_ENGINE_IGNORE_SIGTERM: '1' })
+  // **THE PRECONDITION IS MEASURED, NOT ASSUMED** (adversarial finding): the earlier draft discarded `waitUp`'s answer and never
+  // checked the fixture was ALIVE, so a bridge that failed to boot still satisfied "the engine is gone" (it never ran) — a green
+  // with zero coverage. The row now requires the engine to be UP and ALIVE before the stop, and that is part of its claim.
+  const stubbornUp = await waitUp(stubbornPorts.proxy)
+  const stubbornEngine = stubborn.enginePid()
+  const stubbornAliveBefore = Number.isInteger(stubbornEngine) && pidAlive(stubbornEngine)
+  stubborn.child.kill('SIGTERM')
+  const bridgeStopped = await waitDead([stubborn.child.pid], 8_000)
+  const stubbornGone = await waitDead([stubbornEngine], 8_000)
+  check('BRIDGE-STOP-1: the adapter COMPLETES its inverse — a child that IGNORES `SIGTERM` is UP and ALIVE before the stop and GONE after it (bounded grace, then `SIGKILL`, and exit only after the child is reaped)',
+    stubbornUp === true && stubbornAliveBefore === true && bridgeStopped === true && stubbornGone === true,
+    short({ up: stubbornUp, engine: stubbornEngine, aliveBefore: stubbornAliveBefore, engineAlive: Number.isInteger(stubbornEngine) && pidAlive(stubbornEngine), bridgeAlive: pidAlive(stubborn.child.pid), stderr: stubborn.held.err.slice(-300) }))
+  if (stubbornEngine !== null && pidAlive(stubbornEngine)) { try { process.kill(stubbornEngine, 'SIGKILL') } catch { /* gone */ } }
+
+  // THE INVERSE, ARM 2: the HOST dies with no signal (D-104's `app.exit(0)` shape). Nothing tells the adapter anything.
+  const orphanPorts = { proxy: await freePort(), engine: await freePort() }
+  const wrapper = spawn(process.execPath, [WRAPPER, String(orphanPorts.proxy), String(orphanPorts.engine)], {
+    cwd: ROOT,
+    env: { ...process.env, FAKE_ENGINE_TOKEN: 'fixture-token-orphan' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let wrapperOut = ''
+  wrapper.stdout.setEncoding('utf8')
+  wrapper.stdout.on('data', (chunk) => { wrapperOut += chunk })
+  const wrapperDeadline = Date.now() + 30_000
+  while (Date.now() < wrapperDeadline && !/WRAPPER-(READY|NOT-READY)/.test(wrapperOut)) await sleepMs(150)
+  const readyLine = /WRAPPER-READY bridge=(\d+) bridgeAlive=(true|false) engine=(\d+) engineAlive=(true|false)/.exec(wrapperOut)
+  const bridgePid = Number(readyLine === null ? NaN : readyLine[1])
+  const orphanEngine = Number(readyLine === null ? NaN : readyLine[3])
+  // **THE HOST'S OWN REPORT IS THE PRECONDITION** (adversarial finding): the wrapper measures both pids' liveness BEFORE it dies,
+  // so a bridge that never came up answers `WRAPPER-NOT-READY` and this row fails instead of passing on two pids that were never
+  // alive together.
+  const orphanPreconditions = readyLine !== null && readyLine[2] === 'true' && readyLine[4] === 'true'
+  // THE HOST IS ALREADY GONE BY THE TIME `WRAPPER-READY` IS READ (it prints, then exits): wait for the wrapper itself, so the
+  // measurement cannot start before the parent death it is measuring.
+  await waitDead([wrapper.pid], 10_000)
+  const orphanedStopped = await waitDead([bridgePid, orphanEngine], 12_000)
+  check('BRIDGE-ORPHAN-1: a HOST that exits with NO signal (the `app.exit(0)` shape, D-104) does NOT orphan the engine — the adapter AND its engine were ALIVE when the host died (the host measured it), and both are gone after',
+    orphanPreconditions === true && orphanedStopped === true,
+    short({ ready: readyLine === null ? wrapperOut.slice(0, 200) : readyLine[0], bridge: Number.isInteger(bridgePid) ? bridgePid : null, engine: Number.isInteger(orphanEngine) ? orphanEngine : null, bridgeAlive: Number.isInteger(bridgePid) ? pidAlive(bridgePid) : null, engineAlive: Number.isInteger(orphanEngine) ? pidAlive(orphanEngine) : null }))
+  for (const pid of [bridgePid, orphanEngine]) { if (Number.isInteger(pid) && pidAlive(pid)) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } } }
 }
 
 console.log(failures.length === 0

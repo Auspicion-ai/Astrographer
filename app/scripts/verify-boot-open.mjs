@@ -16,7 +16,7 @@
 //     read that delivers the record, so the document still opens.
 //
 // Every wait is POLLED (D-61's rule), never a fixed sleep: the readiness the row needs is the app's, not the harness's.
-import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation, perRunToken, authHeaders } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation, perRunToken, authHeaders, exitWithVerdict } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 
@@ -205,3 +205,6 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log('\n[verify-boot-open] ALL CHECKS PASSED')
+// **THE EXIT IS THE VERDICT'S** (D-111): never the event loop's. A passing battery yields 0 — the log and the shell cannot
+// disagree about a run whose last statement is this one.
+exitWithVerdict(failures)

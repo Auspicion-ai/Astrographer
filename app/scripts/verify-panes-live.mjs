@@ -7,7 +7,7 @@
 //   · the pane grip drag moves pane-corpus-doc-nav into the right zone (and back).  [U7b: the tree is the CORPUS module's
 //     pane now — the shell's `pane-doc-nav` retired with its pane, so the drag names the owner's id, the same gesture.]
 // It runs on its own profile so it never disturbs the demo profile.
-import { sdkImport, electronBinary, ROOT, ensureProfileGrant, DEFAULT_PORT, guardChild, declareCapabilities, capabilityViolation } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, ensureProfileGrant, DEFAULT_PORT, guardChild, declareCapabilities, capabilityViolation, exitWithVerdict, stopApp } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -43,6 +43,7 @@ const pass = (label, extra = '') => console.log(`  PASS  ${label}${extra === '' 
 const fail = (label, extra = '') => { failures.push(label); console.log(`  FAIL  ${label}${extra === '' ? '' : ` — ${extra}`}`) }
 
 let ws = null
+let stopped = { quit: 'none', closed: false, browserGone: false, exited: false }
 let nextId = 1
 const pending = new Map()
 
@@ -200,12 +201,25 @@ try {
   failures.push('live-drive')
   console.error(`[verify-panes] ${error instanceof Error ? error.stack : String(error)}`)
 } finally {
+  // **THE APP IS STOPPED WHILE THE CDP SESSION IS STILL OPEN** (D-108/D-111): `stopApp` sends the page close on THIS session, so a
+  // socket closed first leaves it nothing to send — and `child.kill()` alone SIGTERMs the npm shim while the browser keeps
+  // running, which is exactly how this battery printed its verdict and hung for 7 h 37 m.
+  try { stopped = await stopApp({ child, ws, cdpPort: CDP_PORT, profile: PROFILE }) } catch (error) { stopped = { ...stopped, error: String(error?.message ?? error) } }
   try { ws?.close() } catch { /* ignore */ }
-  child.kill()
 }
+
+// **THE TEARDOWN'S OWN ROW** (D-108/D-111): the measurement `stopApp` made in the `finally` above — the page close was SENT, the
+// endpoint REFUSES a connection, the BROWSER pid (not the npm shim) is gone, and the shim exited. A verdict is not an exit.
+const appGone = stopped.quit === 'sent' && stopped.closed === true && stopped.browserGone === true && stopped.exited === true
+if (appGone) pass('PANES-EXIT-1: the battery\'s OWN app is GONE before the verdict — the page close was SENT, its endpoint REFUSES a connection, its BROWSER pid is gone and the npm shim exited (a verdict is not an exit — D-111)', JSON.stringify(stopped))
+else fail('PANES-EXIT-1: the battery\'s OWN app is GONE before the verdict — the page close was SENT, its endpoint REFUSES a connection, its BROWSER pid is gone and the npm shim exited (a verdict is not an exit — D-111)', JSON.stringify(stopped))
 
 if (failures.length > 0) {
   console.error(`\n[verify-panes] FAILED: ${failures.length} check(s): ${failures.join('; ')}`)
-  process.exit(1)
+} else {
+  console.log('\n[verify-panes] ALL CHECKS PASSED')
 }
-console.log('\n[verify-panes] ALL CHECKS PASSED')
+
+// **THE EXIT IS THE VERDICT'S** (D-111): never the event loop's. A passing battery yields 0 — the log and the shell cannot
+// disagree about a run whose last statement is this one.
+exitWithVerdict(failures)

@@ -5,7 +5,7 @@
 // that only lived in memory would answer the default. The profile is reset first so the first boot
 // starts from the reference's default template.
 import { rmSync } from 'node:fs'
-import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, declareCapabilities } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, declareCapabilities, exitWithVerdict } from './lib.mjs'
 
 const CAPS = declareCapabilities('verify-template', { transport: 'stdio', dom: 'none', guard: 'none' })
 void CAPS
@@ -206,3 +206,6 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log('\n[verify-template-persist] ALL CHECKS PASSED')
+// **THE EXIT IS THE VERDICT'S** (D-111): never the event loop's. A passing battery yields 0 — the log and the shell cannot
+// disagree about a run whose last statement is this one.
+exitWithVerdict(failures)

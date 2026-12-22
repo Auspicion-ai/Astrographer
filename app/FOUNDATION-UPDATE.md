@@ -1,3 +1,84 @@
+## HUNDRED-AND-FIFTY-SIXTH UPDATE — **the service lifecycle's two remaining arms: the credential that was captured and never sent, the inverse that was announced and never run — measured, triaged, and fixed on OUR side of the line** (2026-12-21)
+
+**The pass.** No package change (the foundation is not ours to patch: `node_modules/provident-electron` and the sibling trees are
+read-only). What landed is (a) the OWNER TRIAGE of the two lifecycle defects with `file:line` evidence and the configuration each
+one affects, (b) the CONSUMER-side fixes that were ours, (c) the narrow foundation request, and (d) a proof battery that asserts the
+configuration this app actually ships.
+
+**1. THE TRIAGE (owner → `file:line` → the configuration it affects).**
+
+| defect | owner | where it lives | the configuration it hits |
+| --- | --- | --- | --- |
+| **D-103** — the ready token is captured and injected nowhere | **foundation** | `dist/main/main.mjs:39591` (`startLocal`'s stdout `watch` writes `record2.token`), `:39387` (`pushLog` is its ONLY reader — redaction), `:39718-39729` (`handle(name).request`'s header block: `effective.auth` or NOTHING) | **the DIRECT spawn** (the manifest's own `lifecycle.command` = the engine binary). The SHIPPED form — the host spawns `scripts/gnosis-bridge.mjs`, the adapter reads the frame and injects the Bearer — is authenticated: `gnosis_sync sent:5/mirrored:5`, a query, a fact read |
+| **D-104** — the stdio disconnect calls `app.exit(0)`, skipping `will-quit` | **foundation** | `dist/main/main.mjs:55507` (stdin `end`) and `:55510` (`error`) → `app.exit(0)`; the inverse lives at `:55590` (`app.on('will-quit')` → `stopAllServices()`, `:39326`) | **every** host-spawned service on a stdio disconnect — in the shipped form the orphan is the adapter AND its engine |
+| **D-106** — the CRUD tools answered an anonymous `refused` | **ours** | `modules/astrographer-gnosis/index.ts`'s `gnosisCrudRun` | every CRUD call that fails: the engine's auth tier and the host's own refusal were one shape |
+| **D-107** — the adapter announced its inverse and had no parent-death guard | **ours** | `scripts/gnosis-bridge.mjs`'s `shutdown` + the signal handlers | every stop of the adapter, and every host death that sends no signal (D-104's shape) |
+| **D-108** — `verify:display` never tore its app down | **our test** | `scripts/verify-display-state.mjs`'s `finally` | every run after the first on the same profile/ports (`P30-C2 painted:false`) |
+
+**2. WHAT WAS FIXED HERE (each with its red set recorded first).**
+
+- **D-106** (`verify:gnosis-unit`, **72 rows**): `gnosisCallNamed` + `gnosisEngineRefusal` give the CRUD arm three named arms — the
+  door's word, the engine's auth tier (`engine-unavailable` + `engineCode:'unauthenticated'`), the engine's operation refusal
+  (`engine-refused` + `engineCode` + the engine's message). Red first: `CRUD-DOOR-1`, `CRUD-AUTH-1`, `CRUD-AUTH-2`, `CRUD-ERROR-1`
+  (each answering `{"status":"refused","value":null}`), plus two controls. **The adversarial review then broke the first fix on five
+  arms** (a 401 whose body is a bare sentence or plain text; a host `bridge_*` body blamed on the engine; a string `error`; an
+  `error:null` skipped; an envelope with no `result` still wearing the success shape) — each became a row (`CRUD-AUTH-3`,
+  `CRUD-HOST-1`, `CRUD-ERROR-2`, `CRUD-MALFORMED-1` + a one-shot control), and the code now decides the auth tier by the STATUS,
+  treats host bodies as engine-unavailable, carries a string error verbatim, and refuses a result-less envelope by name with no
+  `value` member. Two claims were corrected rather than rowed: `{payload:{result, error:null}}` is now ANSWERED (one shape on the
+  success path moved, deliberately), and the operator's panes still print `unavailable` without the reason (D-105's class).
+- **D-107** (`verify:gnosis-unit`, driven by `scripts/fixtures/fake-engine.mjs` and a `bridge-orphan-wrapper.mjs`): `shutdown` now
+  COMPLETES the inverse (bounded grace → `SIGKILL` → exit when the child is reaped) and a parent watchdog (`process.ppid`) runs it
+  when the host dies with no signal. Red first: `BRIDGE-STOP-1` (engine `2183786` alive after the adapter stopped) and
+  `BRIDGE-ORPHAN-1` (bridge `2183841` + engine `2183848` alive after the host vanished). **The adversarial pass then found four
+  more arms, all fixed in-pass:** both `listen` calls now have an `error` handler (an `EADDRINUSE` used to crash the adapter AFTER
+  it spawned the engine — the orphan class one level down); the watchdog accepts an explicit `PROVIDENT_HOST_PID` (a launcher that
+  exits on purpose must not kill a healthy adapter); the "host is gone" line logs once; and the grace's budget is stated against the
+  host's own 5 s stop window. The battery's rows were hardened too: `BRIDGE-STOP-1` now proves the fixture was UP and ALIVE before
+  the kill (it could previously pass on a bridge that never booted), `BRIDGE-ORPHAN-1` takes the pids AND their liveness from the
+  dying host's own report (`WRAPPER-NOT-READY` if it never came up), `waitDead` refuses a degenerate pid list, and the one unguarded
+  `proxied()` call is caught (a non-JSON body used to kill the battery with the bridge still running).
+- **D-108** (`verify:display`): a real teardown (`Page.close` — measured: `Browser.close` does NOT quit this app, its CDP port
+  answered for 30 s — then `SIGKILL` of the browser pid read at connect), an explicit `process.exit`, a `P30-C0` precondition row that
+  REAPS a leftover app through its own browser target, and **two passes in one run**: run 1 on a fresh profile, run 2 on the SAME
+  (never wiped) profile, **25 rows** in the run. `P30-C2` measured on both: `[1000/960/920, each `painted:true`, page `block`,
+  one rect]` twice. `P30-C0` runs before EACH boot (a leftover app is closed through its own browser target, and only a process
+  proven to own this profile may be killed), `P30-C5` requires the BROWSER pid gone (not the npm shim's exit, which proves nothing)
+  and `P30-C6` requires run 2's CDP browser id to differ. The adversarial pass's findings are in: `waitClosed` counts only a
+  CONNECTION REFUSAL as closed (a timeout is a wedged app), the teardown's `Page.close` runs BEFORE the sockets close (an earlier
+  draft nulled the socket first and escalated straight to `SIGKILL`), and the report's every claim is measured.
+- **D-110** (found by this pass's GATE, PARKED with its evidence + filed as `FR-28`, P2): `P30-C2` cannot SEE the layout paint it
+  claims — the stage's basis is a PINNED pane size (742px measured at nine widths), the device-metrics override does not re-drive the
+  layout (the cleared `display` stays cleared), a real resize cannot be driven from a page session, and an open does not re-write the
+  page's display. It is now a NAMED PARK (green only while that premise stands) plus `P30-C2b`, which asserts the static half of the
+  same rule from the drive's last output in one pass.
+- **D-109** (found by the two-boot battery, PARKED with its evidence): the caret/scroll restore is green on a fresh boot and lost on
+  a SECOND session over a standing profile — the capture lands (the record holds run 2's own `8`), the document paints, and the
+  reopen still restores nothing. Not papered over with a retry; the battery runs those rows on the boot whose preconditions it
+  creates and says so at the skip.
+
+**3. THE FOUNDATION REQUEST (nothing patched).** `foundation-requests/FR-27-service-token-and-quit.md` — **OPEN, P1** — asks for the
+two arms as ONE edit each, following FR-25's precedent (declaration + executor together): §1 the credential as DECLARATION DATA
+(`auth:{from:'stdout', prefix, header, scheme}`, captured independently of the readiness probe — this engine prints its credential
+BEFORE it binds, so `probe:'stdout'` cannot be the readiness gate — injected at the door, with an operator `auth` still winning and
+`service-auth-unavailable` when nothing was captured); §2 the stdin-close arm routing through `stopAllServices()` before it exits.
+
+**4. THE PROOF BATTERY.** `verify:engine-lifecycle` now asserts the configuration this app ships: the host supervises the ADAPTER,
+the adapter injects the engine's framed credential, and the authenticated chain is measured in three links — `B2a` the mirror
+(`sent:5/mirrored:5`), `B2b` a query (`answered`, results), `B2c` a fact read (`answered`, a page). The direct-spawn path is a NAMED
+PARK (`A3`): it asserts the 401 + the named refusal, and it goes RED the day the package injects the token — a park that cannot
+notice its own end is a lie.
+
+**5. THE GATE ITSELF WAS THE LAST DEFECT (D-111/D-112).** `verify:panes` printed `ALL CHECKS PASSED` and then hung for 7 h 37 m
+(`child.kill()` SIGTERMs the npm shim; the browser keeps running; the `ChildProcess` handle holds the loop), so the gate now runs
+EVERY leg through `scripts/battery-run.mjs` — a verdict line, an exit within 30 s of it, exit-code agreement and a wall-clock bound
+(default 900 s) — and every battery ends `exitWithVerdict(failures)` after `stopApp(...)`, the D-108 escalation once. The runner is
+itself asserted by `npm run verify:battery-exit` (7 rows, including a fixture that reproduces the hang). One `check` leg was red
+and green on identical code (four order-dependent top-K rows): recorded as D-112, parked with both measurements rather than
+retried away.
+
+**6. THE TRIO.** typecheck clean; the batteries named in the pass's gate all green; `rm -rf profile && npm run check` green.
+
 ## HUNDRED-AND-FIFTY-FIFTH UPDATE — **`provident-electron@0.4.0` ADOPTED: the HOST starts the engine, the OPERATOR approves it, and the engine-less commit becomes a POLICY** (2026-12-20)
 
 **The release.** `provident-electron` **0.3.0 → 0.4.0** (`^0.4.0`; `npm i`; `npm run deploy` composed `runtime/` from the PUBLISHED

@@ -25,7 +25,7 @@
 // loads, so a stale build fails here first. Run with `npm run verify:boot-open-unit`.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { RUNTIME } from './lib.mjs'
+import { RUNTIME, exitWithVerdict } from './lib.mjs'
 
 const failures = []
 function check(name, ok, detail) {
@@ -393,3 +393,6 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log('\n[verify-boot-open-unit] ALL CHECKS PASSED')
+// **THE EXIT IS THE VERDICT'S** (D-111): never the event loop's. A passing battery yields 0 — the log and the shell cannot
+// disagree about a run whose last statement is this one.
+exitWithVerdict(failures)

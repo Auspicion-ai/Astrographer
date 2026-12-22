@@ -15,7 +15,7 @@
 // appear again, and no record write may be refused in a healthy profile.
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, declareCapabilities } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, declareCapabilities, exitWithVerdict } from './lib.mjs'
 
 const CAPS = declareCapabilities('verify-cascade-persist', { transport: 'stdio', dom: 'none', guard: 'none' })
 void CAPS
@@ -161,3 +161,6 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log('\n[verify-cascade-persist] ALL CHECKS PASSED')
+// **THE EXIT IS THE VERDICT'S** (D-111): never the event loop's. A passing battery yields 0 — the log and the shell cannot
+// disagree about a run whose last statement is this one.
+exitWithVerdict(failures)

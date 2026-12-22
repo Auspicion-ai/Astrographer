@@ -6,7 +6,7 @@
 //   · a query answers through the bridge with the engine's result envelope;
 //   · the gnosis pane paints the result count for a person's query.
 // Needs `cargo build --bin gnosis-server` in ../Gnosis (the bridge says so by name if not).
-import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, approveService, spawnApp, declareCapabilities } from './lib.mjs'
+import { sdkImport, electronBinary, ROOT, PROFILE, ensureProfileGrant, approveService, spawnApp, declareCapabilities, exitWithVerdict } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { rmSync } from 'node:fs'
@@ -1933,3 +1933,6 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log('\n[verify-gnosis] ALL CHECKS PASSED')
+// **THE EXIT IS THE VERDICT'S** (D-111): never the event loop's. A passing battery yields 0 — the log and the shell cannot
+// disagree about a run whose last statement is this one.
+exitWithVerdict(failures)

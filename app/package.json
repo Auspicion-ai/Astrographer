@@ -35,7 +35,9 @@
     "verify:rich": "provident-preflight --static-only && node scripts/verify-rich-caret.mjs",
     "preflight": "PROVIDENT_ELECTRON=\"$(node -e \"import('./scripts/lib.mjs').then(m=>console.log(m.electronBinary()))\")\" provident-preflight",
     "preflight:static": "provident-preflight --static-only",
-    "verify:paths": "node scripts/verify-repo-paths.mjs"
+    "verify:paths": "node scripts/verify-repo-paths.mjs",
+    "verify:battery-exit": "node scripts/verify-battery-exit-unit.mjs",
+    "gate": "bash scripts/gate.sh"
   },
   "dependencies": {
     "provident-electron": "^0.4.0",

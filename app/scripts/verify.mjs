@@ -10,7 +10,7 @@
 // TRANSPORT: stdio (deterministic). The HTTP dynamic-tool arm is probed separately.
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { electronBinary, ROOT, PROFILE, RUNTIME, sdkImport, ensureProfileGrant, declareCapabilities } from './lib.mjs'
+import { electronBinary, ROOT, PROFILE, RUNTIME, sdkImport, ensureProfileGrant, declareCapabilities, exitWithVerdict } from './lib.mjs'
 import { clusterAnswerFixture } from './fixtures/cluster-answer-fixture.mjs'
 
 const CAPS = declareCapabilities('verify', { transport: 'stdio', dom: 'none', guard: 'none' })
@@ -5625,3 +5625,6 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log('\n[verify] ALL CHECKS PASSED')
+// **THE EXIT IS THE VERDICT'S** (D-111): never the event loop's. A passing battery yields 0 — the log and the shell cannot
+// disagree about a run whose last statement is this one.
+exitWithVerdict(failures)

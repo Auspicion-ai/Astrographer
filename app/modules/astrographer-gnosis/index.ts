@@ -287,6 +287,99 @@ const entry = `function (ctx) {
       try { return JSON.parse(answer.body); } catch (error) { return null; }
     }).catch(function () { return null; });
   }
+  // **A REFUSAL NAMES ITS CAUSE — THE ENGINE'S AUTH TIER IS NOT AN ANONYMOUS \`refused\`** (DEFECTS D-106). \`gnosisCall\` above
+  // answers the parsed envelope or \`null\`, which is right for the SYNC readers (they count what landed and say nothing when
+  // nothing did) and wrong for the ten CRUD tools: \`gnosisCrudRun\` reduced EVERY non-answer to \`{status:'refused'}\`, so the
+  // engine's \`401 {code:'unauthenticated'}\` and the host's \`service-unreachable\` were the same shape — and D-103's whole
+  // symptom ("the door calls a host-spawned engine and gets 401") reached the operator as a refusal with no cause at all.
+  //
+  // The THREE arms are three different facts, and each carries the party that said it:
+  //   · the DOOR refused (no answer): \`reason\` is the host's own word (\`service-disabled\`, \`service-approval-required\`,
+  //     \`service-not-ready\`, \`service-unreachable\`, \`service-timeout\`), \`message\` the host's sentence;
+  //   · the ENGINE refused at its AUTH TIER (\`401 {code:'unauthenticated'}\`): \`engine-unavailable\` — the class \`P9\` already
+  //     ruled for the batch arm ("the engine's auth tier refused before anything was judged") — with \`engineCode\`;
+  //   · the ENGINE refused the OPERATION (an envelope \`{payload:{method,error:{code,message}}}\`): \`engine-refused\`, with the
+  //     engine's \`engineCode\` and its message verbatim (the refusal word is this module's, the sentence is the other party's).
+  // A body that parses to no object at all is \`gnosis-malformed\`, the word this module already uses for it.
+  function gnosisEngineRefusal(body, statusCode) {
+    var held = body !== null && typeof body === 'object' && !Array.isArray(body) ? body : null;
+    var code = held !== null && typeof held.code === 'string' ? held.code : '';
+    var message = held !== null && typeof held.message === 'string' ? held.message : '';
+    // **THE AUTH TIER IS DECIDED BY THE STATUS TOO** (adversarial finding, this pass): a \`401\` whose body is a bare sentence
+    // (\`{"detail":"missing bearer token"}\`, plain text, an envelope that carries a \`payload\`) used to fall through to the
+    // envelope tail and lose BOTH the tier and the cause. The status is the transport's own fact, so it decides first, and the
+    // body only refines the sentence.
+    if (code === 'unauthenticated' || statusCode === 401) {
+      return {
+        reason: 'engine-unavailable',
+        engineCode: 'unauthenticated',
+        message: 'the engine refused the request at its auth tier (' + (code === '' ? '401' : code) + '): '
+          + (message !== '' ? message : 'a valid Bearer token is required')
+          + ' — the service door presented no credential, which is what happens when the host starts a token-printing engine itself (DEFECTS D-103)',
+      };
+    }
+    // **A BODY THE TRANSPORT HOST WROTE IS NOT THE ENGINE'S VOICE** (adversarial finding): \`bridge_path_refused\`,
+    // \`bridge_unreachable\`, \`bridge_commit_refused\`, \`bridge_method_refused\` are the ADAPTER speaking — the engine never saw
+    // the request — so they are the engine-unavailable class, exactly as the batch arm already rules (\`BATCH_HOST_CODES\`).
+    if (BATCH_HOST_CODES[code] === true) {
+      return {
+        reason: 'engine-unavailable',
+        engineCode: code,
+        message: 'the transport host refused the request (' + code + '): ' + (message !== '' ? message : code),
+      };
+    }
+    return {
+      reason: 'engine-refused',
+      ...(code === '' ? {} : { engineCode: code }),
+      message: message !== '' ? message : 'the engine refused the request with no {code, message} body',
+    };
+  }
+  /**
+   * The CRUD arm's reader: the parsed envelope AND, when there is none, the named cause. Never \`null\`-for-everything — the
+   * defect above — and never a thrown error out of a refusal (a door that refuses is not a failure of this module).
+   */
+  function gnosisCallNamed(path, method, payload) {
+    var envelope = JSON.stringify({ schemaVersion: 1, idFormat: 'opaque-string-v1', payload: payload });
+    return ctx.service('gnosis').request({ method: method, path: path, body: envelope }).then(function (answer) {
+      if (!answer || answer.status !== 'answered') {
+        // THE DOOR'S OWN WORD IS PASSED THROUGH, and the supervisor's closed set always carries one (\`service-disabled\`,
+        // \`service-approval-required\`, \`service-not-ready\`, \`service-exited\`, \`service-start-failed\`,
+        // \`service-auth-unavailable\`, \`service-body-refused\`, \`service-method-refused\`, \`service-path-refused\`,
+        // \`service-timeout\`, \`service-unreachable\`, \`service-aborted\`). The fallback is for a shape the host does not
+        // produce, and it is the neutral reading of "the door answered nothing usable".
+        return {
+          envelope: null,
+          refusal: {
+            reason: answer && typeof answer.reason === 'string' && answer.reason !== '' ? answer.reason : 'service-unreachable',
+            ...(answer && typeof answer.message === 'string' && answer.message !== '' ? { message: answer.message } : {}),
+          },
+        };
+      }
+      var body = null;
+      try { body = JSON.parse(answer.body); } catch (error) { body = null; }
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        // A NON-OBJECT BODY WITH A NON-2XX STATUS IS STILL THE ENGINE'S (an axum 401 is a plain sentence as often as it is a
+        // JSON \`{code}\`); only a 2xx that parses to nothing is this module's own malformed reading.
+        if (typeof answer.code === 'number' && answer.code >= 400) return { envelope: null, refusal: gnosisEngineRefusal({ message: typeof answer.body === 'string' ? answer.body.slice(0, 300) : '' }, answer.code) };
+        return { envelope: null, refusal: { reason: 'gnosis-malformed' } };
+      }
+      // **THE ORDER IS THE CONTRACT** (adversarial finding, this pass): (1) a \`401\` is the AUTH TIER whatever the body looks
+      // like — no result may be read out of it; (2) an ENVELOPE (a \`payload\` object) is the engine's OPERATION lane and the tail
+      // decides, because its refusal rides \`payload.error\` and must not be flattened into a request-level sentence; (3) a
+      // top-level \`{code}\` — or a NON-2XX body that is not an envelope — is the engine's request-level refusal; (4) anything
+      // else is the envelope lane.
+      var envelopeLike = body.payload !== null && typeof body.payload === 'object' && !Array.isArray(body.payload);
+      if (answer.code === 401) return { envelope: null, refusal: gnosisEngineRefusal(body, 401) };
+      if (envelopeLike) return { envelope: body, refusal: null };
+      if (typeof body.code === 'string' || (typeof answer.code === 'number' && answer.code >= 400)) {
+        return { envelope: null, refusal: gnosisEngineRefusal(body, answer.code) };
+      }
+      return { envelope: body, refusal: null };
+    }, function (error) {
+      return { envelope: null, refusal: { reason: 'service-unreachable', message: String(error) } };
+    });
+  }
+
   // **A FAILURE ENVELOPE HAS NO \`result\` MEMBER, AND \`undefined\` IS NOT \`null\` (D-98's mechanism).** A refusal arrives as
   // \`{payload:{method, error:{code,message}}}\` — \`payload.result\` is absent, not null — so returning it raw answered
   // \`undefined\` to every \`=== null\` guard downstream, and \`undefined.revision\` threw a TypeError that the pass's
@@ -633,14 +726,33 @@ const entry = `function (ctx) {
     try { ctx.events.emit('gnosis-changed', { op: op, value: value }, { quiet: true }); } catch (error) { /* best effort */ }
   }
   async function gnosisCrudRun(path, method, args, map) {
-    var envelope = await gnosisCall(path, 'POST', { method: method, args: args });
+    // **THE CAUSE IS CARRIED THROUGH, NOT COLLAPSED** (DEFECTS D-106, ours): the reader answers the envelope AND, when there
+    // is none, the named reason (door / auth tier / operation). The success path below is byte-for-byte what it was.
+    var outcome = await gnosisCallNamed(path, 'POST', { method: method, args: args });
+    if (outcome.refusal !== null) return Object.assign({ status: 'refused' }, outcome.refusal);
+    var envelope = outcome.envelope;
     // A success envelope carries result (a delete's is null); a failure carries error and no result key at all. The
     // difference decides answered vs refused, so the map runs for a null success (a delete answers with the deleted id).
     var held = envelope && envelope.payload ? envelope.payload : null;
-    var failed = held === null || held.error !== undefined || !Object.prototype.hasOwnProperty.call(held, 'result');
-    var result = failed ? undefined : held.result;
-    var value = result === undefined ? null : (map ? map(result) : result);
-    return { status: value === null ? 'refused' : 'answered', value: value };
+    // AN ENVELOPE'S \`error\` IS THE OPERATION'S OWN REFUSAL — named like the request-level one (it used to vanish too). A
+    // STRING \`error\` is the engine's sentence and is carried as one (adversarial finding: it used to be replaced by a
+    // placeholder); \`error: null\` is NO error and falls through to the result test below.
+    if (held !== null && held.error !== undefined && held.error !== null) {
+      var inner = typeof held.error === 'object' && !Array.isArray(held.error) ? held.error : { message: String(held.error) };
+      return Object.assign({ status: 'refused' }, gnosisEngineRefusal(inner, 400));
+    }
+    // **THE TAIL NAMES ITS CAUSE TOO, AND NEVER WEARS THE SUCCESS SHAPE** (adversarial finding, this pass): a payload with no
+    // \`result\` (an empty payload, a method that answers nothing) used to return \`{status:'refused', value:null}\` — the SAME
+    // \`value\` member a SUCCESS carries — with no \`reason\` at all. Nothing in the module reads \`'value' in answer\` as success
+    // today, but a consumer could, so the refusal now says \`gnosis-malformed\` and carries no \`value\`.
+    if (held === null || !Object.prototype.hasOwnProperty.call(held, 'result')) {
+      return { status: 'refused', reason: 'gnosis-malformed', message: 'the engine answered an envelope with no \`payload.result\` for ' + method + ' — this module will not read a result out of it' };
+    }
+    var value = map ? map(held.result) : held.result;
+    // A \`null\` RESULT IS THE DELETE'S OWN SUCCESS (its answer carries no object), so the map decides: a mapped value is
+    // answered, and a map that answers \`null\` (a malformed record) is a named refusal rather than a silent \`refused\`.
+    if (value === null) return { status: 'refused', reason: 'gnosis-malformed', message: 'the engine answered ' + method + ' with a result this module could not read' };
+    return { status: 'answered', value: value };
   }
   ctx.tool('gnosis_wiki_list', async function () {
     return gnosisCrudRun('/wikis', 'listWikis', {}, function (result) {

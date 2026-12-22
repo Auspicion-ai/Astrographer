@@ -411,3 +411,139 @@ export function capabilityViolation(label, exercised) {
   if (expected.dom === 'none' && evaluates > 0) return `[capabilities] ${label} declared dom=none but performed ${evaluates} CDP evaluates — declare it in BATTERY_CAPABILITIES`
   return null
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// **THE BATTERY LIFECYCLE: A VERDICT IS NOT AN EXIT** (D-111, measured `2026-12-21`).
+//
+// `verify-panes-live.mjs` printed its four PASS rows and `[verify-panes] ALL CHECKS PASSED`, then sat at 0.0 % CPU for **7 h 37 m**
+// and the gate never reached another leg. The cause was the same shape D-108 recorded one battery over: `child.kill()` SIGTERMs
+// the npm `electron` SHIM, the shim forwards the signal, Chromium closes its window and KEEPS RUNNING, the shim waits for a child
+// that never dies — so the battery's `ChildProcess` handle never closes and the process depends on the event loop draining to end.
+// It does not drain. A green log and a hung shell are the same run.
+//
+// These two helpers are the contract every battery now ends with:
+//   · `stopApp(...)` — the D-108 escalation, ONE implementation: prove ownership of the app before killing anything, send the
+//     page close on the caller's own CDP session, require the endpoint to REFUSE a connection, SIGKILL the BROWSER pid (the npm
+//     shim's death proves nothing — it is the browser's grandparent), and report what was measured;
+//   · `exitWithVerdict(failures)` — the verdict's code, as the last statement, after the app is gone.
+//
+// `scripts/battery-run.mjs` then ASSERTS the two facts per leg (a verdict line, and an exit within the grace bound of printing
+// it), so a future hang is a red row in 30 s instead of a lost night.
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+
+/** The pid of the BROWSER that owns a CDP endpoint, read from the browser target's own process table. */
+async function cdpBrowserPid(cdpPort, timeoutMs = 1_500) {
+  if (cdpPort === null || cdpPort === undefined) return null
+  try {
+    const version = await (await fetch(`http://127.0.0.1:${Number(cdpPort)}/json/version`, { signal: AbortSignal.timeout(timeoutMs) })).json()
+    const url = typeof version?.webSocketDebuggerUrl === 'string' ? version.webSocketDebuggerUrl : ''
+    if (url === '') return null
+    return await new Promise((resolve) => {
+      const socket = new WebSocket(url)
+      const timer = setTimeout(() => { try { socket.close() } catch { /* gone */ } ; resolve(null) }, timeoutMs)
+      socket.addEventListener('error', () => { clearTimeout(timer); resolve(null) }, { once: true })
+      socket.addEventListener('open', () => socket.send(JSON.stringify({ id: 1, method: 'SystemInfo.getProcessInfo' })), { once: true })
+      socket.addEventListener('message', (event) => {
+        const message = JSON.parse(event.data)
+        if (message.id !== 1) return
+        clearTimeout(timer)
+        const rows = Array.isArray(message.result?.processInfo) ? message.result.processInfo : []
+        const browser = rows.find((row) => row && row.type === 'browser')
+        try { socket.close() } catch { /* gone */ }
+        resolve(browser !== undefined && Number.isInteger(browser.id) ? browser.id : null)
+      })
+    })
+  } catch { return null }
+}
+
+/** Is this pid (or one of its ancestors, to `depth`) the process whose command line names `needle`? */
+function pidOwns(pid, needle, depth = 5) {
+  if (!Number.isInteger(pid) || needle === null || needle === undefined || needle === '') return false
+  let cursor = pid
+  for (let step = 0; step < depth && Number.isInteger(cursor) && cursor > 1; step += 1) {
+    try {
+      const cmdline = readFileSync(`/proc/${cursor}/cmdline`, 'utf8')
+      if (cmdline.includes(needle)) return true
+      const stat = readFileSync(`/proc/${cursor}/stat`, 'utf8')
+      cursor = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
+    } catch { return false }
+  }
+  return false
+}
+
+const pidAlive = (pid) => { if (!Number.isInteger(pid)) return false; try { process.kill(pid, 0); return true } catch { return false } }
+const sleepMs = (ms) => new Promise((done) => setTimeout(done, ms))
+
+/** The endpoint is GONE only when it REFUSES a connection — a timeout is a wedged app, which is never "closed". */
+async function waitRefused(port, timeoutMs) {
+  if (port === null || port === undefined) return true
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      await fetch(`http://127.0.0.1:${Number(port)}/json/version`, { signal: AbortSignal.timeout(500) })
+      await sleepMs(200)
+    } catch (error) {
+      const code = String(error?.cause?.code ?? error?.code ?? '')
+      if (/ECONNREFUSED|ECONNRESET|EHOSTUNREACH|EPIPE/.test(code)) return true
+      await sleepMs(200)
+    }
+  }
+  return false
+}
+
+/**
+ * **THE D-108 ESCALATION, ONCE** (D-111). `child` is the npm shim this battery spawned; `ws` its CDP page session (if any);
+ * `cdpPort`/`profile` identify the app; `browserPid` is accepted when the caller already read it (it must be read BEFORE the
+ * page closes: the renderer that names the profile dies with it, so a proof taken later can never succeed).
+ *
+ * Answers the four facts it measured — `{quit, closed, browserGone, exited, killed, browser}` — so a battery can ASSERT its own
+ * teardown instead of assuming it. Never throws: a battery's verdict must not depend on the teardown's error path.
+ */
+export async function stopApp({ child = null, ws = null, cdpPort = null, profile = null, browserPid = null, timeoutMs = 10_000 } = {}) {
+  const report = { quit: 'none', closed: false, browserGone: false, exited: false, killed: false, browser: Number.isInteger(browserPid) ? browserPid : null }
+  // (1) THE BROWSER'S IDENTITY AND OWNERSHIP, WHILE ITS RENDERERS STILL EXIST.
+  let browser = report.browser
+  if (browser === null) browser = await cdpBrowserPid(cdpPort)
+  const mine = browser === null ? profile === null : (profile === null ? true : pidOwns(browser, `--user-data-dir=${profile}`) || pidOwns(browser, `--provident-user-data=${profile}`))
+  report.browser = browser
+  // (2) THE APP'S OWN QUIT, on the caller's own session: closing the PAGE closes the window (measured: `Page.close` ends THIS app
+  //     in 679 ms), while `Browser.close` does not end an HTTP boot at all. Fired, never awaited — the socket dies with it.
+  if (ws !== null && ws !== undefined && typeof ws.send === 'function' && ws.readyState === 1) {
+    try { ws.send(JSON.stringify({ id: 9001, method: 'Page.close' })); report.quit = 'sent' } catch { /* gone */ }
+  }
+  // (3) THE ENDPOINT MUST REFUSE A CONNECTION.
+  report.closed = await waitRefused(cdpPort, Math.min(timeoutMs, 6_000))
+  // (4) THE BROWSER PROCESS IS THE APP: killed whenever it is still alive, and ONLY when it is provably ours.
+  if (browser !== null && pidAlive(browser) && mine === true) {
+    report.killed = true
+    try { process.kill(browser, 'SIGKILL') } catch { /* gone */ }
+    for (let attempt = 0; attempt < 25 && pidAlive(browser); attempt += 1) await sleepMs(200)
+    report.closed = report.closed || await waitRefused(cdpPort, 4_000)
+  }
+  report.browserGone = browser === null ? report.closed : !pidAlive(browser)
+  // (5) THE SHIM is measured last and is NOT the app (it is the browser's grandparent).
+  if (child !== null && child !== undefined) {
+    if (child.exitCode === null && child.signalCode === null) {
+      await Promise.race([
+        new Promise((done) => { child.once('exit', done); setTimeout(done, 4_000) }),
+        sleepMs(4_000),
+      ])
+    }
+    if (child.exitCode === null && child.signalCode === null) { try { child.kill('SIGKILL'); report.killed = true } catch { /* gone */ } }
+    report.exited = child.exitCode !== null || child.signalCode !== null
+  } else {
+    report.exited = report.closed
+  }
+  return report
+}
+
+/**
+ * **THE LAST STATEMENT OF EVERY BATTERY** (D-111): print the verdict, then exit with ITS code. Nothing about a battery may depend
+ * on the event loop draining; the 7 h 37 m hang was exactly that dependency. A battery whose app is still running may pass this
+ * (its handle no longer matters — `process.exit` ends the process), but the app would then be a leftover for the NEXT leg, which
+ * is why the teardown (`stopApp`) runs BEFORE this and its own row asserts it.
+ */
+export function exitWithVerdict(failures) {
+  const list = Array.isArray(failures) ? failures : []
+  process.exit(list.length === 0 ? 0 : 1)
+}

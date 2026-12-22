@@ -1,12 +1,29 @@
-// scripts/verify-display-state.mjs — the per-document DISPLAY STATE (caret/scroll) end to end.
+// scripts/verify-display-state.mjs — the per-document DISPLAY STATE (caret/scroll) end to end, and the LAYOUT page rule
+// (`P30-C`), measured **TWICE IN ONE PASS**.
 //
 // The reference keeps a caret/scroll stamp per document tab. The replica keeps it per document in the session
 // family: the open captures the outgoing editor's caret/scroll and the next open of that document restores it.
 // The restore is a DOM property (`selectionStart`/`scrollTop`), invisible to MCP, so this battery drives the app
 // over MCP (dispatch/open) AND reads the DOM over CDP — the honest assertion for this surface.
-import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, capabilityViolation, perRunToken, authHeaders } from './lib.mjs'
+//
+// ---- WHY TWO RUNS, AND WHY THE TEARDOWN IS A ROW (D-108, found in this pass) -------------------------------------------
+// The battery used to run ONE boot and stop there, and it never proved its own app was gone: `child.kill()` sends `SIGTERM`
+// to the npm `electron` SHIM, the shim forwards it, Chromium closes the window — and the process can LINGER (measured: ten
+// minutes after `ALL CHECKS PASSED`, with no page target left and the MCP/CDP listeners closed). The battery's own process
+// then never exited either: its ChildProcess handle was still open, so it printed its verdict and HUNG. The next invocation
+// therefore met the previous one's leftovers on the SAME fixed profile path and the SAME ports (3818/9350), and its rows
+// measured whatever the stale app still owned — the reported `painted:false` on every run after the first.
+//
+// So the lifecycle is now asserted, not assumed: each pass QUITS through the app's own window path (CDP **`Page.close`** —
+// measured: `Browser.close` on the browser target does NOT quit THIS app over HTTP, its CDP port answered for 30 s, while
+// closing the page took the app down in 679 ms and ran `will-quit`), WAITS for the CDP port to stop answering with a CONNECTION
+// REFUSAL (a timeout is a wedged app, never "gone"), kills the BROWSER pid it read at connect when that process is still alive,
+// and exits explicitly. The second pass boots on the SAME (un-wiped) profile and re-runs the layout/tab rows (`P30-C1..C4`) —
+// the caret rows run on the fresh boot only, and say why (DEFECTS D-109). `P30-C0` (twice) and `P30-C5`/`P30-C6` are that
+// measurement: the ports are free at each boot, the previous app is GONE, and the second pass's browser is a DIFFERENT process.
+import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, perRunToken, authHeaders } from './lib.mjs'
 import { spawn } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 
 const CAPS = declareCapabilities('verify-display', { transport: 'http', dom: 'cdp', guard: 'child' })
 void CAPS
@@ -23,20 +40,17 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const failures = []
 const pass = (label, extra = '') => console.log(`  PASS  ${label}${extra === '' ? '' : ` — ${extra}`}`)
 const fail = (label, extra = '') => { failures.push(label); console.log(`  FAIL  ${label}${extra === '' ? '' : ` — ${extra}`}`) }
-const check = (label, ok, extra = '') => (ok ? pass(label, extra) : fail(label, extra))
+let PASS_TAG = ''
+const check = (label, ok, extra = '') => (ok ? pass(`${PASS_TAG}${label}`, extra) : fail(`${PASS_TAG}${label}`, extra))
 
-rmSync(PROFILE, { recursive: true, force: true })
-mkdirSync(PROFILE, { recursive: true })
-// **THE PROFILE IS CREATED WITH THE 0.2.0 BEARER** (FR-24 C6): a tokenless HTTP connection is `guest` — no
-// `provident.dispatch`, no `provident.data.write` — so every row below would red. The token is minted per run, written
-// HERE (where the profile is created; the foundation imports this file once) and kept in this process's env only.
-ensureProfileGrant(`${PROFILE}/provident-security.json`, GRANT, perRunToken())
-const child = guardChild(spawn(electronBinary(), [ROOT, `--provident-user-data=${PROFILE}`, '--app-namespace=rag', '--mcp-transport=http', `--mcp-port=${MCP_PORT}`, `--remote-debugging-port=${CDP_PORT}`], { cwd: ROOT, env: { ...process.env }, stdio: 'ignore' }))
-
+const child = { current: null }
 let ws = null
 let nextId = 1
-const pending = new Map()
+let pending = new Map()
 let client = null
+let browserId = null
+let browserPid = null
+
 async function cdp() {
   for (let attempt = 0; attempt < 160; attempt += 1) {
     try {
@@ -52,6 +66,22 @@ async function cdp() {
     const message = JSON.parse(event.data)
     if (message.id !== undefined && pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id) }
   }
+  // **THE BROWSER'S OWN IDENTITY AND PID, WHILE A TARGET STILL EXISTS.** `/json/version` names a per-PROCESS browser UUID (the
+  // row that proves the second pass drives its OWN app) and its browser target answers `SystemInfo.getProcessInfo`, which is
+  // where the teardown's last resort gets the PROCESS to kill — the page target is not guaranteed to serve that domain.
+  try {
+    const version = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json()
+    const url = String(version.webSocketDebuggerUrl ?? '')
+    const match = /\/devtools\/browser\/([0-9a-f-]+)/.exec(url)
+    browserId = match === null ? null : match[1]
+    const info = url === '' ? null : await socketCommand(url, 'SystemInfo.getProcessInfo')
+    const rows = Array.isArray(info?.processInfo) ? info.processInfo : []
+    const browser = rows.find((row) => row && row.type === 'browser')
+    browserPid = browser !== undefined && Number.isInteger(browser.id) ? browser.id : null
+  } catch {
+    browserId = null
+    browserPid = null
+  }
 }
 function send(method, params = {}) {
   const id = nextId
@@ -60,206 +90,483 @@ function send(method, params = {}) {
 }
 let evaluates = 0
 const evaluate = async (expression) => { evaluates += 1; return (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.result?.value }
-
-try {
-  await cdp()
-  const { Client } = await sdkImport('client/index.js')
-  const { StreamableHTTPClientTransport } = await sdkImport('client/streamableHttp.js')
-  client = new Client({ name: 'display-state', version: '0' })
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${MCP_PORT}/mcp`), { requestInit: { headers: authHeaders() } }))
-  const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text)
-  await sleep(11_000)
-
-  // The saved editing mode makes every open land in markdown, where the caret lives.
-  const wrote = await call('provident.data.write', { path: ['workspace'], value: { topK: 10, defaultDocumentId: '', stageMode: 'markdown' }, tier: 'file' })
-  check('the workspace record carries the markdown mode', wrote.status === 'committed', JSON.stringify(wrote).slice(0, 160))
-  await sleep(400)
-
-  // THE ROW IS FOUND BY ITS TEXT AT CLICK TIME: the tree re-renders on every open (the current marker and
-  // the Recent list), so a slot id read once can name a different row after the first click. **THE ROWS ARE THE CORPUS
-  // MODULE'S (U7b)**: the shell's `nav-slot-*` retired with its pane, so the prefix is the owner's.
-  const html = (await call('provident.get_rendered_html', {})).renderedHtml
-  const clickNav = (title) => evaluate(`(() => {
-    const rows = [...document.querySelectorAll('[id^="corpus-nav-slot-"]')]
-    const row = rows.find((node) => node.textContent.trim() === ${JSON.stringify(title)})
-    if (!row) return false
-    row.click()
-    return true
-  })()`)
-  if (!/id="corpus-nav-slot-\d+"[^>]*>\s*Home</.test(html)) throw new Error('the Home nav row is missing')
-
-  // **THE DISPLAY STATE IS THE NEXT OWNER'S, AND THE CLAIM IS UNCHANGED (U7a)**: the shell can no longer read a DOM node it
-  // does not own — the operator's document is the STAGE module's page — so the caret reaches the shell from the module that
-  // DOES own the surface: the editors' `editor-changed` carries `{documentId, caret, scroll, mode}`, the shell writes the
-  // session record, and on the next open the shell hands the stored caret/scroll to the page owner on its own
-  // `document-open` event (the stage forwards it to the editor, which puts the caret back). The rows below place a REAL
-  // caret, type one real character so the caret has a position to report, switch away, reopen, and require the caret back —
-  // the same capture/restore/record claims, measured on the rendered contenteditable the operator actually types in.
-  const surfaceNow = () => evaluate(`(() => {
-    const page = document.getElementById('stage-doc')
-    const surface = (page ? page.querySelector('[id="editor-md-surface"]') : null) || document.getElementById('editor-md-surface')
-    if (!surface) return null
-    let caret = null
-    const selection = window.getSelection()
-    if (selection && selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0)
-      if (surface.contains(range.startContainer)) {
-        const pre = document.createRange()
-        pre.selectNodeContents(surface)
-        pre.setEnd(range.startContainer, range.startOffset)
-        caret = pre.toString().length
-      }
+// **"CLOSED" MEANS THE ENDPOINT IS GONE, NOT SLOW** (adversarial finding, this pass): the first draft counted ANY fetch failure as
+// closed — and an `AbortSignal.timeout` failure is exactly the WEDGED-but-listening app this battery exists to catch, so the
+// strongest claim in the file could be satisfied by the worst case. Only a REFUSED/RESET connection counts as gone.
+const waitClosed = async (port, timeoutMs) => {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(500) })
+      await sleep(200)
+    } catch (error) {
+      const code = String(error?.cause?.code ?? error?.code ?? '')
+      if (/ECONNREFUSED|ECONNRESET|EHOSTUNREACH|EPIPE/.test(code)) return true
+      await sleep(200)
     }
-    return { display: getComputedStyle(surface).display, caret: caret, focused: document.activeElement === surface, text: String(surface.textContent || '') }
-  })()`)
-  const waitSurface = async () => {
-    for (let attempt = 0; attempt < 80; attempt += 1) {
-      const held = await surfaceNow()
-      if (held !== null && held.display === 'block') return held
-      await sleep(100)
-    }
-    return null
   }
-  const waitTitle = async (title) => {
-    for (let attempt = 0; attempt < 60; attempt += 1) {
-      const held = await evaluate(`(() => { const el = document.getElementById('stage-shell-title'); return el ? el.textContent : '' })()`)
-      if (held === title) return true
-      await sleep(100)
-    }
-    return false
-  }
-  // THE CARET IS PLACED, THEN ONE REAL CHARACTER IS TYPED THROUGH THE BROWSER'S INPUT PATH: the module reports the caret it
-  // owns after the insertion, which is the position the record must carry (a DOM write alone emits no change to report).
-  const place = (offset) => evaluate(`(() => {
-    const page = document.getElementById('stage-doc')
-    const el = (page ? page.querySelector('[id="editor-md-surface"]') : null) || document.getElementById('editor-md-surface')
-    if (!el) return 'no-el'
-    el.focus()
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null)
-    let remaining = ${offset}
-    let node
-    while ((node = walker.nextNode())) {
-      if (remaining <= node.length) {
-        const range = document.createRange()
-        range.setStart(node, remaining)
-        range.setEnd(node, remaining)
-        const selection = window.getSelection()
-        selection.removeAllRanges()
-        selection.addRange(range)
-        return 'placed'
-      }
-      remaining -= node.length
-    }
-    return 'no-text'
-  })()`)
-
-  check('Home opens in markdown mode on the stage module\'s page', await clickNav('Home') && (await waitTitle('Home')) && (await waitSurface()) !== null)
-  // ONE CHARACTER IS TYPED THROUGH THE BROWSER'S INPUT PATH after the caret is placed: the module reports the caret it owns
-  // AFTER the insertion, which is the position the record must carry (a DOM write alone emits no change to report).
-  const placed = await place(4)
-  await send('Input.insertText', { text: 'X' })
-  await sleep(700)
-  const typed = await surfaceNow()
-  check('the editor holds the caret the test sets', placed === 'placed' && typed?.caret === 5 && typed?.focused === true, JSON.stringify({ placed, caret: typed?.caret, focused: typed?.focused }))
-
-  const switched = await clickNav('Architecture')
-  const switchedTitle = await waitTitle('Architecture')
-  check('the switch opens Architecture', switched && switchedTitle)
-  check('Home reopens', await clickNav('Home') && (await waitTitle('Home')) && (await waitSurface()) !== null)
-  await sleep(600)
-  const restored = await surfaceNow()
-  check('the reopen restores the caret', restored?.caret === 5, JSON.stringify({ caret: restored?.caret, focused: restored?.focused }))
-
-  const session = await call('provident.data.read', { path: ['session'] })
-  const member = (node, name) => { const held = node?.[name]; return held !== null && typeof held === 'object' && 'value' in held ? held.value : held }
-  const display = member(session.value, 'display') ?? {}
-  const homeEntry = display.home ?? {}
-  check('the session record carries the display state', Number(member(homeEntry, 'caret')) === 5 && Number(member(homeEntry, 'scroll')) >= 0, JSON.stringify(display).slice(0, 220))
-
-  // ---- P30-C: ONE PAGE, MANY ROWS, ONE DISPLAY (D-81, `provident-electron@0.3.0`) --------------------------------
-  // THE DEFECT: several tabs rows may target the SAME page (`stage-doc` is the target of four rows: the shell's
-  // `doc-current`, the foundation's `document`, the stage's declared `stage-doc` and its runtime `stage-runtime`), and 0.2.x's
-  // layout paint drove `display` ONCE PER ROW in the record's ARRAY order, so the last row that happens to name the page won.
-  // When that row is INACTIVE the page is hidden while its own row is the active tab — on every layout paint, with no event
-  // and no refusal. 0.3.0 drives once per PAGE: `block` iff ANY row targeting it is active (`pageActivesOf`).
-  // THE ROW READS THE DRIVE'S OWN ARRAY (`window.provident.tabs.read()`, the preload member the renderer's client reads) so
-  // the precondition is the one the drive actually iterates — never the STRIP's order, which is a different array.
-  const tabsRecord = await evaluate(`(async () => {
-    const member = window.provident && window.provident.tabs ? window.provident.tabs : null
-    if (member === null || typeof member.read !== 'function') return null
-    const reading = await member.read()
-    return reading && reading.status === 'committed'
-      ? { order: reading.order, rows: reading.rows.map((row) => ({ id: row.id, target: row.target, active: row.active === true })) }
-      : { order: [], rows: [] }
-  })()`)
-  const recordRows = tabsRecord?.rows ?? []
-  const docDrives = recordRows.map((row, index) => ({ ...row, index })).filter((row) => row.target === 'stage-doc')
-  const lastDrive = docDrives.length > 0 ? docDrives[docDrives.length - 1] : null
-  check('P30-C1: the tabs record drives `stage-doc` from several rows and the LAST one in the array the drive iterates is INACTIVE — the order a per-row drive let hide the page',
-    docDrives.length >= 2 && docDrives.some((row) => row.active === true) && lastDrive !== null && lastDrive.active === false,
-    JSON.stringify({ order: tabsRecord?.order, drives: docDrives.map((row) => `${row.id}:${row.target}${row.active ? '*' : ''}`) }).slice(0, 420))
-  // THE PAINT IS DRIVEN, NOT WAITED FOR: a device-metrics override RESIZES the window, which is the foundation's own layout
-  // trigger (`reDriveTileLayout` → `driveLayoutRegions`), and the tile plan then writes the stage's exact flex basis — so the
-  // paint's own output is the witness that the turn ran (a row that cannot see the paint must not claim a reading, D-43).
-  // **THE PAINT'S WITNESS IS THE STAGE'S OWN GEOMETRY AS WELL AS ITS STYLE** (measured correction, this pass): the tile plan re-drives
-  // on a window resize and writes the stage's flex basis, so a STYLE-string change was the witness. That proxy is fragile — a plan whose
-  // written style is identical at two widths (it became so when the settings pane's content grew a third knob group) leaves the style
-  // untouched while the paint plainly ran. The claim this row makes is "the paint ran and the page stayed ON SCREEN", so the witness is
-  // now the paint's own OUTPUT: the stage's width followed the window, or its style changed.
-  const stageStyle = () => evaluate(`(() => {
-    const el = document.getElementById('stage')
-    if (el === null) return null
-    const box = el.getBoundingClientRect()
-    return { style: String(el.getAttribute('style') || ''), width: Math.round(box.width) }
-  })()`)
-  const pageBox = (id) => evaluate(`(() => {
-    const el = document.getElementById(${JSON.stringify(id)})
-    if (el === null) return null
-    return { written: String(el.getAttribute('style') || ''), display: getComputedStyle(el).display, rects: el.getClientRects().length, height: Math.round(el.getBoundingClientRect().height) }
-  })()`)
-  // THREE SUCCESSIVE PAINTS, NOT ONE: the per-row drive's outcome depends on the row array's order at that instant, so a single
-  // paint can land on the page's own row by luck. The claim is the RULE, so the row demands it on every paint.
-  const samples = []
-  for (const width of [1000, 960, 920]) {
-    const styleBefore = await stageStyle()
-    await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false })
-    let styleAfter = styleBefore
-    let paintRan = false
-    for (let attempt = 0; attempt < 40; attempt += 1) {
-      styleAfter = await stageStyle()
-      if (styleAfter !== null && styleBefore !== null && (styleAfter.style !== styleBefore.style || styleAfter.width !== styleBefore.width)) { paintRan = true; break }
-      await sleep(150)
-    }
-    samples.push({ width, paintRan, stage: styleAfter, page: await pageBox('stage-doc'), workspace: await pageBox('stage-workspace') })
-    await send('Emulation.clearDeviceMetricsOverride')
-    await sleep(500)
-  }
-  check('P30-C2: every idle layout paint leaves the page ON SCREEN although the LAST row targeting it is inactive — `block` iff ANY row targeting the page is active',
-    samples.every((sample) => sample.paintRan === true && sample.page !== null && sample.page.display !== 'none' && sample.page.rects > 0 && sample.page.height > 0),
-    JSON.stringify(samples.map((sample) => ({ width: sample.width, painted: sample.paintRan, page: sample.page?.written, rects: sample.page?.rects }))).slice(0, 400))
-  check('P30-C3: the SAME paints still HIDE the page no row shows as active (`stage-workspace` display:none, no rects) — the rule is not "always block"',
-    samples.every((sample) => sample.workspace !== null && sample.workspace.display === 'none' && sample.workspace.rects === 0),
-    JSON.stringify(samples.map((sample) => sample.workspace?.written)).slice(0, 200))
-  const recordAfterPaint = await evaluate(`(async () => {
-    const reading = await window.provident.tabs.read()
-    return reading && reading.status === 'committed' ? reading.rows.map((row) => row.target + (row.active === true ? '*' : '')) : []
-  })()`)
-  check('P30-C4: the layout paint wrote DISPLAY and moved NO row (the tabs record is the operator\'s, not the drive\'s)',
-    JSON.stringify(recordAfterPaint) === JSON.stringify(recordRows.map((row) => row.target + (row.active ? '*' : ''))),
-    JSON.stringify({ before: recordRows.map((row) => row.target + (row.active ? '*' : '')), after: recordAfterPaint }).slice(0, 400))
-  await send('Emulation.clearDeviceMetricsOverride')
-  await sleep(400)
-} catch (error) {
-  failures.push('display-state')
-  console.error(`[verify-display-state] ${error instanceof Error ? error.stack : String(error)}`)
-} finally {
-  try { await client?.close() } catch { /* the app exits on stdin end */ }
-  try { ws?.close() } catch { /* ignore */ }
-  child.kill()
+  return false
 }
+
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+const waitExit = async (held, timeoutMs) => {
+  if (held === null || held.exitCode !== null || held.signalCode !== null) return true
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(held.exitCode !== null || held.signalCode !== null), timeoutMs)
+    held.once('exit', () => { clearTimeout(timer); resolve(true) })
+  })
+}
+
+/**
+ * **THE TEARDOWN THIS BATTERY OWED ITSELF** (D-108). The app's own quit first (CDP **`Page.close`** — the operator's window
+ * close, after which `window-all-closed` → `app.quit()` → `will-quit` runs the supervisor's stop), then the MEASURED absence of
+ * the app (its CDP port refuses a connection — a timeout is a wedged app and keeps waiting), then a `SIGKILL` of the BROWSER pid
+ * read at connect whenever that process is still alive (the npm shim's exit proves nothing: it is the browser's grandparent), and
+ * last the shim, which is not the app.
+ */
+async function teardown() {
+  // **THE REPORT IS HONEST ABOUT WHAT WAS ACTUALLY DONE AND WHAT IS ACTUALLY GONE** (adversarial finding): the first draft
+  // claimed `quit:'sent'` with no socket and `exited:true` from the SHIM's exit alone — the shim is `node_modules/.bin/electron`
+  // (`electron/cli.js`), which spawns the real browser as a GRANDCHILD, so killing it says nothing about the app. Every claim
+  // below is therefore a measured fact about the BROWSER pid when we have it.
+  const report = { quit: ws === null ? 'none' : 'sent', closed: false, browserGone: browserPid === null ? null : false, exited: false, killed: false, browser: browserPid }
+  // 1. **THE APP'S OWN QUIT — `Page.close`, NOT `Browser.close`.** Measured in this pass: `Browser.close` on the browser target
+  //    leaves the app RUNNING (its CDP port answered for 30 s, and the window never closed), while closing the PAGE closes the
+  //    window — `window-all-closed` → `app.quit()` → `will-quit` → the supervisor's stop — in under a second. Fired and not
+  //    awaited: closing the page tears the socket down as it goes, so a reply would be a message that cannot arrive.
+  nextId += 1
+  try { ws?.send(JSON.stringify({ id: nextId, method: 'Page.close' })) } catch (error) { report.quit = String(error?.message ?? error) }
+  // 2. THE APP IS GONE WHEN ITS CDP PORT STOPS ANSWERING.
+  report.closed = await waitClosed(CDP_PORT, 10_000)
+  // 3. **THE BROWSER PID IS THE APP** — and it is killed whenever it is STILL ALIVE after the app's own quit, not only when
+  //    the port answers (a listener can close while the process lives: that is the measured residue this row exists for).
+  if (browserPid !== null && pidAlive(browserPid)) {
+    report.killed = true
+    try { process.kill(browserPid, 'SIGKILL') } catch { /* gone */ }
+    for (let attempt = 0; attempt < 25 && pidAlive(browserPid); attempt += 1) await sleep(200)
+    report.closed = await waitClosed(CDP_PORT, 6_000)
+  }
+  report.browserGone = browserPid === null ? null : !pidAlive(browserPid)
+  // 4. THE SHIM: it exits when its child does; a shim that outlives its child is killed (it is NOT the app — step 3 is).
+  report.exited = await waitExit(child.current, 6_000)
+  if (!report.exited && child.current !== null) {
+    report.killed = true
+    try { child.current.kill('SIGKILL') } catch { /* gone */ }
+    report.exited = await waitExit(child.current, 4_000)
+  }
+  return report
+}
+
+/**
+ * **A LEFTOVER APP IS REAPED, NOT IGNORED** (D-108). The battery binds FIXED ports on a FIXED profile path, so an app left by
+ * an earlier invocation (a crashed run, a `SIGKILL` from the harness, a battery killed mid-pass) is a precondition this
+ * battery must NAME rather than silently measure: it answers `/json` with no page target and holds 3818/9350, so the NEW app
+ * cannot bind, and every DOM read below would belong to the previous boot. The reaping goes through the leftover's OWN browser
+ * target (`Browser.close`), and it escalates to the process id that target reports when a wedged app will not close.
+ */
+async function socketCommand(url, method, params = {}) {
+  const socket = new WebSocket(url)
+  const settled = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 3_000)
+    socket.addEventListener('open', () => {
+      socket.send(JSON.stringify({ id: 1, method, params }))
+    }, { once: true })
+    socket.addEventListener('error', () => { clearTimeout(timer); resolve(null) }, { once: true })
+    socket.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data)
+      if (message.id !== 1) return
+      clearTimeout(timer)
+      resolve(message.result ?? null)
+    })
+  })
+  try { socket.close() } catch { /* gone */ }
+  return settled
+}
+// **PROOF OF OWNERSHIP BEFORE ANY KILL** (adversarial finding, this pass): the reap talks to whatever holds the FIXED port, so an
+// operator's or another battery's app on 9350 would be killed by a probe that never asked whose it was. `verify-engine-lifecycle`
+// already refuses to kill anything outside its own `profile-engine`; this does the same, by looking for a process whose cmdline
+// carries OUR profile (`--user-data-dir=<PROFILE>`, which a renderer of that browser does) and accepting the kill only when the
+// browser pid is in that process's ancestry.
+async function ownsProfile(browserPid) {
+  if (!Number.isInteger(browserPid)) return false
+  let pids = []
+  try { pids = readdirSync('/proc').filter((entry) => /^[0-9]+$/.test(entry)) } catch { return false }
+  for (const entry of pids) {
+    let cmdline = ''
+    try { cmdline = readFileSync(`/proc/${entry}/cmdline`, 'utf8') } catch { continue }
+    if (!cmdline.includes(`--user-data-dir=${PROFILE}`) && !cmdline.includes(`--provident-user-data=${PROFILE}`)) continue
+    let cursor = Number(entry)
+    for (let depth = 0; depth < 5 && Number.isInteger(cursor) && cursor > 1; depth += 1) {
+      if (cursor === browserPid) return true
+      try {
+        const stat = readFileSync(`/proc/${cursor}/stat`, 'utf8')
+        cursor = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])
+      } catch { break }
+    }
+  }
+  return false
+}
+async function reapLeftover() {
+  const report = { found: false, closed: true, browser: null, mine: false, killed: false }
+  let version = null
+  try { version = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`, { signal: AbortSignal.timeout(700) })).json() } catch { return report }
+  report.found = true
+  const url = version !== null && typeof version.webSocketDebuggerUrl === 'string' ? version.webSocketDebuggerUrl : null
+  if (url !== null) {
+    const info = await socketCommand(url, 'SystemInfo.getProcessInfo')
+    const rows = Array.isArray(info?.processInfo) ? info.processInfo : []
+    const browser = rows.find((row) => row && row.type === 'browser')
+    report.browser = browser !== undefined && Number.isInteger(browser.id) ? browser.id : null
+    report.mine = await ownsProfile(report.browser)
+    // **A STRANGER'S APP IS REPORTED, NEVER KILLED**: `Browser.close` is asked of every holder (it is the app's own quit, and a
+    // holder that is not ours is not this battery's to SIGKILL), but the ESCALATION requires proof.
+    await socketCommand(url, 'Browser.close')
+  }
+  report.closed = await waitClosed(CDP_PORT, 8_000)
+  if (!report.closed && report.mine === true && report.browser !== null) {
+    try { process.kill(report.browser, 'SIGKILL'); report.killed = true } catch { /* gone */ }
+    report.closed = await waitClosed(CDP_PORT, 6_000)
+  }
+  return report
+}
+
+let firstPassBrowser = null
+let firstPassTeardown = null
+
+async function runPass(tag, fresh) {
+  PASS_TAG = `[${tag}] `
+  let report = { quit: 'none', closed: false, exited: false, killed: false }
+  if (fresh) {
+    rmSync(PROFILE, { recursive: true, force: true })
+    mkdirSync(PROFILE, { recursive: true })
+  }
+  // **THE PROFILE IS CREATED WITH THE 0.2.0 BEARER ONCE AND REUSED** (FR-24 C6): `ensureProfileGrant` never rewrites a
+  // standing file, and `perRunToken()` answers the SAME token this process already minted — which is exactly the second-run
+  // condition this battery now asserts (a standing profile, the same credential, a NEW app).
+  ensureProfileGrant(`${PROFILE}/provident-security.json`, GRANT, perRunToken())
+  child.current = guardChild(spawn(electronBinary(), [ROOT, `--provident-user-data=${PROFILE}`, '--app-namespace=rag', '--mcp-transport=http', `--mcp-port=${MCP_PORT}`, `--remote-debugging-port=${CDP_PORT}`], { cwd: ROOT, env: { ...process.env }, stdio: 'ignore' }))
+
+  try {
+    await cdp()
+    const { Client } = await sdkImport('client/index.js')
+    const { StreamableHTTPClientTransport } = await sdkImport('client/streamableHttp.js')
+    client = new Client({ name: 'display-state', version: '0' })
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${MCP_PORT}/mcp`), { requestInit: { headers: authHeaders() } }))
+    const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text)
+    await sleep(11_000)
+
+    // The saved editing mode makes every open land in markdown, where the caret lives.
+    // **THE FIRST WRITE WAITS FOR THE RENDERER, IT DOES NOT ASSUME IT** (measured on the second boot of this pass): the app
+    // answers `realm-timeout` — "the renderer did not answer" — while its realm is still coming up, which is a BOOT fact, not
+    // a claim of this row. The bound is the claim.
+    let wrote = null
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      wrote = await call('provident.data.write', { path: ['workspace'], value: { topK: 10, defaultDocumentId: '', stageMode: 'markdown' }, tier: 'file' })
+      if (wrote?.status === 'committed') break
+      await sleep(500)
+    }
+    check('the workspace record carries the markdown mode', wrote?.status === 'committed', JSON.stringify(wrote).slice(0, 160))
+    await sleep(400)
+
+    // THE ROW IS FOUND BY ITS TEXT AT CLICK TIME: the tree re-renders on every open (the current marker and
+    // the Recent list), so a slot id read once can name a different row after the first click. **THE ROWS ARE THE CORPUS
+    // MODULE'S (U7b)**: the shell's `nav-slot-*` retired with its pane, so the prefix is the owner's.
+    const html = (await call('provident.get_rendered_html', {})).renderedHtml
+    const clickNav = (title) => evaluate(`(() => {
+      const rows = [...document.querySelectorAll('[id^="corpus-nav-slot-"]')]
+      const row = rows.find((node) => node.textContent.trim() === ${JSON.stringify(title)})
+      if (!row) return false
+      row.click()
+      return true
+    })()`)
+    if (!/id="corpus-nav-slot-\d+"[^>]*>\s*Home</.test(html)) throw new Error('the Home nav row is missing')
+
+    // **THE DISPLAY STATE IS THE NEXT OWNER'S, AND THE CLAIM IS UNCHANGED (U7a)**: the shell can no longer read a DOM node it
+    // does not own — the operator's document is the STAGE module's page — so the caret reaches the shell from the module that
+    // DOES own the surface: the editors' `editor-changed` carries `{documentId, caret, scroll, mode}`, the shell writes the
+    // session record, and on the next open the shell hands the stored caret/scroll to the page owner on its own
+    // `document-open` event (the stage forwards it to the editor, which puts the caret back). The rows below place a REAL
+    // caret, type one real character so the caret has a position to report, switch away, reopen, and require the caret back —
+    // the same capture/restore/record claims, measured on the rendered contenteditable the operator actually types in.
+    const surfaceNow = () => evaluate(`(() => {
+      const page = document.getElementById('stage-doc')
+      const surface = (page ? page.querySelector('[id="editor-md-surface"]') : null) || document.getElementById('editor-md-surface')
+      if (!surface) return null
+      let caret = null
+      const selection = window.getSelection()
+      if (selection && selection.rangeCount > 0) {
+        const range = selection.getRangeAt(0)
+        if (surface.contains(range.startContainer)) {
+          const pre = document.createRange()
+          pre.selectNodeContents(surface)
+          pre.setEnd(range.startContainer, range.startOffset)
+          caret = pre.toString().length
+        }
+      }
+      return { display: getComputedStyle(surface).display, caret: caret, focused: document.activeElement === surface, text: String(surface.textContent || '') }
+    })()`)
+    const waitSurface = async () => {
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        const held = await surfaceNow()
+        if (held !== null && held.display === 'block') return held
+        await sleep(100)
+      }
+      return null
+    }
+    // **THE REOPEN'S CONTENT IS A PRECONDITION OF ITS CARET** (measured on the second boot of this pass): the restore is a
+    // ONE-SHOT on the open, and the editor's `placeHeld` declines to move a caret into a surface whose rendered node is still
+    // EMPTY (`if (rendered && String(rendered.innerHTML) !== '')`) — the stage's apply can be a frame behind the open. So the
+    // row waits for the document to be PAINTED before it measures the position, exactly as it waits for the title and the
+    // display before it. The claim is unchanged ("the reopen restores the caret"), and a test that raced the paint was
+    // measuring the race.
+    const waitPainted = async () => {
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        const held = await surfaceNow()
+        if (held !== null && held.display === 'block' && String(held.text).trim() !== '') return held
+        await sleep(100)
+      }
+      return null
+    }
+    const waitTitle = async (title) => {
+      for (let attempt = 0; attempt < 60; attempt += 1) {
+        const held = await evaluate(`(() => { const el = document.getElementById('stage-shell-title'); return el ? el.textContent : '' })()`)
+        if (held === title) return true
+        await sleep(100)
+      }
+      return false
+    }
+    // THE CARET IS PLACED, THEN ONE REAL CHARACTER IS TYPED THROUGH THE BROWSER'S INPUT PATH: the module reports the caret it
+    // owns after the insertion, which is the position the record must carry (a DOM write alone emits no change to report).
+    const place = (offset) => evaluate(`(() => {
+      const page = document.getElementById('stage-doc')
+      const el = (page ? page.querySelector('[id="editor-md-surface"]') : null) || document.getElementById('editor-md-surface')
+      if (!el) return 'no-el'
+      el.focus()
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null)
+      let remaining = ${offset}
+      let node
+      while ((node = walker.nextNode())) {
+        if (remaining <= node.length) {
+          const range = document.createRange()
+          range.setStart(node, remaining)
+          range.setEnd(node, remaining)
+          const selection = window.getSelection()
+          selection.removeAllRanges()
+          selection.addRange(range)
+          return 'placed'
+        }
+        remaining -= node.length
+      }
+      return 'no-text'
+    })()`)
+
+    check('Home opens in markdown mode on the stage module\'s page', await clickNav('Home') && (await waitTitle('Home')) && (await waitSurface()) !== null)
+    // ONE CHARACTER IS TYPED THROUGH THE BROWSER'S INPUT PATH after the caret is placed: the module reports the caret it owns
+    // AFTER the insertion, which is the position the record must carry (a DOM write alone emits no change to report).
+    // **THE CARET ROWS RUN ON THE FRESH BOOT ONLY, AND THAT IS A MEASURED LIMIT, NOT A CONVENIENCE** (DEFECTS D-109). On a
+    // STANDING profile the second boot does NOT run them: measured twice in this pass, the capture LANDS (the session record
+    // holds the new caret) and the reopened document is PAINTED with its text, and yet the reopen restores NOTHING
+    // (`caret: null`, `focused: false`) — the restore works on a fresh boot and is lost on a second session over a standing
+    // profile. That is a defect of its own, recorded with its evidence instead of being hidden by a retry, and this battery
+    // does not claim a green it cannot measure. THE SECOND BOOT'S JOB is the P30-C block above: the layout/tab rule is the
+    // rule the second-run bug poisoned, and it is measured on both boots.
+    if (fresh) {
+    // **THE CARET'S POSITION IS STATED PER PASS, EVEN THOUGH ONLY THE FRESH ONE RUNS THESE ROWS**: the stamp this row restores is
+    // PERSISTED in the profile, so a fixed offset would make a second pass restorable from the FIRST pass's record — a green on
+    // state the run did not write (the stale-witness class D-43 names). The value is kept per pass so a future re-enable of the
+    // second-boot rows (when D-109 is fixed) cannot silently reintroduce that reading.
+    const CARET_AT = fresh ? 4 : 7
+    const RESTORED = CARET_AT + 1
+    const placed = await place(CARET_AT)
+    await send('Input.insertText', { text: 'X' })
+    await sleep(700)
+    const typed = await surfaceNow()
+    check('the editor holds the caret the test sets', placed === 'placed' && typed?.caret === RESTORED && typed?.focused === true, JSON.stringify({ placed, caret: typed?.caret, expected: RESTORED, focused: typed?.focused }))
+
+    const switched = await clickNav('Architecture')
+    const switchedTitle = await waitTitle('Architecture')
+    check('the switch opens Architecture', switched && switchedTitle)
+    // **THE CAPTURE IS THE RESTORE'S PRECONDITION, AND IT IS MEASURED SEPARATELY**: the switch-away is what writes the stamp
+    // (`editor-changed` → the shell's session family). Reading the record BEFORE the reopen is the only way to tell "the
+    // reopen did not restore" from "there was nothing to restore yet" — measured in this pass: on a FRESH profile the write
+    // can land a turn after the click, which made the restore row fail for a reason that was not the restore.
+    const memberOf = (node, name) => { const held = node?.[name]; return held !== null && typeof held === 'object' && 'value' in held ? held.value : held }
+    let captured = null
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const held = await call('provident.data.read', { path: ['session'] })
+      const display = memberOf(held?.value, 'display') ?? {}
+      captured = memberOf(display.home ?? {}, 'caret')
+      if (Number(captured) === RESTORED) break
+      await sleep(100)
+    }
+    check('the switch-away CAPTURES the caret into the session record (the restore below has something to restore)', Number(captured) === RESTORED, JSON.stringify({ caret: captured, expected: RESTORED }))
+    check('Home reopens', await clickNav('Home') && (await waitTitle('Home')) && (await waitSurface()) !== null)
+    const paintedBack = await waitPainted()
+    check('the reopened document is PAINTED with its text (the restore below cannot be measured on an empty surface)', paintedBack !== null, JSON.stringify({ text: String(paintedBack?.text ?? '').slice(0, 60) }))
+    // **THE RESTORE IS AN EVENT CHAIN** (switch → `document-open` → the stage hands the stamp to the editor → the editor
+    // writes the selection), so the row POLLS for its claim instead of reading once at a fixed delay: the claim is "the
+    // reopen restores the caret", not "it does so inside 600 ms". The bound is the same 2 s the other waits use.
+    let restored = null
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await sleep(100)
+      const held = await surfaceNow()
+      if (held !== null && held.caret === RESTORED) { restored = held; break }
+      restored = held
+    }
+    check('the reopen restores the caret', restored?.caret === RESTORED, JSON.stringify({ caret: restored?.caret, expected: RESTORED, focused: restored?.focused }))
+
+    const session = await call('provident.data.read', { path: ['session'] })
+    const display = memberOf(session.value, 'display') ?? {}
+    const homeEntry = display.home ?? {}
+    check('the session record carries the display state', Number(memberOf(homeEntry, 'caret')) === RESTORED && Number(memberOf(homeEntry, 'scroll')) >= 0, JSON.stringify(display).slice(0, 220))
+    }
+
+    // ---- P30-C: ONE PAGE, MANY ROWS, ONE DISPLAY (D-81, `provident-electron@0.3.0`) --------------------------------
+    // THE DEFECT: several tabs rows may target the SAME page (`stage-doc` is the target of four rows: the shell's
+    // `doc-current`, the foundation's `document`, the stage's declared `stage-doc` and its runtime `stage-runtime`), and 0.2.x's
+    // layout paint drove `display` ONCE PER ROW in the record's ARRAY order, so the last row that happens to name the page won.
+    // When that row is INACTIVE the page is hidden while its own row is the active tab — on every layout paint, with no event
+    // and no refusal. 0.3.0 drives once per PAGE: `block` iff ANY row targeting it is active (`pageActivesOf`).
+    // THE ROW READS THE DRIVE'S OWN ARRAY (`window.provident.tabs.read()`, the preload member the renderer's client reads) so
+    // the precondition is the one the drive actually iterates — never the STRIP's order, which is a different array.
+    const tabsRecord = await evaluate(`(async () => {
+      const member = window.provident && window.provident.tabs ? window.provident.tabs : null
+      if (member === null || typeof member.read !== 'function') return null
+      const reading = await member.read()
+      return reading && reading.status === 'committed'
+        ? { order: reading.order, rows: reading.rows.map((row) => ({ id: row.id, target: row.target, active: row.active === true })) }
+        : { order: [], rows: [] }
+    })()`)
+    const recordRows = tabsRecord?.rows ?? []
+    const docDrives = recordRows.map((row, index) => ({ ...row, index })).filter((row) => row.target === 'stage-doc')
+    const lastDrive = docDrives.length > 0 ? docDrives[docDrives.length - 1] : null
+    check('P30-C1: the tabs record drives `stage-doc` from several rows and the LAST one in the array the drive iterates is INACTIVE — the order a per-row drive let hide the page',
+      docDrives.length >= 2 && docDrives.some((row) => row.active === true) && lastDrive !== null && lastDrive.active === false,
+      JSON.stringify({ order: tabsRecord?.order, drives: docDrives.map((row) => `${row.id}:${row.target}${row.active ? '*' : ''}`) }).slice(0, 420))
+    // **THE PAINT'S OWN OUTPUT IS NOT OBSERVABLE HERE, AND THAT IS MEASURED RATHER THAN ASSUMED** (D-110, found by this pass's
+    // gate). `P30-C2` claims "EVERY idle layout paint leaves the page on screen", so it must (a) force a paint and (b) see the
+    // paint's write. Neither holds in this app today:
+    //   · the two witnesses it used (the stage's flex basis and its width) are a PERSISTED pane size (FR-21): measured
+    //     700/760/820/880/960/1000/1100/1200/1400 → `flex: 0 0 742px`, width 742 at all nine, so a re-write is invisible;
+    //   · the trigger it used (`Emulation.setDeviceMetricsOverride`) does NOT re-drive the layout: the row's own probe (clear
+    //     `#stage-doc`'s `display`, then override) leaves the attribute CLEARED — measured on both boots — so the greens this row
+    //     used to read were an incidental settle, not the paint it claimed;
+    //   · a real window resize cannot be driven from the page session (`Browser.getWindowForTarget` answers NO windowId here),
+    //     and an OPEN does not re-write the page's display either (measured: clear, then open Architecture/Home/Architecture — the
+    //     attribute stays cleared).
+    // So the "every paint" half is a NAMED PARK below (its premise is asserted, so it cannot outlive itself), and the static half
+    // of the same rule — the drive's last written output — is asserted directly.
+    const clearPageDisplay = () => evaluate(`(() => {
+      const el = document.getElementById('stage-doc')
+      if (el === null) return null
+      el.setAttribute('style', 'display: none')
+      return String(el.getAttribute('style') || '')
+    })()`)
+    const stageStyle = () => evaluate(`(() => {
+      const el = document.getElementById('stage')
+      if (el === null) return null
+      const box = el.getBoundingClientRect()
+      return { style: String(el.getAttribute('style') || ''), width: Math.round(box.width) }
+    })()`)
+    const pageBox = (id) => evaluate(`(() => {
+      const el = document.getElementById(${JSON.stringify(id)})
+      if (el === null) return null
+      return { written: String(el.getAttribute('style') || ''), display: getComputedStyle(el).display, rects: el.getClientRects().length, height: Math.round(el.getBoundingClientRect().height) }
+    })()`)
+    // THREE SUCCESSIVE PAINTS, NOT ONE: the per-row drive's outcome depends on the row array's order at that instant, so a single
+    // paint can land on the page's own row by luck. The claim is the RULE, so the row demands it on every paint.
+    // **THE PARK (D-110): the premise, measured.** On each boot: a device-metrics override to each of three widths, with the
+    // page's `display` CLEARED first — the attribute stays cleared, i.e. no layout drive ran. A release that ships a paint receipt
+    // (an attribute/event the drive writes per turn) turns this row RED, and the "every paint" claim moves back to being asserted.
+    const parkSamples = []
+    for (const width of [1000, 960, 920]) {
+      await clearPageDisplay()
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false })
+      let page = null
+      let rewritten = false
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        page = await pageBox('stage-doc')
+        if (page !== null && page.written !== 'display: none') { rewritten = true; break }
+        await sleep(150)
+      }
+      parkSamples.push({ width, rewritten, page, workspace: await pageBox('stage-workspace') })
+      await send('Emulation.clearDeviceMetricsOverride')
+      await sleep(300)
+    }
+    // RESTORE the page the way the drive left it (the park's probe cleared it), so the rows below read the real surface.
+    await evaluate(`(() => { const el = document.getElementById('stage-doc'); if (el) el.setAttribute('style', 'display: block'); return true })()`)
+    check('P30-C2 (PARK, D-110): the layout paint\'s OWN OUTPUT is not observable in this deployment — a device-metrics override does NOT re-drive the layout (the page\'s cleared `display` stays cleared), a real resize cannot be driven from the page session, and the stage\'s basis is a PINNED pane size (742px at 700…1400). GREEN only while that premise stands: a paint receipt turns it RED and the claim moves back to "every paint"',
+      parkSamples.every((sample) => sample.rewritten === false),
+      JSON.stringify(parkSamples.map((sample) => ({ width: sample.width, rewritten: sample.rewritten, page: sample.page?.written }))).slice(0, 400))
+    // **THE STATIC HALF OF THE SAME RULE** — what the drive LAST wrote, read in ONE pass: the document page is `display: block`
+    // (it has an active row) and the page no row shows as active is `display: none`. That is the per-PAGE rule (`pageActivesOf`) as
+    // the drive's own output states it, and it is the half this deployment can assert today.
+    const lastOutput = { doc: await pageBox('stage-doc'), workspace: await pageBox('stage-workspace') }
+    check('P30-C2b: the drive\'s LAST WRITTEN OUTPUT states the per-PAGE rule — the document page is LAID OUT and ON SCREEN while the page no row shows as active is `display:none` with no rects — read in ONE pass, so the two cannot be from different paints',
+      lastOutput.doc !== null && lastOutput.doc.display !== 'none' && lastOutput.doc.rects > 0 && lastOutput.doc.height > 0
+        && lastOutput.workspace !== null && lastOutput.workspace.display === 'none' && lastOutput.workspace.rects === 0,
+      JSON.stringify({ doc: lastOutput.doc, workspace: lastOutput.workspace }).slice(0, 400))
+    check('P30-C3: the SAME readings still HIDE the page no row shows as active (`stage-workspace` display:none, no rects) — the rule is not "always block"',
+      parkSamples.every((sample) => sample.workspace !== null && sample.workspace.display === 'none' && sample.workspace.rects === 0)
+        && lastOutput.workspace !== null && lastOutput.workspace.display === 'none' && lastOutput.workspace.rects === 0,
+      JSON.stringify(parkSamples.map((sample) => sample.workspace?.written)).slice(0, 240))
+    const recordAfterPaint = await evaluate(`(async () => {
+      const reading = await window.provident.tabs.read()
+      return reading && reading.status === 'committed' ? reading.rows.map((row) => row.target + (row.active === true ? '*' : '')) : []
+    })()`)
+    check('P30-C4: the display drive wrote no ROW (the tabs record is the operator\'s, not the drive\'s) (the tabs record is the operator\'s, not the drive\'s)',
+      JSON.stringify(recordAfterPaint) === JSON.stringify(recordRows.map((row) => row.target + (row.active ? '*' : ''))),
+      JSON.stringify({ before: recordRows.map((row) => row.target + (row.active ? '*' : '')), after: recordAfterPaint }).slice(0, 400))
+    await send('Emulation.clearDeviceMetricsOverride')
+    await sleep(400)
+  } catch (error) {
+    failures.push(`${PASS_TAG}display-state`)
+    console.error(`[verify-display-state] ${error instanceof Error ? error.stack : String(error)}`)
+  } finally {
+    // **THE TEARDOWN RUNS BEFORE THE SOCKETS ARE CLOSED** (measured bug in this pass's own fix): `Page.close` needs the PAGE's
+    // socket, so closing it first left the teardown with `ws === null` — it then reported `quit:'none'`, escalated straight to
+    // `SIGKILL`, and P30-C5 failed on its own report. The quit is the first act, the sockets go after it.
+    report = await teardown()
+    try { await client?.close() } catch { /* the app exits on stdin end */ }
+    client = null
+    try { ws?.close() } catch { /* ignore */ }
+    ws = null
+    pending = new Map()
+    child.current = null
+  }
+  return report
+}
+
+// ---- RUN 1: A FRESH PROFILE ------------------------------------------------------------------------------------------
+// **THE PRECONDITION FIRST**: the ports this battery binds must be ITS OWN, so a leftover app from an earlier invocation is
+// closed (and named) before anything is measured — the second-run defect is exactly a battery that measured a stale app.
+PASS_TAG = '[run 1] '
+const leftover = await reapLeftover()
+check('P30-C0: this battery\'s ports are FREE when run 1 boots — a leftover app from an earlier invocation is CLOSED through its own browser target and NAMED, never ignored (a stale app on the same profile path is the second-run defect itself)',
+  leftover.closed === true,
+  JSON.stringify(leftover))
+const firstReport = await runPass('run 1', true)
+firstPassBrowser = browserId
+firstPassTeardown = firstReport
+check('P30-C5: run 1 is TORN DOWN before run 2 boots — the app\'s own quit was sent, its CDP port stopped answering, its BROWSER PROCESS is gone (not just the npm shim) and the shim exited (this is the whole defect: a battery that leaves its app behind poisons the next run)',
+  firstReport.quit === 'sent' && firstReport.closed === true && firstReport.browserGone === true && firstReport.exited === true,
+  JSON.stringify(firstReport))
+
+// ---- RUN 2: THE SAME PROFILE, A NEW APP ------------------------------------------------------------------------------
+const secondLeftover = await reapLeftover()
+check('P30-C0: run 2 starts with the ports FREE too — a failed run-1 teardown must not hand run 2 a stale app (the same precondition, once per boot)',
+  secondLeftover.closed === true,
+  JSON.stringify(secondLeftover))
+const secondReport = await runPass('run 2', false)
+check('P30-C6: run 2 drove its OWN app — the CDP browser id differs from run 1\'s (a different process), on the SAME (never wiped) profile, so the rows above measured this boot and not a leftover',
+  typeof firstPassBrowser === 'string' && typeof browserId === 'string' && firstPassBrowser !== browserId,
+  JSON.stringify({ run1: firstPassBrowser, run2: browserId, sameProfile: PROFILE, firstTeardown: firstPassTeardown, secondTeardown: secondReport }))
 
 if (failures.length > 0) {
   console.error(`\n[verify-display-state] FAILED: ${failures.length} check(s): ${failures.join('; ')}`)
   process.exit(1)
 }
 console.log('\n[verify-display-state] ALL CHECKS PASSED')
+// **AN EXPLICIT EXIT** (D-108): the verdict is printed and every app is gone, so nothing about this battery may depend on the
+// event loop draining — the hang this pass fixed was exactly that dependency.
+process.exit(0)

@@ -26,7 +26,9 @@
 > answers **`401 {"code":"unauthenticated"}`** on every route but `/engine/status`. D-596's ruling 2 and `docs/guides/services.md` §2
 > both say the host injects `Authorization: Bearer …`; the implementation does not. **D-104 (MEDIUM)**: the stdio disconnect path calls
 > `app.exit(0)`, which SKIPS `will-quit` — so an engine the host spawned is ORPHANED when the MCP client disconnects (measured: the
-> pid alive after `client.close()`; the same pid gone after a CDP `Browser.close`, which runs the hook). **D-105 (LOW-MEDIUM)**: the
+> pid alive after `client.close()`; the same pid gone after a CDP `Browser.close` on that STDIO boot, which runs the hook — measured
+again `2026-12-21`, and `Browser.close` is transport-specific: on an HTTP boot it does NOT quit the app (its CDP port answered 30 s),
+while `Page.close` does, which is what the display battery now uses). **D-105 (LOW-MEDIUM)**: the
 > host's only operator read is the RENDERER's `services.status()` preload member; there is **no module-facing service read** — the
 > module has `ctx.service(n).state()` + the four events, and the admission refuses any module source naming the preload token, so an
 > authored settings row can show `status/endpoint/code/reason/probe` and NOT `pid`/`digest`/`approval`/`logs`.
@@ -1501,6 +1503,22 @@ applies to all of them.
 | `service-disabled` / `service-not-ready` / `service-unreachable` | NON-UI — **the DOOR's refusals** (a lifecycle with no operator entry does not start; a request before ready names the probe it waited on; a remote that fails its probe is `unreachable`). The gnosis panes paint the refusal word they get |
 | `mode:'remote'` (override) | NON-UI — **the operator's REDIRECT**: no process, the effective endpoint per request, unchanged paths/methods; this app's `verify:gnosis` uses it to point the module at the battery's own bridge |
 
+### 2a(v). The CRUD arm's NAMED refusals (`D-106`, `2026-12-21`) — the ten wiki/document tools stop answering an anonymous `refused`
+
+`gnosisCrudRun` reduced EVERY non-answer to `{status:'refused'}`: no `reason`, no `message`, no `engineCode`. So the engine's auth
+tier (D-103's `401`) and the host's own refusal were ONE shape, and an operator could not tell "your credential was refused" from
+"the engine is absent". Each member below is ruled here because §2a's rule is that a field or a word in an answer with no ruling is
+exactly the drift this section exists to catch — and two of them (`engine-refused`, `gnosis-malformed`) had no row anywhere.
+
+| field / word | surface / ruling |
+| --- | --- |
+| `reason` (CRUD refusal) | NON-UI — the CAUSE, and whose it is: the HOST's own word when the door refused (`service-disabled`, `service-approval-required`, `service-not-ready`, `service-unreachable`, `service-timeout`), `engine-unavailable` when the engine refused at its auth tier, `engine-refused` when the engine judged the operation. Absent before this pass — the refusal had no cause at all |
+| `message` (CRUD refusal) | NON-UI — the party's own sentence, carried verbatim (the host's, or the engine's `{code,message}` text); the WORD is this module's, the sentence never is |
+| `engineCode` (CRUD refusal) | NON-UI — the wire's code on an engine refusal (`unauthenticated`, `validation_error`, `not_found`, `conflict`), kept as a member so no consumer parses a message. Same member the batch arm carries; on the CRUD arm it rides the ENGINE-UNAVAILABLE arm too (a 401 names its tier) |
+| `engine-refused` | NON-UI — **a REFUSAL WORD** — the engine accepted the request and refused the OPERATION (an envelope `{payload:{method, error:{code,message}}}`): `engineCode` + the engine's message verbatim. Distinct from `engine-unavailable` (which says the engine could not be used at all) |
+| `gnosis-malformed` | NON-UI — **a REFUSAL WORD** — a body that parsed to no object (or to an array): the reader will not invent a result out of it. Already the word the status reader used (`gnosisParsed`); the CRUD arm now answers it too instead of an anonymous `refused` |
+| `engine-unavailable` (the CRUD arm) | NON-UI — the ruled class (`§2a(i)`), reached here by the engine's AUTH TIER: `401 {code:'unauthenticated'}` means *"nothing about this request was judged"*, so the answer carries the class, the engine's code and a sentence naming the tier |
+
 ### 2a(ii). The POLICY, the PREPARE and the INTENT (`POL1`, `2026-12-20`) — every new field and word has a ruling
 
 `SPEC-batched-commit` §10.1/§10.2/§10.3 added one record, one bus answer, two bundle members and six words. §2a's rule applies to
@@ -1538,7 +1556,7 @@ are the record.
 | `status` | NON-UI — the answer's own outcome word (`answered`/`refused`). **`valid` is NOT forwarded**: the status carries validity, so a consumer cannot read a stale `valid:true` out of context |
 | `failedOp` | NON-UI — the ZERO-BASED index of the op the engine refused, present only on an op-level refusal (never on a request-level one: nothing failed at an op) |
 | `applied` | NON-UI — the engine's `applied` flag (`false` for every ordinary refusal — the transaction rolled back; `true` only when a post-commit side effect failed). An agent's retry decision, never a display |
-| `engineCode` | NON-UI — the WIRE's own code on a request-level or op-level refusal (`validation_error`, `invalid_envelope`, `not_found`; `conflict` rides an op-level row too), kept as a member so a consumer needs no message parsing. **A 401's `unauthenticated` does NOT ride this member** — that arm is the engine-unavailable class below, and the engine's code rides its message |
+| `engineCode` | NON-UI — the WIRE's own code on a request-level or op-level refusal (`validation_error`, `invalid_envelope`, `not_found`; `conflict` rides an op-level row too), kept as a member so a consumer needs no message parsing. **On THIS arm (the `/batch` preview) a 401's `unauthenticated` does NOT ride this member** — that arm is the engine-unavailable class below, and the engine's code rides its message. **The CRUD arm is the other way round** (§2a(v), D-106): there a 401 DOES carry `engineCode:'unauthenticated'`, because the CRUD answer has no message-only convention and the operator must be able to tell the auth tier from an absent engine |
 | `message` | NON-UI — the engine's (or the host's) own text, carried verbatim; the refusal WORD is the module's, the sentence is the other party's |
 | `boundKind` | NON-UI — the discriminator the `cascade-too-large` family gained (`'ops'` / `'request-bytes'`, beside the NUMERIC `bound`). The family's older arms name their measure in TEXT (`items` / `bytes`) and carry no discriminator — spec §5's `'pre-images'` value is emitted by nothing |
 | `bound` | NON-UI — the limit itself as a NUMBER (100 ops, 1048576 bytes, or the existing 50 items / 65536 pre-images). Unchanged in kind: it was always a number |

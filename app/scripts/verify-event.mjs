@@ -5,7 +5,7 @@
 // session because the long main-suite sequence changes tab/stage state between checks; the event
 // path itself is one open → agent-mutation → repaint sequence.
 import { rmSync } from 'node:fs'
-import { electronBinary, ROOT, PROFILE, ensureProfileGrant, sdkImport, declareCapabilities } from './lib.mjs'
+import { electronBinary, ROOT, PROFILE, ensureProfileGrant, sdkImport, declareCapabilities, exitWithVerdict } from './lib.mjs'
 
 const CAPS = declareCapabilities('verify-event', { transport: 'stdio', dom: 'none', guard: 'none' })
 void CAPS
@@ -151,3 +151,6 @@ if (failures.length > 0) {
   process.exit(1)
 }
 console.log('\n[verify-event] ALL CHECKS PASSED')
+// **THE EXIT IS THE VERDICT'S** (D-111): never the event loop's. A passing battery yields 0 — the log and the shell cannot
+// disagree about a run whose last statement is this one.
+exitWithVerdict(failures)

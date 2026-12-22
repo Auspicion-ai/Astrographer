@@ -5,7 +5,88 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-111 — **HIGH** (OUR GATE, not the app): a battery printed `ALL CHECKS PASSED` and **never exited** — the gate spent **7 h 37 m** waiting for a verdict it had already been handed (**FIXED HERE; every leg now runs under a bound and an exit assertion**)
+
+**STATUS `2026-12-21` — FIXED HERE.** Symptom, as found: `verify:panes` printed its four PASS rows and
+`[verify-panes] ALL CHECKS PASSED`, then sat at **0.0 % CPU in state `S` for 7 h 37 m** (its log written `11:49`, killed by hand
+hours later), so the gate loop's `run panes` never returned and every later leg — rich, gnosis, template, engine-lifecycle, the
+fresh `check` — never ran.
+
+**THE CAUSE (measured, not inferred).** The battery had **no explicit exit**, and its `finally` was `ws?.close()` + `child.kill()`.
+`child.kill()` SIGTERMs the npm `electron` **shim**; the shim forwards it; Chromium closes its window and **keeps running** (the
+D-108 measurement, re-measured here); the shim then waits for a child that never dies, so the battery's `ChildProcess` handle never
+closes and the process depends on the event loop draining. It does not drain. **A verdict is not an exit.**
+
+**THE `PASSED` LOG vs `exit=1` PAIR — TWO FACTS, BOTH REAL.** (1) The `exit=1` recorded in the gate's summary came from a
+DIFFERENT invocation from the hanging one: that line carried **zero** `PASS` rows (an early red — a stale app on the fixed ports
+answering `/json` with no page target), while the hanging run wrote the log that ends `ALL CHECKS PASSED`. (2) There is also a real
+path from a passing log to `exit=1`: `guardChild` installs `process.once('SIGTERM', () => { stop(); process.exit(1) })`, so ANY kill
+of a hung battery (a `timeout`, a `Ctrl-C`, a hand `kill`) turns a passing run into `exit=1`. **Measured again in this pass**: the
+panes leg printed `ALL CHECKS PASSED` and then threw `ReferenceError: check is not defined` (a misplaced teardown row) → `exit=1`,
+which the harness reported as `outcome=disagreement` — the pair reproduced and caught.
+
+**THE FIX, THREE PARTS.**
+
+1. **A battery's last statement is its exit code.** `scripts/lib.mjs` gains `exitWithVerdict(failures)` and `stopApp({child, ws,
+   cdpPort, profile, browserPid})` (the D-108 escalation ONCE: ownership proven BEFORE the kill, `Page.close` sent on the caller's
+   own session, the endpoint must REFUSE a connection — a timeout is a wedged app, never "closed" — the **BROWSER** pid SIGKILLed,
+   the npm shim measured last). **Eight batteries were AT RISK** (no explicit exit at all): `verify`, `verify-cascade-persist`,
+   `verify-event`, `verify-panes-live`, `verify-gnosis-live`, `verify-template-persist`, `verify-boot-open`,
+   `verify-boot-open-unit` — all eight now end `exitWithVerdict(failures)`. `verify-auth-surface`, `verify-release-021`,
+   `verify-rich-caret`, `verify-engine-lifecycle`, `verify-display-state` and `verify-repo-paths` already exited and now do so with
+   the helper where they have a verdict list. `verify-panes-live` additionally stops its app through `stopApp` **inside its
+   `finally`, while the CDP session is still open** (a socket closed first leaves the page close nothing to send — measured), and
+   asserts its own teardown with the new `PANES-EXIT-1` row (`quit:'sent'`, `closed:true`, `browserGone:true`, `exited:true`).
+2. **The harness and the bound.** `scripts/battery-run.mjs` runs a leg and asserts four facts: a VERDICT line appears
+   (`--require-verdict`), the process **exits within `--grace` (30 s) of printing it**, the **exit code AGREES** with the verdict
+   (pass ⇒ 0), and the **wall clock stays under `--timeout`** (`exit 124`). It kills the leg's whole process group and any process
+   naming the leg's `--profile`. `scripts/gate.sh` is the committed gate: **every leg through that harness**, default **900 s**
+   (`check` 1800, `rich` 1500, `display`/`gnosis` 1200, `panes`/`auth`/`event`/`cascade-persist`/`template`/`engine-lifecycle`/
+   `release` 600, `typecheck`/`paths`/`corpus-unit` 300, `battery-exit` 120; `GATE_TIMEOUT_<LEG>` overrides one).
+3. **TWO DEFECTS IN THE HARNESS'S OWN FIRST DRAFT, FIXED HERE (found by running it):** (a) a leg that DECLARES no verdict
+   (`typecheck`, the self-check) was failed for printing none — without `--require-verdict` the child's exit code IS the verdict
+   (`outcome=exited-no-verdict`, a PASS row); (b) the grace clock was armed by ANY verdict in the stream, so the chained `check`
+   leg was killed **30 s after `verify`'s inner `ALL CHECKS PASSED`** with 258 PASS rows and the chain still running — the grace now
+   arms only on a leg that declares a verdict.
+
+**THE ROW THAT PROVES IT — `scripts/verify-battery-exit-unit.mjs` (`npm run verify:battery-exit`), SEVEN ROWS OVER SIX
+ENGINE-FREE FIXTURES:** `BATTERY-EXIT-PASS-1` (a real exit is accepted, with its code and summary→exit time),
+`BATTERY-EXIT-FAIL-1` (an honest red keeps exit 1), **`BATTERY-EXIT-HANG-1`** (a fixture that prints `ALL CHECKS PASSED` and holds
+the loop open is killed at the bound and named — the defect in four lines), `BATTERY-EXIT-LIE-1` (verdict/exit disagreement →
+`outcome=disagreement`), `BATTERY-EXIT-SILENT-1` (a green exit with no verdict is not a pass), `BATTERY-EXIT-CODE-1` (a no-verdict
+leg's code is its verdict) and `BATTERY-EXIT-TIMEOUT-1` (wedged before any verdict → `exit 124`).
+
+## D-112 — LOW (OUR TEST): four `verify` rows are ORDER/STATE dependent — the top-K/search-count family is red on one fresh-profile run and green on the identical retry (**OBSERVED, PARKED with both measurements**)
+
+**STATUS `2026-12-21` — PARKED, NOT EXPLAINED AWAY.** The gate's `rm -rf profile && npm run check` leg failed once and passed on the
+identical retry, with no code change between them:
+- **RED** (`20:21`): 910 PASS / 4 FAIL — `the stored top-K limits the result rows` (`count:"2 results for \"document\""`, i.e. the
+  top-K limited NOTHING because the corpus held exactly two "document" matches), `the refused write leaves the previous top-K in
+  force`, `the reset default applies to the rows`, `the store listener repaints the UI on the agent write` (the last three read
+  `renderedHtml` and did not find the settings pane's text).
+- **GREEN** (`20:35`): 1155 PASS / 0 FAIL, same commit, same wiped profile, same command.
+
+**WHY IT IS THE D-92 CLASS, AND WHY IT IS PARKED.** The row's own summary prints `N of M results` only when the top-K actually limits
+(`modules/astrographer-shell/index.ts:470-474`), so it needs MORE than two documents matching "document" at that instant — a corpus
+state produced by EARLIER rows of the same suite (the seed carries nine occurrences across the documents, and the suite creates,
+renames and deletes documents as it runs). Its three neighbours read the settings pane, which the same earlier rows leave in a
+different state depending on timing. Nothing in this pass touched the corpus, the search, or the settings path (`git diff` on
+`modules/` is the gnosis module only), and the same rows passed twice earlier in the day. A retry-based fix would hide it, so it is
+recorded with both measurements instead.
+
 ## D-103 — **HIGH** (`provident-electron@0.4.0`, FR-25's SUPERVISOR): the ready token is CAPTURED and **INJECTED NOWHERE** — a host-spawned authenticated engine cannot be called, so the lifecycle's whole point (the engine the host starts is the engine the module uses) is unreachable (**OBSERVED, HANDED OFF; nothing in the package patched**)
+
+
+**STATUS `2026-12-21` — RE-FILED NARROWLY AS `foundation-requests/FR-27-service-token-and-quit.md` §1, AND THE CONSUMER HALF IS
+FIXED HERE (D-106).** This pass measured WHICH configuration the defect affects: the **direct spawn** (`lifecycle.command` = the
+engine binary) — the shipped production form (the host spawns `scripts/gnosis-bridge.mjs`, which reads the engine's framed
+credential and injects the Bearer) answers `gnosis_sync sent:5 / mirrored:5`, a query, and a fact read through the same door
+(`verify:engine-lifecycle` B2a/B2b/B2c). Two facts this pass ADDED to the filing: (a) the credential is captured ONLY inside the
+`ready.probe:'stdout'` arm (`dist/main/main.mjs:39591`), so an engine whose readiness route is HTTP captures nothing — and this
+engine prints its credential BEFORE it binds, so `probe:'stdout'` cannot be the readiness gate either; FR-27 therefore asks for
+the capture as its OWN declaration member (`auth:{from:'stdout',prefix,header,scheme}`), not as a side effect of `ready`. (b) The
+consumer's own refusal used to be ANONYMOUS — `gnosis_document_list` answered `{status:'refused'}` with no cause at all; D-106
+makes it `{reason:'engine-unavailable', engineCode:'unauthenticated'}`, which is what the battery's PARK row now asserts.
 
 **STATUS `2026-12-20` — OBSERVED AND HANDED OFF (`foundation-requests/FR-26-service-token-and-status.md`).** Symptom: with the manifest's
 own `lifecycle` approved (`provident-services.json`), the host spawns `gnosis-server`, the `/engine/status` readiness gate passes, and
@@ -33,6 +114,14 @@ the SAME declaration under the SAME executor — and the override is deleted the
 
 ## D-104 — MEDIUM (`provident-electron@0.4.0`): the stdio disconnect path calls `app.exit(0)`, which SKIPS `will-quit` — a host-spawned service is ORPHANED when the MCP client disconnects (**OBSERVED, HANDED OFF**)
 
+**STATUS `2026-12-21` — RE-FILED AS `foundation-requests/FR-27-service-token-and-quit.md` §2, AND THE ADAPTER'S OWN INVERSE IS
+FIXED HERE (D-107).** This pass measured the arm AND its consumer-side consequence: the host's `app.exit(0)` sends the detached
+adapter NO signal, so the adapter's own inverse never ran either — a fixture-driven row (`BRIDGE-ORPHAN-1`) proved the adapter and
+its engine both survived a host that exits with no signal. The adapter now watches its PARENT (`process.ppid`) and runs the same
+`shutdown` every other path uses, and `shutdown` COMPLETES the inverse (bounded grace → `SIGKILL` → exit only after the child is
+reaped) instead of announcing it. So this deployment no longer strands its engine on this path; the FOUNDATION's inverse is still
+skipped for every other consumer, which is what FR-27 §2 asks for.
+
 **STATUS `2026-12-20` — OBSERVED AND HANDED OFF (`foundation-requests/FR-26-service-token-and-status.md` §2).** Symptom: the client
 closes the stdio transport (the normal end of a scripted session) and the engine the host spawned stays alive — measured in
 `verify:engine-lifecycle`'s first draft: pid **2027182** alive after `client.close()`, with the app that spawned it gone. The cause is
@@ -42,9 +131,13 @@ NEITHER `before-quit` NOR `will-quit`, so the supervisor's stop (`app.on('will-q
 **REPRODUCTION.** Boot the app over stdio with an approved lifecycle, find the engine pid (`pgrep -f 'gnosis-server --port'`), close
 the MCP client, wait: the pid is still there.
 
-**THE CONTRAST THAT PROVES IT.** The SAME boot, quit through CDP's `Browser.close` (the window-close path → `app.quit()` →
-`will-quit`), stops the engine every time (pid gone — `verify:engine-lifecycle` A4/B3, measured twice in this pass). So the hook is
-right and ONE quit path bypasses it.
+**THE CONTRAST THAT PROVES IT — AND THE TRANSPORT IT WAS MEASURED ON (`2026-12-21`, corrected by this pass's own doc review).**
+The SAME boot, quit through CDP's `Browser.close` FIRST, stops the app AND its service: measured directly (a stdio boot with the
+adapter approved, `Browser.close` alone, no MCP close) — CDP gone, adapter pid gone, engine pid gone within 5 s. So the hook is right
+and ONE quit path bypasses it. **`Browser.close` is NOT a universal quit, though:** the same call against an **HTTP-transport** boot
+did nothing at all — the CDP port answered for 30 s and the window never closed — while closing the PAGE (`Page.close`) closed that
+app in 679 ms (D-108's fix measures this every run). So A4/B3's green is `Browser.close`'s real effect on the stdio shape they boot,
+and the HTTP batteries must not assume it.
 
 **PROPOSED FIX SHAPE (upstream).** Route the stdin-close arm through `app.quit()` (or `await stopAllServices()` before `app.exit`),
 the way the `will-quit` hook does; a quit path that skips a documented inverse is the D-599 inverse-owed row's own subject.
@@ -68,6 +161,130 @@ answers five members, the second ten. A settings row authored by a module can on
 release already guarantees); (b) a `service-status` event the supervisor emits on the declaring module's bus (state changes already
 ride it, so the full record is one payload away); or (c) a host-owned settings section (the `C-21` frame) that paints its own rows,
 so no module needs the read at all. Until one lands, a pid/digest/logs row would be an invention, and this app does not invent one.
+
+## D-109 — MEDIUM (OURS, the app): the caret/scroll RESTORE works on a fresh boot and is LOST on a SECOND session over a standing profile — the capture lands, the document paints, and the reopen restores nothing (**OBSERVED, PARKED with its evidence; the display battery measures it on the fresh boot only**)
+
+**STATUS `2026-12-21` — OBSERVED, PARKED.** Found by this pass's two-boot `verify:display` (D-108): run 1 (fresh profile) restores
+the caret at `5`; run 2 (the SAME profile, a NEW app) does not — and the two measurements rule out the excuses. Run 2's CAPTURE row
+is GREEN (`session.display.home.caret` holds the value run 2 itself wrote: `8`, at a position that differs per pass precisely so a
+stale stamp cannot satisfy it), the reopened document is PAINTED with its text (`AstrXogXrapher …`, two inserted characters), and the
+restore still reads `{caret: null, focused: false}` after a 2 s poll. The same rows are green on run 1 with the same code.
+
+**REPRODUCTION.** `npm run verify:display` — run 1 is green end to end; run 2's caret rows are skipped by the battery (with that
+reason written at the skip), and re-enabling the seven rows (`if (fresh) { … }`) reproduces `[run 2] the reopen restores the caret —
+{"caret":null,"expected":8,"focused":false}` while `the switch-away CAPTURES the caret` and `the reopened document is PAINTED` both
+pass.
+
+**SUSPECTED CAUSE (to be measured, not assumed).** The restore is a ONE-SHOT on the OPEN (`provident-editor-markdown`'s
+`placeHeld(held, prefer)`), and `placeHeld` declines to move a caret into a surface whose rendered node is empty; the shell's
+hand-off (`announceDocumentOpen`) reads its in-memory `displayState`, fed by the editors' `editor-changed` reports. Over a standing
+profile the second session's first open already restores a stamp from the PREVIOUS session, so the one-shot may be consumed before
+the pass's own capture — a per-session consumption is the shape to test first.
+
+**WHY IT IS PARKED AND NOT PAPERED OVER.** A retry in the row would turn a real second-session regression into a green (the
+`blind-test → review` loop's exact anti-pattern), and the fix is in the shell↔stage↔editor hand-off, not in the battery. The
+battery's SECOND boot still asserts what the second-run bug was about (P30-C*: the layout/tab rule on a standing profile), and the
+caret rows run on the boot whose preconditions the battery itself creates.
+
+## D-110 — LOW-MEDIUM (OUR TEST / ONE FOUNDATION ASK): `verify:display`'s `P30-C2` could not see the LAYOUT PAINT it claimed — the witness was a PINNED pane size and the trigger did not re-drive the layout, so its greens were an incidental settle (**FOUND BY THIS PASS'S GATE; the row is a NAMED PARK now + the static half is asserted, and a paint receipt is requested**)
+
+**STATUS `2026-12-21` — PARKED WITH ITS MEASUREMENT, AND THE STATIC HALF IS ASSERTED.** `P30-C2` claims *"EVERY idle layout paint
+leaves the page ON SCREEN although the LAST row targeting it is inactive"*, so it must (a) force a paint and (b) observe the paint's
+write. Measured this pass, on both boots:
+1. **The witness was not observable.** The stage's flex basis IS the pane size and the panes are PINNED once persisted (FR-21):
+   `Emulation.setDeviceMetricsOverride` at **700/760/820/880/960/1000/1100/1200/1400** leaves `#stage` at exactly
+   `flex: 0 0 742px`, width `742` — so a re-write of the same value is invisible, and the row's "style or width changed" could only
+   ever fire on a value that happened to differ.
+2. **The trigger never fired.** The row's own probe clears `#stage-doc`'s `display` first: after the override to each of three widths
+   the attribute stays **`display: none`** (measured in both runs) — the device-metrics override does NOT re-drive the layout. The
+   greens it read earlier today were the app SETTLING, not the paint the row claimed.
+3. **The old witness's own reading, kept here as the evidence**: `P30-C2` printed
+   `[{width:1000,painted:false,page:"display: block;",rects:1}, {960,…}, {920,…}]` — the page VISIBLE (`display: block`, one rect)
+   while the witness said no paint happened. The page and the witness disagree because they measure different things: the page is
+   the state the drive left, the witness was the stage's geometry, which a pinned pane size does not move.
+4. **No other trigger is available to a battery.** A real window resize cannot be driven from the page session
+   (`Browser.getWindowForTarget` answers no `windowId` here), and an OPEN does not re-write the page's display either (measured:
+   clear, then open Architecture/Home/Architecture — the attribute stays cleared).
+
+**THE FIX HERE.** `P30-C2` is now a NAMED PARK that asserts the premise (green only while the cleared attribute stays cleared — a paint
+receipt turns it RED and the claim moves back to "every paint"), and `P30-C2b` asserts the static half of the same rule from the drive's
+own last output in ONE pass: the document page is laid out and on screen, the page no row shows as active is `display:none` with no
+rects. `P30-C3`/`P30-C4` are unchanged in claim and now read the same samples.
+
+**THE ASK (foundation, P2).** A LAYOUT-PAINT RECEIPT: the drive's own per-turn output must be observable — e.g. a `tile-layout`
+version attribute on the painted container, or an event the host emits per drive — so "every paint" is a claim a consumer can MEASURE
+instead of infer. Filed in `foundation-requests/FR-28-layout-paint-receipt.md`.
+
+## D-106 — MEDIUM (OURS, the module): the ten wiki/document CRUD tools answered a BARE `{status:'refused'}` for every failure — the engine's auth tier (D-103's 401) and the door's own refusal were the same shape (**FIXED in this pass**)
+
+**STATUS `2026-12-21` — FIXED HERE.** Symptom: `gnosisCrudRun` reduced every non-answer to `{status:'refused'}` (no `reason`, no
+`message`, no `engineCode`), so a 401 (`{code:'unauthenticated'}`), a host refusal (`service-disabled`,
+`service-approval-required`, `service-unreachable`) and an engine operation error were indistinguishable — and D-103's whole symptom
+reached the operator as a refusal with no cause. The batch arm had already ruled this shape (`P9`: a 401 is the engine-unavailable
+class, the engine's own code carried); the CRUD arm had not.
+
+**THE FIX.** A named reader (`gnosisCallNamed` + `gnosisEngineRefusal`) with three arms: the DOOR's word (`reason` = the host's
+own, `message` = its sentence); the ENGINE's auth tier (`reason:'engine-unavailable'`, `engineCode` carried); the ENGINE's
+operation refusal (`reason:'engine-refused'`, `engineCode` + the engine's message verbatim). The success path is byte-for-byte
+unchanged, and the sync readers keep `gnosisCall` (`null`-for-nothing), which is what their counts mean.
+
+**ROWS** (`verify:gnosis-unit`, the CRUD-NAMES block): `CRUD-DOOR-1`, `CRUD-AUTH-1`, `CRUD-AUTH-2`, `CRUD-ERROR-1` — the four were
+RED first (each answering `{"status":"refused","value":null}`), plus two `CRUD-CONTROL` rows (the healthy answer, and no sticky
+refusal). The harness gained the `policy.opRefused` arm so the envelope's operation refusal is measurable engine-free.
+
+**THE ADVERSARIAL PASS THEN BROKE THE FIRST FIX, AND THESE ARE ITS FIVE ROWS** (each arm measured on the BUILT artifact before the fix,
+so none of them is a row written to fit the code): `CRUD-AUTH-3` — a `401` whose body is a BARE SENTENCE (`{"detail":…}`) or PLAIN TEXT
+(`Unauthorized`) lost both the tier and the cause (`{"status":"refused","value":null}` / `gnosis-malformed`), because the first draft
+decided the tier by the BODY; the STATUS is the transport's own fact and now decides first. `CRUD-HOST-1` — the transport host's own
+bodies (`bridge_path_refused`/`bridge_unreachable`/`bridge_commit_refused`) were reported as `engine-refused`, blaming the engine for
+the adapter's decision; they are the engine-unavailable class (`BATCH_HOST_CODES`' ruling, one arm over). `CRUD-ERROR-2` — an operation
+`error` that is a STRING was replaced by a placeholder instead of carried; `error:null` was treated as an error and skipped the result
+test. `CRUD-MALFORMED-1` — an envelope with NO `payload.result` still answered the SUCCESS-SHAPED `{status:'refused', value:null}` (no
+cause, and a `value` member a consumer could read as success); it is now `gnosis-malformed` with no `value`. Two further corrections are
+recorded rather than rowed: `{payload:{result:X, error:null}}` — which used to be REFUSED — is now answered (so "the success path is
+byte-for-byte unchanged" was FALSE and is corrected here: that ONE shape moved, deliberately), and the operator's panes still print
+their own `unavailable` word without the reason (D-105's class: the pane reads `state()`, not an answer), which this pass did not
+change.
+
+## D-107 — MEDIUM (OURS, the adapter): `scripts/gnosis-bridge.mjs` ANNOUNCED its inverse instead of completing it (a child that ignores `SIGTERM` was left running) and had NO parent-death guard (a host that exits with no signal orphaned the adapter AND its engine) (**FIXED in this pass**)
+
+**STATUS `2026-12-21` — FIXED HERE.** Two arms, one class (a host of a child owes the child's death):
+1. `shutdown` sent `SIGTERM` and called `process.exit` on the next statement — a child that ignores `SIGTERM`, or one whose signal
+   delivery races the exit, was left with no parent. Now: `SIGTERM`, a bounded grace, `SIGKILL`, and exit only when the child is
+   reaped.
+2. Nothing ran when NOBODY signalled it — and that is exactly D-104's shape: the host's `app.exit(0)` skips `will-quit`, the
+   adapter is `detached` (its own process group), so it kept the engine alive forever. Now: a parent watchdog (`process.ppid`
+   moves when the host dies) runs the same `shutdown`, and `SIGHUP` is handled like `SIGINT`/`SIGTERM`.
+
+**ROWS** (`verify:gnosis-unit`, the BRIDGE-LIFECYCLE block, driven by `scripts/fixtures/fake-engine.mjs` + a
+`scripts/fixtures/bridge-orphan-wrapper.mjs` that exits abruptly): `BRIDGE-STOP-1` and `BRIDGE-ORPHAN-1` were RED first (engine
+`2183786` alive after the adapter stopped; bridge `2183841` + engine `2183848` alive after the host vanished), and
+`BRIDGE-TOKEN-1`/`BRIDGE-TOKEN-2` are the positive controls that the framed credential IS injected and IS re-read from the stream.
+
+## D-108 — LOW-MEDIUM (OUR TEST, not the app): `verify:display` never tore its app down, so it HUNG after its verdict and its NEXT run measured the previous run's leftover — the reported `P30-C2 painted:false` on every run after the first (**FIXED in this pass; the battery now runs TWICE in one pass**)
+
+**STATUS `2026-12-21` — FIXED HERE.** Measured: after `ALL CHECKS PASSED` the battery's process stayed alive for TEN MINUTES. Its
+`finally` called `child.kill()` — `SIGTERM` to the npm `electron` SHIM, which forwards it to the browser — and the browser closed its
+window but did not exit; the shim then waited for a child that never died, so the battery's `ChildProcess` handle never closed and
+the process never exited. The leftovers then held the FIXED ports (3818/9350) and the FIXED profile path, so the next invocation
+attached to a half-dead app: measured here as `no CDP page` (a stale app with its window closed and its CDP port still answering
+`[]`), and reported as `P30-C2 painted:false` when the stale app still owned a page.
+
+**ALSO MEASURED WHILE FIXING IT (a foundation fact, recorded not patched, and CORRECTED here by the doc review — it is
+TRANSPORT-SPECIFIC):** on the **HTTP** boot this battery runs, `Browser.close` on the browser target does NOT quit the app — the CDP
+port answered for 30 s and the window never closed — while closing the PAGE (`Page.close`) closes the window and runs
+`window-all-closed` → `app.quit()` → `will-quit` in under a second (679 ms, measured). On a **STDIO** boot the same `Browser.close`
+DOES quit it (D-104's contrast, re-measured `2026-12-21`: CDP, adapter and engine all gone within 5 s). So the battery's teardown
+cannot assume the stdio behaviour, and it does not. The battery's teardown therefore uses `Page.close`, and it
+escalates to `SIGKILL` of the browser pid it read at connect (`SystemInfo.getProcessInfo`) when a wedged app would survive.
+
+**THE FIX (all of it is the battery's own lifecycle).** A real teardown + an explicit `process.exit`; a `P30-C0` precondition row that
+REAPS a leftover app through its own browser target and says so; and **TWO passes in one run** — run 1 on a fresh profile, run 2 on
+the SAME (never wiped) profile — with `P30-C5` (run 1 is gone before run 2 boots) and `P30-C6` (run 2's CDP browser id differs, so
+its rows measured ITS OWN app) as the proof that the second pass cannot be reading a leftover.
+
+**ROWS.** `P30-C0`, `P30-C5`, `P30-C6`, and `P30-C2` measured TWICE: run 1 `[{width:1000,painted:true},{960,painted:true},{920,painted:true}]`
+and run 2 the same — the two-run proof the report asked for.
 
 ## D-101 — MEDIUM (OUR TRANSPORT HOST, `scripts/gnosis-bridge.mjs`): `PROVIDENT_ENGINE_STORE` was DOCUMENTED and UNREAD — the store-reuse path the comment promised fell through to a fresh random store every time (found by this unit's COMPOSED live row; **FIXED in the same pass**)
 
