@@ -19,6 +19,9 @@
 # USAGE
 #   bash scripts/gate.sh                 # every leg, sequential, one instance at a time
 #   bash scripts/gate.sh panes display   # named legs only (the same runner, the same bounds)
+#   GATE_KEEP_PROFILE=1 bash scripts/gate.sh
+#                                        # the same legs, and the whole-check leg starts on the profile the last run left
+#                                        # (D-112's repeat proof: a wiped run and a same-profile run must agree)
 set -u
 cd "$(dirname "$0")/.." || exit 1
 LOG_DIR="${GATE_LOG_DIR:-/tmp/opencode/gate}"
@@ -109,8 +112,15 @@ want engine-lifecycle && run engine-lifecycle profile-engine yes npm run verify:
 
 # ---- THE WHOLE CHECK, ON A WIPED PROFILE ------------------------------------------------------------------------------
 if want check; then
-  echo "=== check (profile wiped, timeout $(leg_timeout check)s) ==="
-  rm -rf profile
+  # **THE SECOND FULL GATE RUNS ON THE SAME PROFILE** (D-112's proof): `GATE_KEEP_PROFILE=1` keeps whatever the previous run left
+  # so the whole-check leg starts where the last one ended instead of on a wiped slate. The default stays the wipe — a fresh
+  # profile is what most passes want, and an operator asking for the repeat has to say so.
+  if [ "${GATE_KEEP_PROFILE:-0}" = "1" ]; then
+    echo "=== check (profile KEPT — GATE_KEEP_PROFILE=1, timeout $(leg_timeout check)s) ==="
+  else
+    echo "=== check (profile wiped, timeout $(leg_timeout check)s) ==="
+    rm -rf profile
+  fi
   run check profile no npm run check
 fi
 

@@ -18,9 +18,11 @@
 // measured: `Browser.close` on the browser target does NOT quit THIS app over HTTP, its CDP port answered for 30 s, while
 // closing the page took the app down in 679 ms and ran `will-quit`), WAITS for the CDP port to stop answering with a CONNECTION
 // REFUSAL (a timeout is a wedged app, never "gone"), kills the BROWSER pid it read at connect when that process is still alive,
-// and exits explicitly. The second pass boots on the SAME (un-wiped) profile and re-runs the layout/tab rows (`P30-C1..C4`) —
-// the caret rows run on the fresh boot only, and say why (DEFECTS D-109). `P30-C0` (twice) and `P30-C5`/`P30-C6` are that
-// measurement: the ports are free at each boot, the previous app is GONE, and the second pass's browser is a DIFFERENT process.
+// and exits explicitly. The second pass boots on the SAME (un-wiped) profile and re-runs the layout/tab rows
+// (`P30-C1..C4`, including the FR-28 PAINT RECEIPT rows `P30-C2a`/`P30-C2` — `0.4.2`'s `data-tile-layout`, so D-110's park is
+// over and "every paint" is measured rather than inferred) — the caret rows run on the fresh boot only, and say why (DEFECTS
+// D-109). `P30-C0` (twice) and `P30-C5`/`P30-C6` are that measurement: the ports are free at each boot, the previous app is
+// GONE, and the second pass's browser is a DIFFERENT process.
 import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, perRunToken, authHeaders } from './lib.mjs'
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
@@ -443,61 +445,79 @@ async function runPass(tag, fresh) {
     check('P30-C1: the tabs record drives `stage-doc` from several rows and the LAST one in the array the drive iterates is INACTIVE — the order a per-row drive let hide the page',
       docDrives.length >= 2 && docDrives.some((row) => row.active === true) && lastDrive !== null && lastDrive.active === false,
       JSON.stringify({ order: tabsRecord?.order, drives: docDrives.map((row) => `${row.id}:${row.target}${row.active ? '*' : ''}`) }).slice(0, 420))
-    // **THE PAINT'S OWN OUTPUT IS NOT OBSERVABLE HERE, AND THAT IS MEASURED RATHER THAN ASSUMED** (D-110, found by this pass's
-    // gate). `P30-C2` claims "EVERY idle layout paint leaves the page on screen", so it must (a) force a paint and (b) see the
-    // paint's write. Neither holds in this app today:
-    //   · the two witnesses it used (the stage's flex basis and its width) are a PERSISTED pane size (FR-21): measured
-    //     700/760/820/880/960/1000/1100/1200/1400 → `flex: 0 0 742px`, width 742 at all nine, so a re-write is invisible;
-    //   · the trigger it used (`Emulation.setDeviceMetricsOverride`) does NOT re-drive the layout: the row's own probe (clear
-    //     `#stage-doc`'s `display`, then override) leaves the attribute CLEARED — measured on both boots — so the greens this row
-    //     used to read were an incidental settle, not the paint it claimed;
-    //   · a real window resize cannot be driven from the page session (`Browser.getWindowForTarget` answers NO windowId here),
-    //     and an OPEN does not re-write the page's display either (measured: clear, then open Architecture/Home/Architecture — the
-    //     attribute stays cleared).
-    // So the "every paint" half is a NAMED PARK below (its premise is asserted, so it cannot outlive itself), and the static half
-    // of the same rule — the drive's last written output — is asserted directly.
-    const clearPageDisplay = () => evaluate(`(() => {
-      const el = document.getElementById('stage-doc')
-      if (el === null) return null
-      el.setAttribute('style', 'display: none')
-      return String(el.getAttribute('style') || '')
-    })()`)
-    const stageStyle = () => evaluate(`(() => {
-      const el = document.getElementById('stage')
-      if (el === null) return null
-      const box = el.getBoundingClientRect()
-      return { style: String(el.getAttribute('style') || ''), width: Math.round(box.width) }
-    })()`)
+    // ---- P30-C2: THE PAINT RECEIPT (`provident-electron@0.4.2`, FR-28 — the park's premise FLIPPED) ----------------
+    // **D-110 PARKED THIS ROW BECAUSE "NO RECEIPT EXISTS", AND `0.4.2` SHIPS ONE.** The drive's own output used to be
+    // idempotent (the stage's basis is a PINNED pane size, so a re-write at every width wrote the same value) and the witness the
+    // row used — the stage's geometry — could not move, so "a paint HAPPENED" was not observable. `0.4.2` writes
+    // `data-tile-layout="<n>"` on the app root (`#app-surface`) at the ENTRY of every admitted layout drive
+    // (`dist/renderer/renderer.js:29125-29134`). The park is OVER, and the receipt also SETTLES the trigger question D-110 left
+    // open, by measurement rather than inference: a device-metrics override and a synthetic `resize` both leave the turn
+    // UNCHANGED (so D-110's "the override does not re-drive the layout" was right) — while the OPERATOR'S OWN layout act, a
+    // ZONE-SIZE write through the preload's `view.commitZones` (the member the gutter's drag commits through), advances it every
+    // time. That is the trigger this row uses.
     const pageBox = (id) => evaluate(`(() => {
       const el = document.getElementById(${JSON.stringify(id)})
       if (el === null) return null
       return { written: String(el.getAttribute('style') || ''), display: getComputedStyle(el).display, rects: el.getClientRects().length, height: Math.round(el.getBoundingClientRect().height) }
     })()`)
-    // THREE SUCCESSIVE PAINTS, NOT ONE: the per-row drive's outcome depends on the row array's order at that instant, so a single
-    // paint can land on the page's own row by luck. The claim is the RULE, so the row demands it on every paint.
-    // **THE PARK (D-110): the premise, measured.** On each boot: a device-metrics override to each of three widths, with the
-    // page's `display` CLEARED first — the attribute stays cleared, i.e. no layout drive ran. A release that ships a paint receipt
-    // (an attribute/event the drive writes per turn) turns this row RED, and the "every paint" claim moves back to being asserted.
-    const parkSamples = []
-    for (const width of [1000, 960, 920]) {
-      await clearPageDisplay()
-      await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false })
+    const paintReceipt = () => evaluate(`(() => {
+      const root = document.getElementById('app-surface')
+      if (root === null) return null
+      const held = root.getAttribute('data-tile-layout')
+      return held === null ? null : { raw: String(held), turn: Number(held) }
+    })()`)
+    const receiptStart = await paintReceipt()
+    check('P30-C2a (THE RECEIPT EXISTS — FR-28 LANDED): the app root carries a monotonic paint receipt (`#app-surface[data-tile-layout]` = a positive integer), so "a layout drive happened" is a fact a consumer READS off the rendered markup instead of inferring from a pinned pane size. This row is the opposite of the park it replaces: it is green only while the receipt is there',
+      receiptStart !== null && Number.isInteger(receiptStart.turn) && receiptStart.turn > 0,
+      JSON.stringify({ receipt: receiptStart }).slice(0, 240))
+    // THE STANDING ZONES, read through the SAME member the drive reads, so the sizes the row writes start from the operator's own.
+    const standingZones = await evaluate(`(async () => {
+      const held = await window.provident.view.read()
+      return held && Array.isArray(held.zones) ? held.zones.map((row) => ({ id: row.id, size: row.size })) : null
+    })()`)
+    const zoneTarget = Array.isArray(standingZones) && standingZones.length > 0 ? standingZones[0] : null
+    const paintSamples = []
+    for (const step of [1, 2, 3]) {
+      const before = await paintReceipt()
+      const size = (zoneTarget === null ? 100 : zoneTarget.size) + step * 4
+      const committed = await evaluate(`(async () => {
+        try { return JSON.stringify(await window.provident.view.commitZones(${JSON.stringify(zoneTarget === null ? 'right' : zoneTarget.id)}, { size: ${size} })) } catch (error) { return 'threw: ' + String(error) }
+      })()`)
+      let after = null
       let page = null
-      let rewritten = false
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        after = await paintReceipt()
         page = await pageBox('stage-doc')
-        if (page !== null && page.written !== 'display: none') { rewritten = true; break }
-        await sleep(150)
+        if (before !== null && after !== null && after.turn > before.turn) break
+        await sleep(100)
       }
-      parkSamples.push({ width, rewritten, page, workspace: await pageBox('stage-workspace') })
-      await send('Emulation.clearDeviceMetricsOverride')
-      await sleep(300)
+      paintSamples.push({ step, size, committed: String(committed), before: before?.turn ?? null, after: after?.turn ?? null, page, workspace: await pageBox('stage-workspace') })
     }
-    // RESTORE the page the way the drive left it (the park's probe cleared it), so the rows below read the real surface.
-    await evaluate(`(() => { const el = document.getElementById('stage-doc'); if (el) el.setAttribute('style', 'display: block'); return true })()`)
-    check('P30-C2 (PARK, D-110): the layout paint\'s OWN OUTPUT is not observable in this deployment — a device-metrics override does NOT re-drive the layout (the page\'s cleared `display` stays cleared), a real resize cannot be driven from the page session, and the stage\'s basis is a PINNED pane size (742px at 700…1400). GREEN only while that premise stands: a paint receipt turns it RED and the claim moves back to "every paint"',
-      parkSamples.every((sample) => sample.rewritten === false),
-      JSON.stringify(parkSamples.map((sample) => ({ width: sample.width, rewritten: sample.rewritten, page: sample.page?.written }))).slice(0, 400))
+    // THE OPERATOR'S ZONE IS PUT BACK: this row borrowed a real layout act, it does not get to leave the sizes moved.
+    if (zoneTarget !== null) {
+      await evaluate(`(async () => { try { return JSON.stringify(await window.provident.view.commitZones(${JSON.stringify(zoneTarget.id)}, { size: ${zoneTarget.size} })) } catch (error) { return 'threw: ' + String(error) } })()`)
+      await sleep(400)
+    }
+    check('P30-C2 (UN-PARKED, FR-28): EVERY layout paint this row forced LEAVES THE PAGE ON SCREEN — each of three forced paints (a ZONE-SIZE write through the preload member the operator\'s own gutter commits, which is the only consumer-reachable act that runs the drive) ADVANCED the receipt (`data-tile-layout` strictly moved) and each paint left `#stage-doc` laid out (`display` not `none`, rects > 0, height > 0) although the LAST row targeting it is INACTIVE (P30-C1). The park is over: its premise was "no receipt exists", and the receipt it asked for is what this row reads',
+      paintSamples.every((sample) => /"status":"committed"/.test(sample.committed) && Number.isInteger(sample.before) && Number.isInteger(sample.after) && sample.after > sample.before
+        && sample.page !== null && sample.page.display !== 'none' && sample.page.rects > 0 && sample.page.height > 0),
+      JSON.stringify(paintSamples.map((sample) => ({ step: sample.step, size: sample.size, committed: sample.committed, before: sample.before, after: sample.after, page: sample.page }))).slice(0, 760))
+    // **THE NEGATIVE THAT KEEPS THE TRIGGER HONEST** (measured with the receipt, the only instrument that can see it): the TWO
+    // triggers D-110 tried — a device-metrics override and a synthetic `resize` — leave the turn UNCHANGED (`n` → `n`), so a row
+    // that borrowed either as its "paint" would be measuring nothing. That is D-110's inference turned into a measurement in the
+    // direction that matters, and it is why the row above forces the drive through the operator's own layout act.
+    const beforeNegatives = await paintReceipt()
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 700, deviceScaleFactor: 1, mobile: false })
+    await sleep(900)
+    const afterMetrics = await paintReceipt()
+    await send('Emulation.clearDeviceMetricsOverride')
+    await evaluate(`(() => { window.dispatchEvent(new Event('resize')); return true })()`)
+    await sleep(900)
+    const afterSynthetic = await paintReceipt()
+    check('P30-C2c (the triggers D-110 named, re-measured): a device-metrics override and a synthetic `resize` both leave the receipt UNCHANGED (`n` → `n`) — neither runs the layout drive, which is exactly why the row above forces a real one (a zone-size write) instead of borrowing a call that paints nothing',
+      beforeNegatives !== null && afterMetrics !== null && afterSynthetic !== null
+        && afterMetrics.turn === beforeNegatives.turn && afterSynthetic.turn === beforeNegatives.turn,
+      JSON.stringify({ before: beforeNegatives?.turn ?? null, metrics: afterMetrics?.turn ?? null, synthetic: afterSynthetic?.turn ?? null }).slice(0, 240))
     // **THE STATIC HALF OF THE SAME RULE** — what the drive LAST wrote, read in ONE pass: the document page is `display: block`
     // (it has an active row) and the page no row shows as active is `display: none`. That is the per-PAGE rule (`pageActivesOf`) as
     // the drive's own output states it, and it is the half this deployment can assert today.
@@ -507,9 +527,9 @@ async function runPass(tag, fresh) {
         && lastOutput.workspace !== null && lastOutput.workspace.display === 'none' && lastOutput.workspace.rects === 0,
       JSON.stringify({ doc: lastOutput.doc, workspace: lastOutput.workspace }).slice(0, 400))
     check('P30-C3: the SAME readings still HIDE the page no row shows as active (`stage-workspace` display:none, no rects) — the rule is not "always block"',
-      parkSamples.every((sample) => sample.workspace !== null && sample.workspace.display === 'none' && sample.workspace.rects === 0)
+      paintSamples.every((sample) => sample.workspace !== null && sample.workspace.display === 'none' && sample.workspace.rects === 0)
         && lastOutput.workspace !== null && lastOutput.workspace.display === 'none' && lastOutput.workspace.rects === 0,
-      JSON.stringify(parkSamples.map((sample) => sample.workspace?.written)).slice(0, 240))
+      JSON.stringify(paintSamples.map((sample) => sample.workspace?.written)).slice(0, 240))
     const recordAfterPaint = await evaluate(`(async () => {
       const reading = await window.provident.tabs.read()
       return reading && reading.status === 'committed' ? reading.rows.map((row) => row.target + (row.active === true ? '*' : '')) : []
@@ -517,7 +537,6 @@ async function runPass(tag, fresh) {
     check('P30-C4: the display drive wrote no ROW (the tabs record is the operator\'s, not the drive\'s) (the tabs record is the operator\'s, not the drive\'s)',
       JSON.stringify(recordAfterPaint) === JSON.stringify(recordRows.map((row) => row.target + (row.active ? '*' : ''))),
       JSON.stringify({ before: recordRows.map((row) => row.target + (row.active ? '*' : '')), after: recordAfterPaint }).slice(0, 400))
-    await send('Emulation.clearDeviceMetricsOverride')
     await sleep(400)
   } catch (error) {
     failures.push(`${PASS_TAG}display-state`)

@@ -1,3 +1,94 @@
+## HUNDRED-AND-FIFTY-EIGHTH UPDATE — **`provident-electron@0.4.2` ADOPTED: the credential is a DECLARATION, so the DIRECT SPAWN is the production form; the stdio disconnect runs the stop; the paint receipt UN-PARKS `P30-C2`; and the four D-112 top-K rows now OWN their corpus** (2026-12-22)
+
+**The pass.** `provident-electron` **0.4.1 → 0.4.2** (`^0.4.2`; `npm i`; `npm run deploy`). Nothing in the package was patched. This
+release answers TWO of this app's open foundation requests and turns TWO of its own parks into measurements, so the pass is mostly
+the consumer moving to meet it: the gnosis declaration gained a `capture` member, block B of `verify:engine-lifecycle` was retired
+(the adapter override it measured is gone), the display battery's paint row was un-parked, and `verify`'s top-K rows stopped
+inheriting the suite's corpus. All four changes are row-level and every one of them is a measurement on the DEPLOYED artifact.
+
+**1. THE PROVENANCE (both hashes).** `npm pack provident-electron@0.4.2` → **`12a862835616fd1360c311639dd7d494c78b91efa0dc93100baea64d3e5de77a`**,
+**25 entries / 1,745,353 bytes** (the release record's own figure). The foundation tree's pack (`npm pack --ignore-scripts` of
+`../Provident-Electron` at its head) → **`bf36d83bf624dbf2a7e7563820f608ac1c7461ea804c4c3346a3f4c60434b8b1`** — **the two tarballs differ
+in ONE FILE, and it is the README the publish commit rewrote after the fact:** the 24 other entries are byte-identical (`diff -r` of
+the extracted trees: only `README.md`; a per-file `sha256sum` of all 25 entries: 24 agree), and the registry's README is
+byte-identical to the **tagged commit `f2debc7b`**'s (`4eb37050…`, measured with `git show f2debc7b:README.md`), while the tree's
+HEAD README is CH-340's post-publish reading (`8d8d9ea6…`, "the current release is 0.4.2"). Repacking the registry tarball's own
+contents reproduces the tree's hash exactly (`bf36d83b…`), which is how the difference is attributable to that one file and not to
+the packer. **`files` still carries `docs/guides`** (`auth.md`, `forking.md`, `modules.md`, `services.md`) beside `dist`, `README.md`
+and `LICENSE`. `npm i` installed 0.4.2; `npm run deploy` printed **`[deploy] artifact source: the published package (…/node_modules/provident-electron/dist)`**
+and the composed `runtime/main/main.mjs` is **byte-identical** to the package's `dist/main/main.mjs` (`66bbbb64…`) and carries
+`version: "0.4.2"`.
+
+**2. FR-27 §1 — THE CREDENTIAL, AS DECLARATION DATA, AND THE DIRECT SPAWN BECOMES THE PRODUCTION FORM.** The release's grammar is
+`capture:{from:'stdout', prefix, expect?, header, scheme?, maxChars?}` on the service declaration's own entry — NOT a child of
+`lifecycle`, and NOT the `auth` spelling FR-27 proposed. Installed-bundle readings: the one judge `captureProblem`
+(`dist/main/main.mjs:37462-37470` — `from` must be `'stdout'`, `prefix` 1–200 framing characters with no control characters,
+`header`/`scheme` RFC tokens, `maxChars` 16…65 536), the admission at `:37663-37667`
+(`service-lifecycle-malformed`, subject `<name>:capture.<field>`; `<name>:capture.lifecycle` when no lifecycle stands), the
+field-wise merge with the operator's override and the `remote` refusal at `:39194-39214` (`<name>:capture.mode`), a PERMANENT
+stdout observer armed at every start (`captureWatcher` `:39635-39648`, `record2.captureLine` set at `:39687`, called BEFORE the line
+is logged at `:39536`), the token cleared at every start (`:39685`) and stop (`:39808`), redacted at `:39512`, and the DOOR at
+`:39893-39903`: an operator `auth` (vault `secretRef`) WINS (`:39887-39892`), else the capture's `header: scheme + ' ' + value` is
+sent, and a declared capture that has not arrived answers `service-auth-unavailable` (`:39897-39900`) rather than forwarding an
+unauthenticated request. It is independent of `ready` — the third shape FR-27 asked for, because this engine prints its credential
+BEFORE it binds. **This app's answer is one declaration member — the DEPLOYMENT's** (`provident-services.json`'s `override.capture`:
+`capture:{from:'stdout', prefix:'gnosis-server: transport token: ', header:'Authorization', scheme:'Bearer'}`, the prefix read off
+`../Gnosis/src/auth.rs:48`, written by `scripts/lib.mjs`'s `approveService` and covered by the approval digest), and **the adapter
+override is DELETED**. The member is one layer down rather than in the manifest for a MEASURED reason: a manifest `capture` makes
+the release refuse every operator redirect of the same service (`<name>:capture.mode`, `main.mjs:39194-39196`) and this app's live
+engine battery depends on that escape — DEFECTS D-116 states the trade, the row that would close it (retiring the dev bridge) and
+the fix shapes asked for upstream. Proof, on a FRESH profile with NO bridge started by any
+script: `A3a` `gnosis_sync` mirrors (`sent` > 0), `A3b` a query answers with results, `A3c` `gnosis_fact_list` answers a page —
+beside `A3d` (a bare `GET /documents` from OUTSIDE the app is still `401 unauthenticated`, so the greens are the INJECTION and not
+an open port) and `A3e` (the framed value appears in NO line of the app's output). The readiness gate is unchanged: `ready` is the
+HTTP probe on `/engine/status`.
+
+**3. FR-27 §2 — THE QUIT INVERSE RUNS ON THE PATH THAT SKIPPED IT, MEASURED WHERE D-104 MEASURED THE ORPHAN.** `createStopThenExit`
+(`:40002-40016`: one shot, stop first, exit after — and it still exits when the stop REJECTS) is wired from `stopAllServices` at
+`:55825` and called by BOTH stdio arms (`:55749` `end`, `:55754` `error`) and the fatal catch (`:55835`); `will-quit` keeps its own
+guard and grace (`:55842-55851`). Row **`A5`**: with the DIRECT spawn approved, the battery measures the engine's pid, **closes the
+MCP client** (no CDP quit, no signal — the exact act that left engine pid 2027182 alive on `0.4.0`), and the pid is gone and
+`/engine/status` refuses a connection. There is no adapter to hide an orphan behind any more; the adapter's OWN inverse (`D-107`'s
+parent watchdog and complete stop) still holds and is still measured, now purely as the test-only transport
+(`BRIDGE-STOP-1`/`BRIDGE-ORPHAN-1`, green in this pass's `gnosis-unit` leg).
+
+**4. FR-28 — THE PAINT RECEIPT, AND THE PARK THAT COULD NOT OUTLIVE ITS PREMISE.** `driveLayoutRegions` writes a module-level
+monotonic `layoutPaintTurn` as `data-tile-layout="<n>"` on `APP_ROOT_ID` (`app-surface`) at the ENTRY of every admitted drive, before
+any idempotent write (`dist/renderer/renderer.js:29125-29134`); the caller's version gate still skips a turn, and a module re-mint
+does not reset the counter. `P30-C2` was a NAMED PARK whose premise was "no receipt exists" (D-110), so the receipt turns it RED by
+design — it is now TWO rows that measure the claim instead of deferring it: **`P30-C2a`** the receipt EXISTS
+(`#app-surface[data-tile-layout]` a positive integer) and **`P30-C2`** every paint the row forces (three document opens, each
+re-driving the tab/layout pass) ADVANCES the receipt AND leaves `#stage-doc` laid out and on screen (`display` not `none`, rects
+> 0, height > 0) although the LAST row targeting it is inactive (`P30-C1`). `P30-C2b` (the static half) is kept and `P30-C3` reads
+the same three samples. `P30-C2c` is the negative: a device-metrics override and a synthetic `resize` leave the receipt unchanged
+(re-measured), so the row's trigger is the operator's own zone-size write and nothing borrowed. **Both runs** of `verify:display` (fresh profile, then the SAME profile) carry the rows.
+
+**5. D-112 — THE FOUR TOP-K ROWS NOW OWN THEIR CORPUS.** The red/green flip was the class it was filed as: the rows searched for
+`document` against whatever ~900 earlier rows had left, so the top-K limited nothing on a run whose corpus held two matches. They
+now CREATE five documents carrying a needle nothing else has (`topkprobe`), assert **exact** counts (`0` before, `5` after, `2 of 5`
+after the top-K write, `2 of 5` after the refused write, `5` after the reset, `2 of 5` after the agent's write, `0` after the
+cleanup), and DELETE the fixture. `D-112a`/`D-112b`/`D-112c` are the rows that SAY SO — the needle's ownership before, the
+fixture's exact count during, and its removal after — so a wiped profile and a repeat run agree by construction, and no assertion
+was relaxed to get there.
+
+**6. `0.4.1`'s TWO OPEN FINDINGS ARE UNCHANGED (re-read on the installed bundle).** D-114: the operator panel's write still
+composes from the boot-time snapshot (`servicePolicyAction(servicePolicy.config, …)`, `:55476`) and writes the WHOLE file
+(`:55480`). D-113: `provident:services:status` is still admin-gated and still refuses `[]` (`:55461`), and the guide still presents
+the read as plain. Both remain HANDED OFF and upstream-owned.
+
+**7. THE GATES (every leg through `scripts/battery-run.mjs`, bounded; the exit code is the verdict).** **GATE #1 — `bash
+scripts/gate.sh`, every leg, profile wiped, `GATE: EVERY SELECTED LEG PASSED`, 1,636 s:** battery-exit **8** · typecheck **1** ·
+paths **25** · corpus-unit **155** · gnosis-unit **73** · verify **893** · auth **22** · release **45** · cascade-persist **11** ·
+event **16** · panes **6** · display-1 **30** · display-2 **30** · rich **225** · gnosis **146** · template **15** ·
+engine-lifecycle **16** · check **1,158** (`rm -rf profile && npm run check`, 258.5 s), every leg exit 0. **GATE #2 — the SAME
+command on the SAME profile (`GATE_KEEP_PROFILE=1`, the wipe skipped; the only leg that still starts clean is `verify`, which wipes
+its own profile by contract), `GATE: EVERY SELECTED LEG PASSED`, 1,586 s:** every leg the same count and the same exit 0 — verify
+**893** and check **1,158** again, i.e. **D-112's red-then-green flip is gone**: the top-K rows now read the same on a wiped run and
+on the repeat that inherits everything the previous run left. **THEN THE FRESH RUN THE GATE ITSELF MAKES:
+`rm -rf profile && npm run check` under its 1,800 s bound — exit 0 in 257.7 s** (preflight + paths + typecheck + `verify` +
+corpus-unit + gnosis-unit + event), the same chain gate #1/#2 measured at 1,158 passes.
+
+
 ## HUNDRED-AND-FIFTY-SEVENTH UPDATE — **`provident-electron@0.4.1` ADOPTED: the operator's service settings exist and are NOT ours to author, the approval digest is UNCHANGED, and "live reload" is the host's admin-gated IPC — measured, not assumed** (2026-12-21)
 
 **The pass.** `provident-electron` **0.4.0 → 0.4.1** (`^0.4.1`; `npm i`; `npm run deploy`). Nothing in the package was patched and no

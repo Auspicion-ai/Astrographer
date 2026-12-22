@@ -1,6 +1,41 @@
 # FR-27 — the ready credential must reach the DOOR, and the DEACTIVATE inverse must run on EVERY quit path: the two arms of `provident-electron`'s service lifecycle that a host-spawned authenticated service needs (`0.4.0`)
 
-**Status:** OPEN (2026-12-21) — filed from `provident-electron@0.4.0` (FR-25's lifecycle, adopted `2026-12-20`)
+**Status: CONSUMED (`provident-electron@0.4.2`, adopted `2026-12-22`) — BOTH SECTIONS CLOSED, AND THE CONSUMER SIDE MOVED WITH THEM.**
+The release answered §1 with a DECLARATION member named `capture` (not the `auth` spelling this request proposed: same shape, one
+word chosen upstream) and §2 with `createStopThenExit` at the stdio arms and the fatal catch. This deployment's answer, measured:
+
+- **§1 — the direct spawn is now the PRODUCTION form.** The `astrographer-gnosis` declaration keeps the engine binary as its
+  `lifecycle.command` (the adapter OVERRIDE IS DELETED) and carries
+  `capture:{from:'stdout',prefix:'gnosis-server: transport token: ',header:'Authorization',scheme:'Bearer'}` as the DEPLOYMENT's
+  field-wise member — `provident-services.json`'s `override.capture`, written by this app's `approveService` and covered by the
+  approval digest (admitted at `dist/main/main.mjs:37663-37667`, merged field-wise at `:39194-39214`; the grammar's one judge is
+  `captureProblem` at `:37462-37470`). **Why the deployment and not the manifest:** a MANIFEST capture makes the release refuse
+  every operator redirect of the same service (`<name>:capture.mode`), and this app's live engine battery depends on that escape —
+  DEFECTS D-116 states the trade, and the capture moves up to the manifest the day the dev bridge retires. The authenticated chain
+  is still measured on the DIRECT spawn through the door — `A3a` `gnosis_sync` mirrors (`sent` > 0), `A3b` a query answers, `A3c` a fact read answers a
+  page, beside `A3d` (a bare request from OUTSIDE the app is still `401 unauthenticated`, so the chain's greens are the
+  INJECTION and not an open port) and `A3e` (the credential in NO line of the app's output). The readiness gate is unchanged and
+  still the HTTP probe: the capture is INDEPENDENT of `ready`, which is the third shape this request asked for.
+- **The engine's PROVIDER is the other half of "a query answers", and it is DECLARED, not assumed.** Adopting the direct spawn
+  exposed it: the engine's `state` is the projection of its embedding-provider probe (ABSENT ⇒ `Unavailable` — every query
+  `engine_unavailable`; UNREACHABLE ⇒ `Degraded`; REACHABLE ⇒ `Ready`), and its query route requires READY. This engine has no
+  built-in provider (the old adapter ran a deterministic stub beside it), so the manifest now declares the operator's Ollama in
+  `lifecycle.env` (`GNOSIS_SERVER_OLLAMA_URL`/`_MODEL`/`_TIMEOUT_MS`, `modules/astrographer-gnosis/index.ts:3115`) and the battery
+  PRINTS which provider its run used: `external` when something serves that URL, otherwise the deterministic fixture
+  `scripts/fixtures/embedding-stub.mjs` (row `A7` proves the fixture is stopped before the verdict). Nothing about the credential
+  depends on that choice — `A3d`'s control keeps the 401 honest — but a query's answer does, and a row that hid it would be the
+  D-95 class (a sentence promising what no process serves).
+- **§2 — the inverse now runs on the stdio disconnect.** `stopServicesThenExit(0)` at both stdio arms (`:55749`, `:55754`), built
+  by `createStopThenExit` (`:40002`, wired at `:55825`) with the fatal catch at `:55835`. Row `A5` is the measurement the filing
+  asked for: boot, measure the engine's pid, CLOSE THE MCP CLIENT (no CDP quit, no signal), and the pid is gone and
+  `/engine/status` no longer answers — the exact act that orphaned engine pid 2027182 on `0.4.0`.
+- **What this deployment no longer needs:** `scripts/gnosis-bridge.mjs` as a PRODUCTION transport. It is retained as the
+  TEST-ONLY transport (`verify:gnosis-live`'s batch arm, `verify:gnosis-unit`'s `BRIDGE-*` inverse rows) and its own parent-death
+  guard (D-107) is unchanged. One consequence is recorded rather than buried: the bridge's `/batch` OPT-IN admission
+  (`bridge-admission.mjs`, `PROVIDENT_ALLOW_BATCH_COMMIT=1`) is no longer in the production path, so that arm is a test-only
+  control now (DEFECTS D-115, `SPEC-batched-commit` §14.5).
+
+**Original filing (kept as the record of what was asked and why):** OPEN (2026-12-21) — filed from `provident-electron@0.4.0` (FR-25's lifecycle, adopted `2026-12-20`)
 **RE-READ ON `0.4.1` (`2026-12-21`) — NEITHER ARM IS CLOSED, AND THE OPERATOR SETTINGS DO NOT TOUCH THEM.** `CH-333` gives the
 operator a service policy surface, a live reload and a Windows user model id; the two asks below are untouched. On the installed
 `0.4.1` bundle the capture is still redaction-only (`dist/main/main.mjs:39666` captured, `:39462` the sole reader, the door's

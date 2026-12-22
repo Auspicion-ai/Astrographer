@@ -686,4 +686,33 @@ on stdin close skips `will-quit`, `main.mjs:55507`/`:55590`) gets the same reque
 (D-107). The commit's engine leg is unaffected: it speaks to the adapter on the declared port, and every commit row's transport is
 unchanged. **`2026-12-21` (`0.4.1` adopted):** the readings above are the **`0.4.0` bundle's** and the two arms are UNCHANGED by
 `CH-333` — on the installed `0.4.1` bundle the capture is `:39666`, its only reader `:39462`, the door's header block
-`:39793-39803`, and the stdin-close arms `:55631`/`:55635` (the inverse `:55720`). `FR-27` stays OPEN with both sections owed.
+`:39793-39803`, and the stdin-close arms `:55631`/`:55635` (the inverse `:55720`). **`2026-12-22` (`0.4.2` adopted): BOTH SECTIONS CLOSED** — see §14.5 below; the `file:line` readings above stay as the filing's record.
+
+**14.5 — `2026-12-22` (`provident-electron@0.4.2` ADOPTED): the commit's engine leg is unchanged, and the TRANSPORT it rides is
+now the DECLARED one.** This section is as-built, not a proposal.
+
+- **The commit contract did not move.** §10.2's policy gate (`workspace.policy.engine`, `INTENT-6`/`6b`/`7`/`8`, `COMMIT-5`),
+  `commitIntent`'s members, `committing`, the `batch-commit` wire, the corpus leg's order, the deferred set and both clocks
+  (`PREPARE_TIMEOUT_MS` 6000, `COMMIT_TIMEOUT_MS` 12000) are untouched by the bump. What moved is the process the engine leg
+  speaks TO.
+- **§14.2's "the production override does NOT carry `PROVIDENT_ALLOW_BATCH_COMMIT`" is SUPERSEDED, by deletion of the shape it
+  described.** `0.4.2`'s `capture` member makes the DIRECT spawn authenticated (FR-27 §1; on this declaration the member is the
+  deployment's `override.capture` — D-116), so the deployment's process IS the manifest's `lifecycle.command` and the operator's field-wise override is GONE (`modules/astrographer-gnosis/index.ts:3115`; rows
+  `A3a`/`A3b`/`A3c` of `verify:engine-lifecycle` measure the authenticated chain on the direct spawn, `A3d` is the control that a
+  bare request is still `401`). The engine leg therefore reaches `POST /batch` on the declared endpoint THROUGH THE DOOR,
+  authenticated by the captured credential — no adapter, and no bridge admission in the path.
+- **The `/batch` OPT-IN is a TEST-ONLY arm now (D-115).** `scripts/bridge-admission.mjs`'s rule still exists and is still
+  exhaustively measured (`verify:gnosis-unit`'s `BRIDGE-2`, `verify:gnosis-live`'s opt-in positive/negative pair), because the
+  adapter still ships for those batteries. In PRODUCTION the guard that a commit cannot be reached by a loopback client is the
+  TRANSPORT TOKEN the host captured and injects at the door: nothing but the door holds it, so `/batch` is reachable exactly as
+  every other engine route is — from a module's own declaration — and the commit's own gates are this app's policy/approval rules
+  plus the bundle receipt (§10.2/§10.3, §13). An operator who redirects with `mode:'remote'` back at an old bridge gets the
+  admission back by definition.
+- **The quit inverse changed a battery's shape, not the contract.** §14.4's "the app's adapter now guards itself (D-107)" stays
+  true of the adapter, and the FOUNDATION now runs its own stop on the stdio disconnect (`createStopThenExit`, `main.mjs:40002`,
+  the arms at `:55749`/`:55754`, the fatal catch at `:55835`). `verify:engine-lifecycle`'s row `A5` is the measurement: with the
+  DIRECT spawn approved, closing the MCP client leaves no engine pid and a closed port. The batch batteries' own teardown is
+  unaffected (they quit through the app's window/CDP path, §14.2's `B3` precedent — now `A4`).
+- **Citations.** The `0.4.0`/`0.4.1` `file:line` readings in §14.4 are kept as the filing's record; on the INSTALLED `0.4.2`
+  bundle the capture lives at `:39635-39648` (armed `:39687`), the door's header block at `:39893-39903`, the quit helper at
+  `:40002` and the stdio arms at `:55749`/`:55754`.

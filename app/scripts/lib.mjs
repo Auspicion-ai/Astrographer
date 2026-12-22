@@ -278,7 +278,11 @@ export function serviceDigestFrom(text, module, service) {
  * digest the HOST prints (`service-approval-required {digest}`). The boot is a throwaway: no MCP client, no renderer, and the
  * service never starts (the approval is missing by construction), so no child process is ever left behind.
  */
-export async function approveService({ profile = PROFILE, module, service, override, grant, timeoutMs = 45_000 } = {}) {
+// **THE CAPTURE'S CLOCK IS 90 s, NOT 45 s** (measured on the `0.4.2` adoption): the capture boot is a COLD boot on a FRESH
+// profile while a battery's own engine (or another leg) may be compiling/starting beside it, and a fresh profile's first boot
+// reaches the supervisor's refusal after the corpus seed and the module install. The digest is not late — the bound was tight.
+// A refusal that never arrives is still a red: the helper REJECTS with the stderr tail it captured.
+export async function approveService({ profile = PROFILE, module, service, override, grant, timeoutMs = 90_000 } = {}) {
   if (typeof module !== 'string' || module === '' || typeof service !== 'string' || service === '') {
     throw new Error('[service-policy] approveService needs the module and the service name')
   }
@@ -294,10 +298,15 @@ export async function approveService({ profile = PROFILE, module, service, overr
   mkdirSync(profile, { recursive: true })
   let captureChild = null
   const digest = await new Promise((resolve, reject) => {
+    // **THE CAPTURE BOOT HOLDS ITS STDIN OPEN** (`0.4.2`, D-116): this boot is not a client — it wants the app to stay up until
+    // the supervisor names the digest it expects — and `stdio[0] = 'ignore'` gives it `/dev/null`, i.e. EOF at once, i.e. the
+    // shape of a client that has just DISCONNECTED. `0.4.1` tolerated that by luck (the digest usually won the race); `0.4.2`
+    // runs the service stop on that path (FR-27 §2) and the app exits before it names anything. A pipe nobody writes to and
+    // nobody ends keeps the transport up for exactly as long as this helper needs it.
     const child = spawn(electronBinary(), [ROOT, `--provident-user-data=${profile}`, '--app-namespace=rag', '--mcp-transport=stdio'], {
       cwd: ROOT,
       env: { ...process.env },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     })
     captureChild = child
     let held = ''

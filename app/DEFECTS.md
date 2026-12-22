@@ -5,7 +5,76 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
-## D-114 — MEDIUM (**`provident-electron@0.4.1`**, upstream): the operator panel's policy write SERIALISES THE BOOT-TIME SNAPSHOT and overwrites the whole file — a hand edit made while the app runs is silently REVERTED by the next Enable/Approve/Disable of ANY service (**OBSERVED by reading the shipped executor; the effect is B4's premise taken one step further**)
+## D-116 — LOW (**`provident-electron@0.4.2`**, upstream): a service that declares `capture` in its MANIFEST cannot be REDIRECTED by the operator — `mode:'remote'` is refused `<name>:capture.mode` and nothing in the override can clear it, so the credential member and the operator's escape are MUTUALLY EXCLUSIVE on one declaration (**OBSERVED by our own live battery, which the release's own rule took down**)
+
+**STATUS `2026-12-22` — OBSERVED, HANDED OFF (upstream-owned); THIS APP'S DECLARATION MOVED THE CAPTURE TO THE DEPLOYMENT'S
+OVERRIDE BECAUSE OF IT.** Found while adopting `0.4.2`: `verify:gnosis` (the live engine battery) redirects the SAME declaration
+at its own bridge with the release's REMOTE arm (`D-597`: `mode:'remote'`, endpoint, no process — one fresh engine store per run).
+With `capture` in the manifest the app never reached its supervisor at all: the effective config was refused
+
+```
+dist/main/main.mjs:39194-39196
+if (mode !== "local" && (declaration.capture !== void 0 || override?.capture !== void 0)) {
+  return { refusal: `${declaration.name}:capture.mode` };
+}
+```
+
+— and the refusal is not a `service-refused` EVENT a consumer can see either: the record is dropped before a supervisor exists, so
+the app boots with a service that neither starts nor says why (measured: the host named the approval digest for a `mode:'remote'`
+entry on `0.4.1`, and on `0.4.2` named NOTHING, for 90 s, with `enabled:true` plus the redirect in the file).
+
+**WHY IT IS A GAP AND NOT JUST A RULE.** The rule's premise is sound (a capture describes how to authenticate to a process the host
+SPAWNS; a remote has no spawn). What does not follow is that the operator has no way OUT: the check reads the DECLARATION's capture
+*and* the override's, and there is no member that removes the declaration's — so an operator who needs to point a captured service
+at a different host (a shared engine, a staging instance, a battery's own bridge) has exactly two options: edit the module's
+manifest (not the operator's business) or give up the capture for every deployment. The two escapes are mutually exclusive on one
+declaration.
+
+**REPRODUCTION (measured, and it is what failed this pass's gate leg).** Manifest with `capture` + `lifecycle`; a fresh profile
+whose `provident-services.json` carries `enabled:true` and `override:{mode:'remote', endpoint:'http://127.0.0.1:3788'}`; boot: no
+process, no digest line, no `service-*` event, and — because the approval digest is composed over the EFFECTIVE config, which is
+refused — no way for the deployment helper to capture a digest at all (`approveService` timed out at 45 s and then 90 s).
+`npm run verify:gnosis` on the `0.4.2` adoption is the failing row set; with the capture moved to the override (below) the same
+battery is **146/146 green** again.
+
+**PROPOSED FIX SHAPE (upstream).** ONE of: (a) let the override CLEAR the declaration's capture (`capture: null`, or an explicit
+`capture: {remove:true}`), so the remote arm keeps its meaning and the operator decides; (b) accept a remote with a capture and
+treat it as INERT (the capture simply never fires — nothing is spawned), refusing only a capture that is USELESS with a stated
+reason rather than the whole service; or (c) keep the refusal and give it a shape a consumer can see — a `service-refused` record
+with `reason:'capture.mode'` at boot, plus one sentence in `docs/guides/services.md` §2 stating that a capture and a redirect are
+mutually exclusive (today the guide says nothing).
+
+**CONSUMER SIDE, HERE.** `astrographer-gnosis`'s manifest keeps the engine's LIFECYCLE and the provider `env`, and the capture
+lives in the DEPLOYMENT (`provident-services.json`'s `override.capture`, written by `scripts/lib.mjs`'s `approveService`; the
+approval digest covers it). Rows `A1`/`A3a`-`A3e` of `verify:engine-lifecycle` measure that the direct spawn is authenticated with
+it, and the module's own comment states the trade (`modules/astrographer-gnosis/index.ts`, the service declaration's header). This
+is a WORKAROUND with a stated end: the day the dev-bridge battery retires (the release's own "consumer adoption" item), the
+capture moves to the manifest and this row closes.
+
+## D-115 — LOW (OUR TRANSPORT, a CONSEQUENCE of the `0.4.2` adoption): the bridge's `/batch` OPT-IN admission is no longer in the production path — with the DIRECT spawn the engine's commit route is reached through the service DOOR, authenticated by the capture, and `PROVIDENT_ALLOW_BATCH_COMMIT=1` gates only the TEST-ONLY adapter (**RECORDED, NOT PATCHED**)
+
+**STATUS `2026-12-22` — RECORDED (found while moving the deployment to `0.4.2`'s `capture`; the decision was the operator's, the
+consequence is this row).** `scripts/bridge-admission.mjs`'s rule was written for the shape that made it necessary: the adapter was
+the ONE place a loopback client could speak to the engine WITHOUT passing a module (no `ctx.auth`, no op allowlist), so `POST
+/batch` — the engine's COMMIT surface — was refused unless the deployment set `PROVIDENT_ALLOW_BATCH_COMMIT=1` AND the body
+carried an explicit `payload.dryRun:false`. With the direct spawn there is no such unauthenticated hop: the engine accepts only
+requests carrying the transport token the HOST captured, and the only client that holds it is the door (`effective.capture`), so
+`/batch` is reached exactly as every other route is — from a module's `ctx.service(name).request` (i.e. `gnosis_batch_preview`,
+whose `dryRun:true` is a local default and whose commit arm answers a bundle over the bus under this app's own policy/approval
+rules). **What changed in practice:** an agent or a local page can no longer reach `/batch` at all (the port requires the token),
+so the CSRF class D-102 named is narrowed on that route; what is NOT gated any more is the "an explicit `dryRun:false` from a door
+client" arm, because the door client is this app's own module and the opt-in now lives one layer up (`workspace.policy`'s approval
+rules plus the bundle's own receipt). **Where the old rule still ships:** `scripts/gnosis-bridge.mjs` + `bridge-admission.mjs`
+remain the TEST-ONLY transport for the batch batteries (`verify:gnosis-live`'s opt-in positive/negative pair,
+`verify:gnosis-unit`'s `BRIDGE-2`), and their rows are unchanged. **Why not patched here:** deleting the admission would remove the
+only exhaustive test of the rule and change five routes' behaviour in a pass that was adopting a release, not redesigning the
+transport; the arm is retired from PRODUCTION by the deployment's own shape (no bridge in the path), and §14.5 of
+`SPEC-batched-commit` states it as-built. An operator who redirects the service with `mode:'remote'` at the old bridge gets the
+admission back by definition.
+
+## D-114 — MEDIUM (**`provident-electron@0.4.1`**, upstream): the operator panel's policy write SERIALISES THE BOOT-TIME SNAPSHOT and overwrites the whole file — a hand edit made while the app runs is silently REVERTED by the next Enable/Approve/Disable of ANY service (**OBSERVED by reading the shipped executor; the effect is A6's premise taken one step further**)
+
+**STATUS `2026-12-22` — RE-READ ON `0.4.2`, UNCHANGED AND STILL OPEN (upstream-owned).** The panel's write still composes from the boot-time snapshot and writes the whole file: `servicePolicyAction(servicePolicy.config, …)` at `dist/main/main.mjs:55476` and `writeServiceConfig(app.getPath('userData'), acted.config)` at `:55480` — the same two calls, ~16 lines later than `0.4.1`'s.
 
 **STATUS `2026-12-21` — OBSERVED, HANDED OFF (upstream-owned).** Found by this pass's adversarial review of the `0.4.1` adoption, after the
 battery had already MEASURED the premise: `provident-services.json` is read ONCE, at boot (`readServiceConfig(…), dist/main/main.mjs:54949`),
@@ -25,8 +94,8 @@ consistent screen and a file that no longer says what they wrote.
 
 **REPRODUCTION (read; the act itself is the host's IPC, which a module cannot drive — see D-105).** On the installed bundle: boot with a
 standing policy, edit `<userData>/provident-services.json` from outside, then invoke `provident:services:policy` from the host's panel —
-the edit is gone from the file (the executor's only input is `servicePolicy.config`). The battery's `B4` is the measured half: the file is
-not watched, so the in-memory copy IS the authority, and `B4`'s `enabled:false` edit is discarded by the next boot's read of the same
+the edit is gone from the file (the executor's only input is `servicePolicy.config`). The battery's `A6` is the measured half: the file is
+not watched, so the in-memory copy IS the authority, and `A6`'s `enabled:false` edit is discarded by the next boot's read of the same
 mechanism in reverse.
 
 **SUSPECTED ROOT CAUSE.** Two authorities over one file (the boot-time read and the panel's snapshot) with no freshness check between the
@@ -42,6 +111,8 @@ standing top level (fixed this pass after the same review found it dropped `vers
 the loss is the panel's.
 
 ## D-113 — LOW (**`provident-electron@0.4.1`**, upstream DOCUMENTATION + one wire shape): the release gates `services.status()` on an ADMIN session, but `docs/guides/services.md` §6 still presents it as a plain read-only member — and the refusal is `[]`, the same shape as "no service is declared" (**OBSERVED by READING the shipped code; the non-admin arm cannot be produced on this host**)
+
+**STATUS `2026-12-22` — RE-READ ON `0.4.2`, UNCHANGED AND STILL OPEN (upstream-owned).** `ipcMain.handle(IPC_SERVICE_STATUS, () => authService.status().session.roles.includes("admin") ? serviceStatus() : [])` is now `dist/main/main.mjs:55461` — same gate, same `[]` refusal — and `docs/guides/services.md` §6 still presents the read as plain. The app still never reads the gated surface (D-105).
 
 **STATUS `2026-12-21` — OBSERVED, HANDED OFF (upstream-owned).** Found while adopting `0.4.1`'s operator settings (CH-333). The
 release RECORD is accurate: `strata/records/service-policy-041-patch.md` says *"the `IPC_SERVICE_STATUS` read is admin-gated the same
@@ -119,6 +190,22 @@ leg's code is its verdict) and `BATTERY-EXIT-TIMEOUT-1` (wedged before any verdi
 
 ## D-112 — LOW (OUR TEST): four `verify` rows are ORDER/STATE dependent — the top-K/search-count family is red on one fresh-profile run and green on the identical retry (**OBSERVED, PARKED with both measurements**)
 
+**STATUS `2026-12-22` — FIXED HERE (THE ROWS OWN THEIR CORPUS; BOTH RUNS AGREE).** The defect was the class it was filed as: four
+`verify` rows searched for **`document`** against whatever the ~900 earlier rows had left — RED on one fresh-profile run
+(`count:"2 results for \"document\""`, i.e. only two documents matched, so the top-K limited nothing), GREEN on the identical
+retry. The rows now CREATE their own five documents carrying a needle no seed document has (`topkprobe`), assert the EXACT counts
+that fixture produces, and DELETE it at the end:
+
+| row | claim |
+| --- | --- |
+| `D-112a` | before the fixture exists: `0 results for "topkprobe"` — the needle is the fixture's and nothing else's |
+| `D-112b` | after it exists: `5 results for "topkprobe"` — the number the rows below assert, measured on the fixture |
+| the four rows | `2 of 5 results`, `2 of 5` after the refused write, `5` after the reset, `2 of 5` after the agent's write — all EXACT |
+| `D-112c` | the fixture is REMOVED: `0 results` again, so no later row inherits this section's corpus |
+
+Nothing is relaxed (every count is an equality, not a pattern), and the needle's ownership is itself a row — which is what makes
+`rm -rf profile && npm run check` and a repeat run agree by construction instead of by luck.
+
 **STATUS `2026-12-21` — PARKED, NOT EXPLAINED AWAY.** The gate's `rm -rf profile && npm run check` leg failed once and passed on the
 identical retry, with no code change between them:
 - **RED** (`20:21`): 910 PASS / 4 FAIL — `the stored top-K limits the result rows` (`count:"2 results for \"document\""`, i.e. the
@@ -136,6 +223,28 @@ different state depending on timing. Nothing in this pass touched the corpus, th
 recorded with both measurements instead.
 
 ## D-103 — **HIGH** (`provident-electron@0.4.0`, FR-25's SUPERVISOR): the ready token is CAPTURED and **INJECTED NOWHERE** — a host-spawned authenticated engine cannot be called, so the lifecycle's whole point (the engine the host starts is the engine the module uses) is unreachable (**OBSERVED, HANDED OFF; nothing in the package patched**)
+
+**STATUS `2026-12-22` — FIXED UPSTREAM (`provident-electron@0.4.2`), AND THIS APP'S PRODUCTION FORM CHANGED WITH IT: the
+credential is DECLARATION DATA now, so the DIRECT spawn is the deployment and the adapter override is deleted.** The release reads
+the same framed line as the declaration's own `capture` member — `{from:'stdout', prefix, expect?, header, scheme?, maxChars?}`
+(`src/shared/service-capture.ts`; the one judge `captureProblem`, installed `dist/main/main.mjs:37462-37470`), admitted at
+`:37663-37667` (`service-lifecycle-malformed`, subject `<name>:capture.<field>`, and `<name>:capture.lifecycle` for a capture with
+no lifecycle), merged field-wise with the operator's override at `:39194-39214`, captured by a PERMANENT stdout observer armed at
+every start (`captureWatcher` `:39635-39648`, `record2.captureLine` set at `:39687`, called BEFORE the log line at `:39536`), the
+token cleared at every start (`:39685`) and stop (`:39808`), redacted at `:39512`, and INJECTED at the door
+(`:39893-39903`: `effective.auth` — the operator's vault credential — wins; otherwise the capture's `header: scheme + ' ' + value`;
+a declared capture that has not arrived answers `service-auth-unavailable` at `:39897-39900`). It is never in an event, a
+`state()`, a `status()` row or a log line. **The capture is independent of `ready`** — which is the third thing this entry asked
+for: this engine prints its credential BEFORE it binds, so `probe:'stdout'` could never have been the readiness gate.
+**Measured here** (`verify:engine-lifecycle`, A3a/A3b/A3c on a fresh profile with NO adapter under the host): `gnosis_sync` mirrors
+(`sent` > 0), a query answers, a fact read answers a page; A3d's control shows a BARE request from outside the app is still
+`401 unauthenticated` (so the green is the injection, not an open port) and A3e shows the credential in no line of the app's
+output. The DECLARATION is `modules/astrographer-gnosis/index.ts:3115` (its `lifecycle` is the engine binary — the adapter override this
+defect's "what this app does until it lands" paragraph described is GONE) and the capture itself is the DEPLOYMENT's field-wise
+override (`provident-services.json`'s `override.capture`, written by `scripts/lib.mjs`'s `approveService`; the approval digest
+covers it) because a MANIFEST capture makes the release refuse every operator redirect of the same service — that limitation is
+D-116, and it is why this member is one layer down. The direct spawn is measured with it (rows `A1`/`A3a`-`A3e`); `scripts/gnosis-bridge.mjs` remains as the TEST-ONLY transport (see D-115 for the one
+consequence).
 
 
 **STATUS `2026-12-21` — RE-FILED NARROWLY AS `foundation-requests/FR-27-service-token-and-quit.md` §1, AND THE CONSUMER HALF IS
@@ -174,6 +283,17 @@ then this app ships the operator's field-wise OVERRIDE (`command` = its interpre
 the SAME declaration under the SAME executor — and the override is deleted the day this lands.
 
 ## D-104 — MEDIUM (`provident-electron@0.4.0`): the stdio disconnect path calls `app.exit(0)`, which SKIPS `will-quit` — a host-spawned service is ORPHANED when the MCP client disconnects (**OBSERVED, HANDED OFF**)
+
+**STATUS `2026-12-22` — FIXED UPSTREAM (`provident-electron@0.4.2`), AND MEASURED HERE ON THE PATH THAT ONCE ORPHANED:** both
+stdio arms and the fatal catch now run the inverse BEFORE the exit — `stopServicesThenExit(0)` at `dist/main/main.mjs:55749`
+(`end`) and `:55754` (`error`), `stopServicesThenExit(1)` at the fatal catch `:55835`, built by `createStopThenExit`
+(`:40002-40016`: one shot, `stopAll()` then `exit(code)`, and it still exits when the stop REJECTS) and wired at `:55825` from
+`stopAllServices`. **Row `A5` of `verify:engine-lifecycle` is the measurement this entry asked for:** with the DIRECT spawn
+approved, the battery measures the engine's pid, CLOSES THE MCP CLIENT (no CDP quit, no signal — the exact act that left engine
+pid 2027182 alive on `0.4.0`), and the pid is GONE and `/engine/status` refuses a connection. The row names no adapter, because
+there is none on the production path any more: the thing that used to hide this foundation gap (the app's own adapter, D-107) is
+no longer the process the host supervises. `will-quit` keeps its own guard and grace (`:55842-55851`), so the two paths now
+converge on the same stop.
 
 **STATUS `2026-12-21` — RE-FILED AS `foundation-requests/FR-27-service-token-and-quit.md` §2, AND THE ADAPTER'S OWN INVERSE IS
 FIXED HERE (D-107).** This pass measured the arm AND its consumer-side consequence: the host's `app.exit(0)` sends the detached
@@ -258,6 +378,20 @@ battery's SECOND boot still asserts what the second-run bug was about (P30-C*: t
 caret rows run on the boot whose preconditions the battery itself creates.
 
 ## D-110 — LOW-MEDIUM (OUR TEST / ONE FOUNDATION ASK): `verify:display`'s `P30-C2` could not see the LAYOUT PAINT it claimed — the witness was a PINNED pane size and the trigger did not re-drive the layout, so its greens were an incidental settle (**FOUND BY THIS PASS'S GATE; the row is a NAMED PARK now + the static half is asserted, and a paint receipt is requested**)
+
+**STATUS `2026-12-22` — FIXED HERE (THE PARK IS OVER; `provident-electron@0.4.2` SHIPPED THE RECEIPT FR-28 ASKED FOR).** The park's
+premise was "no receipt exists", and `0.4.2` writes one: `driveLayoutRegions` bumps a module-level `layoutPaintTurn` and writes
+`data-tile-layout="<n>"` on `APP_ROOT_ID` (`app-surface`) at the ENTRY of every admitted drive, before any idempotent write
+(`dist/renderer/renderer.js:29125-29134`). So both halves of the claim are measurable again and the row is UN-PARKED:
+`P30-C2a` asserts the receipt EXISTS (a positive integer on the rendered page), and `P30-C2` forces three paints through the
+OPERATOR'S OWN layout act — a ZONE-SIZE write on the preload's `view.commitZones`, the member the gutter's drag commits through —
+and requires, per paint, that the receipt ADVANCED and that `#stage-doc` is still laid out and on screen (`display` not `none`,
+rects > 0, height > 0) although the LAST row targeting it is inactive (`P30-C1`); the zone is put back afterwards. `P30-C2b` (the
+static half, kept) and `P30-C3` (the same samples prove `stage-workspace` stays hidden) read the same pass. **`P30-C2c` RE-MEASURES
+THIS ENTRY'S TWO CANDIDATE TRIGGERS WITH THE INSTRUMENT THAT CAN SEE THEM:** a device-metrics override and a synthetic `resize`
+both leave the receipt UNCHANGED (`n` → `n`) — so the park's inference was right, and the trigger question it left open is now
+answered in both directions (the override paints nothing; the operator's zone write paints). Both runs of `verify:display` (fresh
+profile, then the SAME profile) carry the rows.
 
 **STATUS `2026-12-21` — PARKED WITH ITS MEASUREMENT, AND THE STATIC HALF IS ASSERTED.** `P30-C2` claims *"EVERY idle layout paint
 leaves the page ON SCREEN although the LAST row targeting it is inactive"*, so it must (a) force a paint and (b) observe the paint's

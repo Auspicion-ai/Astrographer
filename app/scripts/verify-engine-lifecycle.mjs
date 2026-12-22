@@ -5,10 +5,13 @@
 // the DEPLOYED app on a FRESH profile, with NO bridge started by the script, and measures three blocks from OUTSIDE the app:
 //
 //   A. THE DECLARED FORM (the manifest's own lifecycle: `command` is the engine binary, `args` name the port, `ready` is
-//      `/engine/status`):  A0 the fresh slate, A1a/A1 the DEPLOYMENT STEP (the measured refusal, then the approval act),
-//      A2 the host's spawn + the ready gate, A3 the NAMED PARK (the measured 401), A4 the quit stop.
-//      B. THE PRODUCTION FORM (the operator override): B1a the digest, B1b the two pids, B2a/B2b/B2c the authenticated chain
-//      (mirror, query, fact read), B4 THE FILE IS THE SEED (a policy edit while the app runs changes nothing), B3 the stop.
+//      `/engine/status`, and since `0.4.2` the credential is the deployment's field-wise `capture` override):  A0 the fresh slate,
+//      A1a/A1 the DEPLOYMENT STEP (the measured refusal, then the approval act), A2 the host's spawn + the ready gate,
+//      A3a/A3b/A3c the AUTHENTICATED CHAIN on the DIRECT spawn (mirror, query, fact read) + A3d the control (a bare request
+//      is still 401) + A3e the credential in no log line, A6 THE FILE IS THE SEED (a policy edit while the app runs changes
+//      nothing), A4 the quit stop, A5 THE STDIN-CLOSE QUIT (the D-104 inverse: closing the client stops the engine).
+//      B. RETIRED (`0.4.2`): the operator's adapter override was the shipped form only while the host captured the ready
+//      credential and injected it nowhere (D-103). The DECLARED form authenticates now, so B is a comment, not a block.
 //      C. `0.4.1`'s TWO CLAIMS, MEASURED: C1 the file's only path is the NEXT boot (`service-disabled`), C2 the host emits
 //      exactly FOUR service events and no policy/approval change event (so a module has nothing to subscribe to).
 //      A1a the refusal a FRESH DEPLOYMENT must answer: `enabled:true` with NO approved digest does not start the service, and
@@ -16,19 +19,19 @@
 //      A1  the approval ACT: the deployment's helper writes exactly the digest the host named (two independent readings);
 //      A2  with that digest in place the HOST spawns the engine: a `gnosis-server` process appears whose parent is the app (the
 //          battery spawned nothing), and the readiness gate passes;
-//      A3  **THE NAMED PARK (D-103 / FR-27)**: the DIRECT spawn cannot be authenticated — the host captures the engine's
-//          framed credential for redaction only and injects it nowhere, so `gnosis_sync` mirrors nothing and every route but
-//          `/engine/status` answers `401 unauthenticated`. The row is green only WHILE that premise stands.
-//      A4  the app's quit STOPS the process: the engine's pid is gone.
-//   B. THE PRODUCTION FORM (`provident-services.json`'s operator OVERRIDE, `command` = the app's transport adapter):
-//      B1  the host supervises the adapter, and the adapter's engine is its child (both pids measured);
-//      B2a/B2b/B2c  the AUTHENTICATED CHAIN the adapter makes possible: `gnosis_sync` mirrors (`sent` > 0), a query answers,
-//          a fact read answers a page — three routes a `401` would refuse;
-//      B3  the quit stops the adapter AND the engine.
+//      A3a/A3b/A3c  the AUTHENTICATED CHAIN on the DIRECT spawn (`0.4.2`'s `capture`): `gnosis_sync` mirrors (`sent` > 0),
+//          a query answers, a fact read answers a page — three routes a `401` would refuse, with NO adapter under the host;
+//      A3d the CONTROL: the SAME engine still answers `401 unauthenticated` to a bare request from outside the app, so the
+//          chain's greens are the host's INJECTION and not an open port;
+//      A3e the credential appears in NO line of the app's own output;
+//      A4  the app's quit STOPS the process: the engine's pid is gone;
+//      A5  the STDIN-CLOSE quit (the D-104 inverse): closing the MCP client stops the engine;
+//      A6  the policy FILE is the seed: an edit while the app runs changes nothing.
 //
-// The two forms are the SAME declaration and the SAME executor: B differs only by the operator's field-wise override, which is
-// the release's own escape (`D-596`). When the host injects the ready token, B's override is deleted and A is the deployment.
-import { execSync } from 'node:child_process'
+// `0.4.2` closes the two arms that made block B necessary: the credential is a DECLARATION member (so the direct spawn
+// authenticates) and the stdin-close quit runs the stop. B is therefore retired; an operator's field-wise override is still
+// supported by the release and is no longer this deployment's transport.
+import { execSync, spawn } from 'node:child_process'
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { approveService, readServicePolicy, serviceDigestFrom, serviceEntryOf, servicePolicyPath, setServiceEntry, sdkImport, electronBinary, ROOT, ensureProfileGrant, declareCapabilities } from './lib.mjs'
@@ -43,10 +46,15 @@ const PROFILE_REAL = (() => { try { return realpathSync(PROFILE_DIR) } catch { r
 const GRANT = ['read', 'dispatch', 'data', 'module', 'code']
 const MODULE = 'astrographer-gnosis'
 const SERVICE = 'gnosis'
+// **THE CREDENTIAL, AS THE DEPLOYMENT'S FIELD-WISE `capture` OVERRIDE** (`0.4.2`, FR-27 §1; DEFECTS D-116). The release's
+// member is `capture:{from:'stdout', prefix, expect?, header, scheme?, maxChars?}` on the service declaration, and the operator's
+// override is the SAME declaration field-wise — so the direct spawn below is authenticated by DATA, not by a proxy process. It
+// lives in the deployment's file rather than the manifest because a MANIFEST capture makes the release refuse every operator
+// redirect of that service (`capture.mode`), and this app's live engine battery uses that escape; D-116 carries the reading.
+const CAPTURE = { from: 'stdout', prefix: 'gnosis-server: transport token: ', header: 'Authorization', scheme: 'Bearer' }
+const DEPLOYMENT_OVERRIDE = { capture: CAPTURE }
 const ENGINE_PORT = 3788
 const CDP_PORT = 9355
-const ADAPTER = join(ROOT, 'scripts', 'gnosis-bridge.mjs')
-const STORE = 'gnosis-engine-store.json'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const failures = []
 const pass = (label, extra = '') => console.log(`  PASS  ${label}${extra === '' ? '' : ` — ${extra}`}`)
@@ -105,6 +113,36 @@ async function quitViaCdp(port) {
   await sleep(400)
   try { socket.close() } catch { /* gone with the app */ }
 }
+// **THE ENGINE'S EMBEDDING PROVIDER — A DECLARED PRECONDITION, MEASURED AND NAMED** (measured while adopting `0.4.2`'s direct
+// spawn). The engine's state is the projection of its provider probe (`boot_wiring`: Absent ⇒ Unavailable, Unreachable ⇒
+// Degraded, Reachable ⇒ Ready) and its QUERY route requires READY, so a query can only answer over a REACHABLE provider. The
+// app's declaration names the operator's Ollama at `http://127.0.0.1:11434`; this battery uses whatever serves that URL
+// (`external`) or supplies the deterministic fixture `scripts/fixtures/embedding-stub.mjs` there (`stub`) — and PRINTS which,
+// exactly as the engine-less override is printed. The fixture is a battery's process, never the deployment's.
+const PROVIDER_URL = 'http://127.0.0.1:11434'
+let providerChild = null
+let providerSource = 'none'
+async function providerReady() {
+  try {
+    const answer = await fetch(`${PROVIDER_URL}/api/tags`, { signal: AbortSignal.timeout(1_500) })
+    if (!answer.ok) return false
+    const body = await answer.json()
+    return Array.isArray(body.models) && body.models.length > 0
+  } catch { return false }
+}
+async function ensureProvider() {
+  if (await providerReady()) { providerSource = 'external'; return true }
+  const stub = join(ROOT, 'scripts', 'fixtures', 'embedding-stub.mjs')
+  providerChild = spawn(process.execPath, [stub, '11434'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] })
+  providerChild.stdout?.resume()
+  providerChild.stderr?.resume()
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (await providerReady()) { providerSource = 'stub'; return true }
+    await sleep(150)
+  }
+  return false
+}
+
 async function portOpen(port) {
   try {
     const answer = await fetch(`http://127.0.0.1:${port}/engine/status`, { signal: AbortSignal.timeout(1_000) })
@@ -153,6 +191,12 @@ if (strays.length > 0) {
   console.log(`  ··  ${strays.length} engine/adapter process(es) belong to ANOTHER profile and were left alone: ${strays.map((held) => `${held.pid}(${cwdOf(held.pid) || 'cwd?'})`).join(', ')}`)
 }
 await sleep(500)
+// THE PROVIDER IS UP (OR THE ROW BELOW SAYS IT IS NOT) BEFORE ANY ENGINE BOOTS, and the run says which one it used.
+// **THE FIXTURE IS REAPED EVEN IF A LATER ROW THROWS** (adversarial fix): `A7` measures the stop on the normal path, and this
+// exit hook makes the same promise on the abnormal one — a battery's own process must not outlive it.
+process.on('exit', () => { try { providerChild?.kill('SIGKILL') } catch { /* gone */ } })
+const providerUp = await ensureProvider()
+console.log(`  ··  the engine's embedding provider at ${PROVIDER_URL} is ${providerUp ? providerSource : 'ABSENT (no query can answer)'} — the declaration names the OPERATOR's Ollama; this battery supplies the deterministic fixture when nothing serves that URL`)
 check('A0: the fresh profile starts with NO engine, no adapter and a closed port — nothing this battery measures can be its own spawn',
   engineProcesses().length === 0 && adapterProcesses().length === 0 && (await portOpen(ENGINE_PORT)) === false,
   short({ engines: engineProcesses().map((p) => p.pid), adapters: adapterProcesses().map((p) => p.pid) }))
@@ -181,7 +225,7 @@ const declaredCwd = (() => {
 mkdirSync(PROFILE_DIR, { recursive: true })
 writeFileSync(servicePolicyPath(PROFILE_DIR), `${JSON.stringify({ version: 1, services: {} }, null, 2)}\n`, { mode: 0o644 })
 chmodSync(servicePolicyPath(PROFILE_DIR), 0o644)
-setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: true })
+setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: true, override: DEPLOYMENT_OVERRIDE })
 let refusalNamedA = null
 let refusedA = null
 let seenA = new Set()
@@ -212,7 +256,7 @@ let seenA = new Set()
 // 0644 at the moment the approval runs — otherwise the claim would be satisfied by A1a's earlier write. An operator's editor save is
 // exactly this shape.
 chmodSync(servicePolicyPath(PROFILE_DIR), 0o644)
-const approvedA = await approveService({ profile: PROFILE_DIR, module: MODULE, service: SERVICE, grant: GRANT })
+const approvedA = await approveService({ profile: PROFILE_DIR, module: MODULE, service: SERVICE, override: DEPLOYMENT_OVERRIDE, grant: GRANT })
 // **THE FILE\'S OWN PROPERTIES ARE MEASURED, NOT ASSERTED IN PROSE** (adversarial finding, this pass): the row used to say
 // "at 0600" and test nothing, and `writeFileSync(…, {mode:0o600})` applies the mode ONLY AT CREATION — so a 0644 file left by a
 // hand edit would have received the approval digest world-readable. A1a seeds the file with `version:1` (the host\'s own writer
@@ -221,8 +265,10 @@ const policyMode = (() => { try { return statSync(servicePolicyPath(PROFILE_DIR)
 check('A1: THE DEPLOYMENT STEP (2/2) — the approval ACT writes the digest the HOST named (two independent readings agree: the refusal\'s line and the helper\'s capture), the file carries it at **0600 MEASURED** on a file that was 0644 before the write, and the STANDING file\'s top-level members (`version`) survive the merge',
   typeof approvedA.digest === 'string' && /^[0-9a-f]{64}$/.test(approvedA.digest) && serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)?.approved === approvedA.digest
     && approvedA.digest === refusalNamedA
-    && policyMode === 0o600 && readServicePolicy(PROFILE_DIR).version === 1,
-  short({ digest: approvedA.digest, refusalNamed: refusalNamedA, mode: policyMode === null ? null : `0o${policyMode.toString(8)}`, version: readServicePolicy(PROFILE_DIR).version ?? null, file: servicePolicyPath(PROFILE_DIR) }))
+    && policyMode === 0o600 && readServicePolicy(PROFILE_DIR).version === 1
+    && serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)?.override?.capture?.header === 'Authorization'
+    && serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)?.override?.capture?.prefix === CAPTURE.prefix,
+  short({ digest: approvedA.digest, refusalNamed: refusalNamedA, mode: policyMode === null ? null : `0o${policyMode.toString(8)}`, version: readServicePolicy(PROFILE_DIR).version ?? null, capture: serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)?.override?.capture ?? null, file: servicePolicyPath(PROFILE_DIR) }, 520))
 let pidA = null
 let appA = null
 {
@@ -231,46 +277,88 @@ let appA = null
   const spawned = await waitFor('engine-process', () => (engineProcesses().length > 0 ? engineProcesses() : null), 25_000)
   pidA = spawned === null ? null : spawned[0].pid
   const ready = spawned === null ? false : await waitFor('engine-ready', async () => ((await portOpen(ENGINE_PORT)) ? true : null), 20_000)
-  const statusTool = await appA.call('module:astrographer-gnosis.gnosis_status', {})
-  check('A2: the HOST starts the declared engine on a fresh profile — the engine binary runs with the app as its PARENT (this battery spawned no bridge), and the readiness gate passes (`/engine/status` answers OK through the door)',
-    pidA !== null && spawned[0].ppid !== process.pid && ready === true && statusTool?.engine !== undefined,
-    short({ pid: pidA, ppid: spawned?.[0]?.ppid ?? null, battery: process.pid, port: ready, status: statusTool }))
-  // A3: THE DOOR THROUGH THE ENGINE — the measured gap. The engine's every route but `/engine/status` needs the transport
-  // token it prints on its framed stdout line; 0.4.0 captures that line (for REDACTION: `record.token` is used nowhere else)
-  // and injects it nowhere — the door sends an override's vault credential or nothing. So the host spawns the engine, the ready
-  // gate passes on the exempt route, and every authenticated call is answered `401`.
-  // A3: **THE PARKED CONFIGURATION, NAMED** — THE DIRECT SPAWN (`command` = the engine binary) cannot be authenticated on
-  // `provident-electron@0.4.0`, and this row states WHY with the evidence instead of leaving a gap in the record. The engine
-  // prints its credential on a framed stdout line and requires it on every route but `/engine/status`; the host CAPTURES that
-  // line (`dist/main/main.mjs:39591`, `startLocal`'s stdout `watch`) and uses it ONLY for redaction (`:39387`, `pushLog`) —
-  // the request path injects `effective.auth` (the operator's vault credential) or NOTHING (`:39718-39729`). So the host
-  // spawns the engine, the ready gate passes on the exempt route, and every authenticated call is answered `401`.
-  //
-  // THE PARK IS CHECKED IN BOTH DIRECTIONS, because a park that cannot notice its own end is a lie: the row is GREEN exactly
-  // while the premise stands (the direct spawn answers 401 and the door NAMES the auth tier), and it goes RED the day the
-  // package injects the captured token — at which point the override below is deleted and this row becomes the positive one.
-  const syncedA = await appA.call('module:astrographer-gnosis.gnosis_sync', {})
-  // THE CALL THAT REACHES THE ENGINE FIRST: `gnosis_wiki_list` is the mirror's own first ask (`listWikis`), so it is the one
-  // that meets the auth tier. `gnosis_document_list` refuses BEFORE any request (`wiki-unknown`) because the mirror never
-  // resolved a wiki — a second, quieter face of the same 401, and NOT the row's witness.
-  // THE CALL IS BOUNDED-WAITED, NOT SAMPLED ONCE (measured flake, this pass): A2's readiness gate can pass a beat before the
-  // supervisor's own state is `ready`, and the FIRST `gnosis_wiki_list` then answers `service-not-ready` — a correct refusal, but
-  // not the row's subject. The claim is what the DOOR says once it reaches the engine, so the row waits (bounded) for that.
-  const wikisA = await waitFor('wikis-auth-tier', async () => {
-    const held = await appA.call('module:astrographer-gnosis.gnosis_wiki_list', {})
-    return held?.reason === 'engine-unavailable' && held?.engineCode === 'unauthenticated' ? held : null
+  // **READY, NOT MERELY BOUND** (measured in this pass): the engine's own state is the projection of its provider probe, and
+  // `Ready` is what the query route requires — so a readiness row that only saw a listening port could be green on an engine
+  // that refuses every query. The provider is the ONE the run named above.
+  let statusTool = null
+  const engineState = await waitFor('engine-ready-state', async () => {
+    statusTool = await appA.call('module:astrographer-gnosis.gnosis_status', {})
+    return statusTool?.engine?.state === 'Ready' ? statusTool.engine.state : null
   }, 20_000)
+  check('A2: the HOST starts the declared engine on a fresh profile — the engine binary runs with the app as its PARENT (this battery spawned no bridge), the readiness gate passes (`/engine/status` answers OK through the door), and the engine states itself READY (the provider it was declared with is reachable: `' + (providerUp ? providerSource : 'ABSENT') + '`)',
+    pidA !== null && spawned[0].ppid !== process.pid && ready === true && statusTool?.engine !== undefined && engineState === 'Ready',
+    short({ pid: pidA, ppid: spawned?.[0]?.ppid ?? null, battery: process.pid, port: ready, state: statusTool?.engine?.state, provider: providerSource, status: statusTool }, 620))
+  // A3: **THE DOOR THROUGH THE ENGINE — AUTHENTICATED BY THE DECLARATION** (`provident-electron@0.4.2`, FR-27 §1's `capture`).
+  // `0.4.0`/`0.4.1` captured the engine's framed credential for REDACTION only, so the DIRECT spawn (the manifest's own
+  // `lifecycle.command` = the engine binary) sent NO credential and every route but `/engine/status` answered `401` — D-103,
+  // and this row was the NAMED PARK that asserted that premise. `0.4.2` reads the SAME frame as DECLARATION DATA
+  // (`capture:{from:'stdout',prefix,header,scheme}`, `dist/main/main.mjs:39635-39648`, armed at every start at `:39687` and
+  // independent of `ready`; the door at `:39893-39903`), so the production form is the DECLARED form — the adapter override
+  // this battery used to measure in block B is GONE. Three rows, one per LINK in the authenticated chain ("the app works" is
+  // not a measurement), plus the control that proves the greens are the injection.
+  const syncedA = await waitFor('sync-sent', async () => {
+    const held = await appA.call('module:astrographer-gnosis.gnosis_sync', {})
+    return held?.status === 'synced' && Number(held.sent) > 0 ? held : null
+  }, 30_000)
+  check('A3a: the DIRECT spawn is AUTHENTICATED — `gnosis_sync` MIRRORS the corpus (`sent` > 0) with NO adapter under the host: the manifest\'s `capture` member read the engine\'s framed stdout credential and the door sent it (`0.4.2`, FR-27 §1)',
+    syncedA !== null && Number(syncedA.sent) > 0,
+    short({ sync: syncedA }, 480))
+  // **BOUNDED-WAITED, NOT SAMPLED ONCE** (measured in this pass): the engine answers `engine_unavailable: engine is not ready`
+  // for a beat after the sync's writes land, so a single immediate query would red a ROW about the door's authentication for a
+  // fact about the engine's own warm-up. The claim is "the query answers from the engine", so the row waits for that answer.
+  const queryA = await waitFor('query-answered', async () => {
+    const held = await appA.call('module:astrographer-gnosis.gnosis_query', { query: 'architecture', fresh: true })
+    const count = Array.isArray(held?.results) ? held.results.length : (Array.isArray(held?.items) ? held.items.length : 0)
+    return held?.status === 'answered' && count > 0 ? held : null
+  }, 30_000)
+  const resultCountA = Array.isArray(queryA?.results) ? queryA.results.length : (Array.isArray(queryA?.items) ? queryA.items.length : 0)
+  check('A3b: the QUERY answers from the host-spawned engine (`gnosis_query` → `status:\'answered\'` with results) — a second authenticated route, so the chain is not one lucky write',
+    queryA?.status === 'answered' && resultCountA > 0,
+    short({ query: { status: queryA?.status, engine: queryA?.engine, count: resultCountA }, provider: providerSource }, 360))
+  const factPageA = await appA.call('module:astrographer-gnosis.gnosis_fact_list', {})
+  check('A3c: the FACT READ answers a page (`gnosis_fact_list` → `status:\'answered\'` with `items`; an EMPTY page is an answer — a `401` is `engine-unavailable` before any page) — the third route',
+    factPageA?.status === 'answered' && Array.isArray(factPageA?.items),
+    short({ facts: { status: factPageA?.status, total: factPageA?.total, items: Array.isArray(factPageA?.items) ? factPageA.items.length : null, reason: factPageA?.reason } }, 360))
+  // **THE CONTROL: THE ENGINE STILL REQUIRES ITS TOKEN.** A bare request from OUTSIDE the app (no door, no capture) is `401`.
+  // Without this row A3a-c would pass just as well against an engine that had stopped requiring a credential — the opposite
+  // fact: the door's success must be the INJECTION, not an open port.
   const directA = await fetch(`http://127.0.0.1:${ENGINE_PORT}/documents`, { signal: AbortSignal.timeout(3_000) })
   const directBody = await directA.text()
-  // **THE ROW'S TEETH ARE THE TWO FACTS A FIX WOULD BREAK** (adversarial finding, this pass): the bare `401` measured OUTSIDE the
-  // app, and the DOOR's named refusal (`reason:'engine-unavailable'` + `engineCode:'unauthenticated'` from `gnosis_wiki_list`,
-  // the mirror's first ask). `gnosis_sync`'s `sent:0/mirrored:0` is recorded EVIDENCE, not a discriminator — the sync answers that
-  // shape on every failure path (a disabled service, an absent engine, a 401), so a row that hung its claim on it could not fail.
-  check('A3 (PARK, D-103 / FR-27): the DIRECT-spawn configuration cannot authenticate — the engine answers `401 unauthenticated` to a bare request AND the door NAMES the tier (`reason:\'engine-unavailable\'`, `engineCode:\'unauthenticated\'`), because the host captures the framed credential and injects it nowhere (`gnosis_sync` mirrors nothing: `sent:0`). GREEN only while that premise stands (a release that injects the token turns this row RED, and the override below is deleted)',
-    syncedA?.status === 'synced' && Number(syncedA?.sent ?? 0) === 0 && Number(syncedA?.mirrored ?? 0) === 0
-      && directA.status === 401 && /unauthenticated/.test(directBody)
-      && wikisA !== null && wikisA?.status === 'refused' && wikisA?.reason === 'engine-unavailable' && wikisA?.engineCode === 'unauthenticated',
-    short({ sync: { status: syncedA?.status, sent: syncedA?.sent, mirrored: syncedA?.mirrored, chunks: syncedA?.chunks }, direct: { status: directA.status, body: directBody }, wikis: wikisA }, 700))
+  check('A3d (CONTROL): the engine STILL requires the transport token — a bare `GET /documents` from outside the app answers `401 unauthenticated`, so A3a-c\'s greens are the host\'s INJECTION and not an open port',
+    directA.status === 401 && /unauthenticated/.test(directBody),
+    short({ status: directA.status, body: directBody }, 300))
+  // **THE CREDENTIAL NEVER LEAVES THE HOST** (FR-27 §1: "no event, no `state()`, no log line"). The supervisor's own output is
+  // the surface this battery can read from OUTSIDE the app, and the framed value appears in NO line of it: the capture is
+  // bounded and redacted BEFORE the log ring's first copy (`dist/main/main.mjs:39512`).
+  // **THE SCAN READS THE JOINED BUFFER AS WELL AS EACH LINE** (adversarial fix, this pass): the token is 64 characters, and a
+  // chunk boundary that splits it would leave two lines that each fail the pattern — a false GREEN on the one row whose subject is
+  // "the value never appears". Both readings must be empty for the row to pass.
+  const credentialLines = appA.stderr.filter((line) => /gnosis-server: transport token: [0-9a-f]{16,}/.test(line))
+  if (/gnosis-server: transport token: [0-9a-f]{16,}/.test(appA.stderr.join('\n'))) credentialLines.push('[the joined buffer]')
+  check('A3e: the captured credential appears in NO line of the app\'s own output (the framed value is redacted before the log ring\'s first copy) — the token is the host\'s, never a log entry',
+    credentialLines.length === 0,
+    short({ matched: credentialLines.slice(0, 2), lines: appA.stderr.length }, 300))
+  // **A6 — THE POLICY FILE IS THE SEED, READ ONCE AT BOOT** (`0.4.1`'s "live reload", unchanged by `0.4.2`; this row used to
+  // live in block B, and it measures the HOST, not the process the host happens to spawn). The release's reload is
+  // `refreshServicePolicy`, called from ONE place — the admin-gated `provident:services:policy` IPC handler — which no module
+  // can reach (a module source naming `window.provident` is refused `host-api-token`). There is NO watcher on
+  // `provident-services.json`: writing `enabled:false` into the standing file WHILE the engine runs changes nothing, and the
+  // DOOR states the SAME engine state before and after the edit (a real one, never the module's `Unreachable` fallback).
+  const standingA = serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)
+  const doorBeforeA = await waitFor('door-before', async () => {
+    const held = await appA.call('module:astrographer-gnosis.gnosis_status', {})
+    return typeof held?.engine?.state === 'string' && held.engine.state !== 'Unreachable' ? held : null
+  }, 20_000)
+  setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: false })
+  await sleep(4_000)
+  const reloadedA = pidA !== null && alive(pidA) && (await portOpen(ENGINE_PORT))
+  const doorAfterEditA = await appA.call('module:astrographer-gnosis.gnosis_status', {})
+  const stateBeforeA = doorBeforeA?.engine?.state ?? null
+  const stateAfterA = doorAfterEditA?.engine?.state ?? null
+  check('A6: the policy FILE is NOT watched — writing `enabled:false` into `provident-services.json` while the engine runs changes NOTHING in 4 s: the pid is alive, `/engine/status` still answers, and the DOOR states the SAME engine state before and after the edit. The file is the SEED, read once at boot; the live reload is the host\'s admin-gated IPC write and nothing else',
+    reloadedA === true && typeof stateBeforeA === 'string' && stateBeforeA !== 'Unreachable' && stateAfterA === stateBeforeA,
+    short({ pid: pidA, alive: pidA === null ? null : alive(pidA), port: reloadedA, stateBefore: stateBeforeA, stateAfter: stateAfterA, fileEntry: serviceEntryOf(PROFILE_DIR, MODULE, SERVICE) }, 480))
+  setServiceEntry(PROFILE_DIR, MODULE, SERVICE, standingA)
   // THE OPERATOR'S QUIT (A4): `Browser.close` over CDP — the app's own `app.quit()` path, so `will-quit` runs its stop.
   let quitA = null
   try { await quitViaCdp(CDP_PORT) } catch (error) { quitA = String(error?.message ?? error) }
@@ -281,97 +369,40 @@ let appA = null
     pidA !== null && stoppedA === true,
     short({ pid: pidA, alive: pidA === null ? null : alive(pidA), quit: quitA }))
 }
-
-// ---- B. THE PRODUCTION FORM: THE OPERATOR'S OVERRIDE PUTS THE TRANSPORT ADAPTER UNDER THE HOST -------------------------
-// B1: the SAME declaration and the SAME executor; the override replaces `command`/`args` with the app's adapter (the engine's
-// transport token has one consumer, the process that spawned it — until the host injects it, that process is the adapter).
-// **THE COMMAND IS ABSOLUTE AND RUNS WITHOUT A SHELL**: the adapter is a Node program, so the override names the NODE
-// INTERPRETER (this app's own) and the script as its first argument — never `node` from PATH, never a shell.
-const override = {
-  command: process.execPath,
-  args: [ADAPTER, '--port', String(ENGINE_PORT), '--engine-port=auto', '--store', STORE],
-  env: { PROVIDENT_EMBEDDINGS: 'ollama' },
-}
-const approvedB = await approveService({ profile: PROFILE_DIR, module: MODULE, service: SERVICE, override, grant: GRANT })
-check('B1a: the OVERRIDE is a field-wise operator edit of the SAME lifecycle — the HOST computes the digest over the EFFECTIVE config, so the approved digest differs from the declared one (an override is an approval, not a bypass)',
-  typeof approvedB.digest === 'string' && approvedB.digest !== approvedA.digest && serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)?.override?.command === process.execPath,
-  short({ declared: approvedA.digest, overridden: approvedB.digest, file: servicePolicyPath(PROFILE_DIR) }))
-let pidB = null
-let adapterB = null
+// ---- A5. THE QUIT INVERSE ON THE PATH THAT USED TO SKIP IT (D-104 / FR-27 §2) ------------------------------------------
+// `0.4.0`/`0.4.1` routed the stdio client-close arm through `app.exit(0)`, which runs NEITHER `before-quit` NOR `will-quit`, so
+// the supervisor's stop never ran and the engine the host had spawned was ORPHANED (measured `2026-12-20`: engine pid 2027182
+// alive with the app gone). `0.4.2` adds `stopServicesThenExit` (`src/main/quit.ts`) at both stdio arms and the fatal catch, so
+// the SAME act — closing the MCP client, no CDP quit, no signal — now stops the service FIRST and exits after it. This row is
+// the measurement the filing asked for, one level above the adapter's own inverse (`BRIDGE-ORPHAN-1`, D-107).
+let pidA5 = null
 {
-  const appB = await boot('override')
-  const adapters = await waitFor('adapter-process', () => (adapterProcesses().length > 0 ? adapterProcesses() : null), 25_000)
-  adapterB = adapters === null ? null : adapters[0].pid
-  const engines = await waitFor('engine-child', () => (engineProcesses().length > 0 ? engineProcesses() : null), 25_000)
-  pidB = engines === null ? null : engines[0].pid
-  const ready = await waitFor('adapter-ready', async () => ((await portOpen(ENGINE_PORT)) ? true : null), 20_000)
-  check('B1b: the HOST supervises the adapter (its pid) and the adapter supervises the engine (its pid, the adapter its parent) — ONE supervisor of record, the host',
-    adapterB !== null && pidB !== null && engines[0].ppid === adapterB && ready === true,
-    short({ adapter: adapterB, engine: pidB, engineParent: engines?.[0]?.ppid ?? null, port: ready }))
-  // B2: the app's own function — the corpus mirror and a query.
-  // B2: **THE SHIPPED CONFIGURATION'S AUTHENTICATED CHAIN** — the host spawned THIS adapter, the adapter read the engine's
-  // framed credential and injects it, and three calls that a `401` would refuse all answer. One row per LINK in the chain,
-  // because "the app works" is not a measurement:
-  //   B2a the MIRROR (`gnosis_sync`) sends the corpus and the engine keeps it;
-  //   B2b a QUERY (`/rag/query`) answers with results;
-  //   B2c a FACT READ (`/wikis/:id/facts`) answers a page — an EMPTY page is the honest answer for a wiki whose facts nothing
-  //       has written yet, and it is still proof: an unauthenticated read is refused `engine-unavailable` BEFORE any page.
-  const syncedB = await waitFor('sync-sent', async () => {
-    const held = await appB.call('module:astrographer-gnosis.gnosis_sync', {})
-    return held?.status === 'synced' && Number(held.sent) > 0 ? held : null
-  }, 30_000)
-  check('B2a: with the ADAPTER under the host `gnosis_sync` MIRRORS the corpus (documents SENT > 0) — the authenticated write chain, with no bridge started by any script',
-    syncedB !== null && Number(syncedB.sent) > 0,
-    short({ sync: syncedB }, 480))
-  const queryB = await appB.call('module:astrographer-gnosis.gnosis_query', { query: 'architecture', fresh: true })
-  const resultCount = Array.isArray(queryB?.results) ? queryB.results.length : (Array.isArray(queryB?.items) ? queryB.items.length : 0)
-  check('B2b: the QUERY answers from the engine (`gnosis_query` → `status:\'answered\'` with results) — a second authenticated route, so the chain is not one lucky write',
-    queryB?.status === 'answered' && resultCount > 0,
-    short({ query: { status: queryB?.status, engine: queryB?.engine, count: resultCount } }, 360))
-  const factPage = await appB.call('module:astrographer-gnosis.gnosis_fact_list', {})
-  check('B2c: the FACT READ answers a page (`gnosis_fact_list` → `status:\'answered\'` with `items`; empty is a page, a `401` is `engine-unavailable` and is NOT this shape) — the third route, on the wiki the mirror resolved',
-    factPage?.status === 'answered' && Array.isArray(factPage?.items),
-    short({ facts: { status: factPage?.status, total: factPage?.total, items: Array.isArray(factPage?.items) ? factPage.items.length : null, reason: factPage?.reason } }, 360))
-  // **B4 — THE POLICY FILE IS THE SEED, READ ONCE AT BOOT** (`0.4.1`'s "live reload", measured). The release's reload is
-  // `refreshServicePolicy` — called from ONE place, the admin-gated `provident:services:policy` IPC handler
-  // (`dist/main/main.mjs:55370`, gated at `:55347`), which no module can reach (a module source naming `window.provident` is
-  // refused `host-api-token`, `:37574`). There is NO watcher on `provident-services.json`: measured here by writing
-  // `enabled:false` into the standing file WHILE the adapter runs — nothing changes in 4 s (the pid is alive, the engine
-  // answers). The file takes effect at the NEXT boot (C1), and the app's own cache is therefore still the only path.
-  // **THE DOOR ARM IS A COMPARISON, NOT A PRESENCE CHECK** (adversarial finding, this pass): `gnosis_status` ALWAYS answers
-  // `{status:'answered', engine: …}` — the module's own reader falls back to `{state:'Unreachable', reason}` — so
-  // `engine !== undefined` was true for every possible answer, including a door that had gone `service-disabled`. The row now
-  // takes the engine's own word BEFORE the edit and requires the SAME word after it, and that the BEFORE word is a real one.
-  const standingB = serviceEntryOf(PROFILE_DIR, MODULE, SERVICE)
-  // the BEFORE state is BOUNDED-WAITED, not sampled once: a transient status-request failure would otherwise red the row
-  const doorBeforeB = await waitFor('door-before', async () => {
-    const held = await appB.call('module:astrographer-gnosis.gnosis_status', {})
-    return typeof held?.engine?.state === 'string' && held.engine.state !== 'Unreachable' ? held : null
-  }, 20_000)
-  setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: false })
-  await sleep(4_000)
-  const reloadedB = adapterB !== null && alive(adapterB) && (await portOpen(ENGINE_PORT))
-  const doorAfterEditB = await appB.call('module:astrographer-gnosis.gnosis_status', {})
-  const stateBeforeB = doorBeforeB?.engine?.state ?? null
-  const stateAfterB = doorAfterEditB?.engine?.state ?? null
-  check('B4: the policy FILE is NOT watched — writing `enabled:false` into `provident-services.json` while the adapter runs changes NOTHING in 4 s: the pid is alive, `/engine/status` still answers, and the DOOR states the SAME engine state before and after the edit (a real one, never the module\'s `Unreachable` fallback). `0.4.1`\'s live reload is the host\'s admin-gated IPC write and nothing else (`refreshServicePolicy` at `main.mjs:55370`, inside `provident:services:policy`, its role check at `:55348-55350`); a module cannot reach it (`host-api-token`, `:37574`) and our app has no IPC route of its own. The file is the SEED, read once at boot',
-    reloadedB === true && typeof stateBeforeB === 'string' && stateBeforeB !== 'Unreachable' && stateAfterB === stateBeforeB,
-    short({ adapter: adapterB, alive: adapterB === null ? null : alive(adapterB), port: reloadedB, stateBefore: stateBeforeB, stateAfter: stateAfterB, fileEntry: serviceEntryOf(PROFILE_DIR, MODULE, SERVICE) }, 480))
-  setServiceEntry(PROFILE_DIR, MODULE, SERVICE, standingB)
-  let quitB = null
-  try { await quitViaCdp(CDP_PORT) } catch (error) { quitB = String(error?.message ?? error) }
-  await sleep(1_000)
-  await appB.close()
-  const stoppedB = await waitGone([adapterB, pidB].filter((pid) => pid !== null))
-  check('B3: the app QUIT stops BOTH processes — the adapter (the host\'s service process) and the engine (its child) are gone',
-    adapterB !== null && pidB !== null && stoppedB === true,
-    short({ adapter: adapterB, adapterAlive: adapterB === null ? null : alive(adapterB), engine: pidB, engineAlive: pidB === null ? null : alive(pidB), quit: quitB }))
+  const appA5 = await boot('stdin-close')
+  const spawned5 = await waitFor('engine-process-stdin', () => (engineProcesses().length > 0 ? engineProcesses() : null), 25_000)
+  pidA5 = spawned5 === null ? null : spawned5[0].pid
+  const ready5 = spawned5 !== null && (await waitFor('engine-ready-stdin', async () => ((await portOpen(ENGINE_PORT)) ? true : null), 20_000)) === true
+  // THE CLIENT CLOSES: that is the whole act (the transport's stdin ends, the app answers it).
+  await appA5.close()
+  const gone5 = pidA5 === null ? false : await waitGone([pidA5], 20_000)
+  const portAfter5 = await portOpen(ENGINE_PORT)
+  check('A5 (FR-27 §2 / the D-104 inverse): closing the MCP client — the stdio disconnect that used to `app.exit(0)` and skip `will-quit` — STOPS the host-spawned engine: the pid measured before the close is GONE after it, and `/engine/status` no longer answers. No orphan, and no adapter to hide one',
+    pidA5 !== null && ready5 === true && gone5 === true && portAfter5 === false,
+    short({ pid: pidA5, ready: ready5, alive: pidA5 === null ? null : alive(pidA5), port: portAfter5 }, 320))
 }
+
+// ---- B. RETIRED: THE ADAPTER IS NO LONGER THE PRODUCTION FORM ---------------------------------------------------------
+// Block B measured the OPERATOR'S FIELD-WISE OVERRIDE (command = this app's interpreter, args = scripts/gnosis-bridge.mjs)
+// and its authenticated chain — the shipped form while the host captured the credential and injected it nowhere (D-103).
+// With 0.4.2's `capture` member the DECLARED form authenticates (block A), so the override is deleted and B measures nothing
+// the app ships: an operator override is still SUPPORTED (the release's own escape, field-wise over the same declaration),
+// but it is no longer this deployment's transport, and a battery that kept measuring it would be measuring a retired shape.
+// The adapter STAYS in the repo as a TEST-ONLY transport (verify:gnosis-live boots it for the batch arm, verify:gnosis-unit
+// drives its inverse rows BRIDGE-STOP-1/BRIDGE-ORPHAN-1), and its own parent-death guard (D-107) is unchanged.
 
 // ---- C. `0.4.1`'s TWO CLAIMS, MEASURED --------------------------------------------------------------------------------
 // C1: the file's only path is the NEXT boot. `enabled:false` was restored to `true` above; here it is written again and the
 // app is BOOTED with it — the door answers `service-disabled` and no process exists, which is what makes B4's negative a
-// claim about the SEED and not about an ignored file.
+// claim about the SEED and not about an ignored file (A6 measured the seed in-session).
 setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: false })
 {
   const appC = await boot('disabled')
@@ -380,7 +411,7 @@ setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: false })
     return held?.reason === 'service-disabled' ? held : null
   }, 20_000)
   const runningC = ownedByThisProfile([...engineProcesses(), ...adapterProcesses()]).length
-  check('C1: `enabled:false` in the file is honoured by the NEXT boot — the door answers `service-disabled` (`main.mjs:39761`) and NO adapter or engine exists. Together with B4 this pins the semantics `0.4.1` actually ships: the FILE is a boot-time seed, the IPC is the live reload',
+  check('C1: `enabled:false` in the file is honoured by the NEXT boot — the door answers `service-disabled` (`main.mjs:39853`) and NO adapter or engine exists. Together with A6 this pins the semantics the release actually ships: the FILE is a boot-time seed, the IPC is the live reload',
     disabledC !== null && disabledC?.status === 'refused' && runningC === 0,
     short({ door: { status: disabledC?.status, reason: disabledC?.reason }, processes: runningC, entry: serviceEntryOf(PROFILE_DIR, MODULE, SERVICE) }, 420))
   await appC.close()
@@ -408,6 +439,19 @@ setServiceEntry(PROFILE_DIR, MODULE, SERVICE, { enabled: true })
   check('C2: the HOST emits exactly FOUR service events (`service-ready`/`service-exited`/`service-stopped`/`service-refused`) and NO policy/approval-named event — and the live RELOAD announces itself through the EXISTING `service-stopped` (a running child is stopped un-quietly, then `service-ready`/`service-refused` follow the restart), the events this module ALREADY subscribes to. So there is no NEW event to wire and no policy-named one to wait for: this app\'s policy path (`workspace.policy`, this app\'s OWN record, asked over the bus per prepare) is untouched by a service-policy write',
     emitted.join(',') === EXPECTED.join(',') && policyEvent === null && reloadQuietOnlyWhenNeverRan && stoppedEmittedUnquiet,
     short({ emitted, policyEvent: policyEvent === null ? null : policyEvent[0], reloadQuietOnlyWhenNeverRan, stoppedEmittedUnquiet }, 420))
+}
+
+// THE BATTERY'S OWN PROVIDER IS STOPPED — a fixture the battery started must not outlive it (the D-107 lesson one level down).
+if (providerChild !== null) {
+  try { providerChild.kill('SIGTERM') } catch { /* gone */ }
+  const gone = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), 5_000)
+    providerChild.once('exit', () => { clearTimeout(timer); resolve(true) })
+  })
+  if (!gone) { try { providerChild.kill('SIGKILL') } catch { /* gone */ } }
+  check('A7: the battery\'s own embedding fixture was STOPPED — the provider process it started on ' + PROVIDER_URL + ' is gone before the verdict, so no later leg inherits a port it did not declare',
+    providerSource !== 'stub' || gone === true,
+    short({ provider: providerSource, gone }))
 }
 
 console.log(failures.length === 0

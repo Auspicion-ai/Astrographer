@@ -3109,6 +3109,23 @@ const manifest: AppModuleManifest = {
     //   · `cwd` is the closed `userData` token, so the engine's store lands inside the app's own profile;
     //   · `ready` is an HTTP probe on the engine's one UNAUTHENTICATED route (`/engine/status` is exempt from the transport
     //     token, `src/auth.rs`), 15 s bounded: expiry is a named refusal (`service-not-ready`), never a hang;
+    //   · **THE CREDENTIAL IS `capture`, AND ON THIS DECLARATION IT IS THE DEPLOYMENT'S MEMBER, NOT THE MANIFEST'S**
+    //     (`provident-electron@0.4.2`, FR-27 §1's `capture` member — `D-605`). The engine prints
+    //     `gnosis-server: transport token: <hex>` on its framed stdout line BEFORE it binds and requires it on every route but
+    //     `/engine/status`; `0.4.0`/`0.4.1` captured that line for REDACTION only, so the host spawned a service it could not
+    //     call (D-103) and this deployment shipped the operator's ADAPTER override instead. `0.4.2` reads the same line through
+    //     `capture:{from:'stdout', prefix, expect?, header, scheme?, maxChars?}` — a PERMANENT observer armed at every start,
+    //     INDEPENDENT of `ready` — and the door sends `header: scheme + ' ' + value` unless an operator `auth` stands (which
+    //     still WINS). The value never reaches an event, a `state()`, a `status()` row or a log line, and a request before the
+    //     frame arrives is `service-auth-unavailable` rather than an unauthenticated call. So the DIRECT SPAWN below is the
+    //     production form (the adapter override is DELETED), and the capture lives in the operator's field-wise override:
+    //     `provident-services.json`'s `services['astrographer-gnosis'].gnosis.override.capture` (written by
+    //     `scripts/lib.mjs`'s `approveService`, and the approval digest covers it). **WHY NOT HERE — MEASURED:** a capture in
+    //     the MANIFEST makes the release refuse EVERY operator redirect of the same service (`capture.mode`, DEFECTS D-116),
+    //     and this app's live engine battery depends on that escape (`verify:gnosis` points the same declaration at its own
+    //     bridge with `mode:'remote'` so each run gets a fresh engine store). The trade is stated, not hidden: the manifest is
+    //     the engine's DECLARATION, the deployment's file is the CREDENTIAL's, and the day the dev bridge retires (the
+    //     release's own "consumer adoption" item) the capture moves up here and D-116 goes away;
     //   · `stop:'sigterm'` with the host's 5 s grace and `SIGKILL` after, and a bounded `restart` (two attempts, 500 ms apart).
     // The operator still ENABLES it (`provident-services.json`, `enabled` + the approved effective-config digest): a module
     // install is not consent, and a service nobody enabled does not start (`service-disabled` at every call).
@@ -3120,6 +3137,19 @@ const manifest: AppModuleManifest = {
         command: '~/.cache/gnosis-local/target/debug/gnosis-server',
         args: ['--port', '3788'],
         cwd: 'userData',
+        // **THE ENGINE'S EMBEDDING PROVIDER IS THE OPERATOR'S SERVICE, AND THE DECLARATION NAMES IT** (measured while adopting
+        // the direct spawn): the engine reads `GNOSIS_SERVER_OLLAMA_URL`/`_MODEL`/`_TIMEOUT_MS` at boot and its own state is
+        // the projection of the probe — ABSENT is `Unavailable` (every query refuses `engine_unavailable`, which is what the
+        // direct spawn did before this member existed), UNREACHABLE is `Degraded`, REACHABLE is `Ready`; the engine's QUERY
+        // route requires READY, so this member is what makes a query answer at all. With a local Ollama serving
+        // `embeddinggemma-2:270m` the engine is Ready; without one it says so on `/engine/status` — never silently unusable. The
+        // timeout is bounded because the provider probe runs BEFORE the engine prints its transport token (D-43), and the
+        // host's readiness gate is 15 s.
+        env: {
+          GNOSIS_SERVER_OLLAMA_URL: 'http://127.0.0.1:11434',
+          GNOSIS_SERVER_OLLAMA_MODEL: 'embeddinggemma-2:270m',
+          GNOSIS_SERVER_OLLAMA_TIMEOUT_MS: '5000',
+        },
         ready: { probe: 'http', path: '/engine/status', timeoutMs: 15000 },
         stop: 'sigterm',
         restart: { max: 2, backoffMs: 500 },

@@ -798,22 +798,50 @@ async function main() {
 
     // The workspace family (D-466): a valid top-K is written through the module's own shape
     // constraint; an invalid one is refused by the store and the previous value stands.
+    // **D-112 FIXED HERE: THE TOP-K ROWS OWN THEIR CORPUS.** The four rows below (this one through the store-listener row) used
+    // to search for **`document`** against whatever the ~900 rows above had left in the corpus. That is order/state dependent,
+    // and it failed exactly that way: RED on one fresh-profile run (`count:"2 results for \"document\""` — the top-K limited
+    // NOTHING because only two documents matched at that instant) and GREEN on the identical retry with no code change. The
+    // rows now create their OWN five documents carrying a needle no seed document has, assert the counts that fixture produces,
+    // and delete it at the end — so a wiped profile and a repeat run agree by construction. **NOTHING IS RELAXED**: the counts
+    // are exact (`0`, `5`, `2 of 5`, `5`, `2 of 5`, `0`), and each one is a fact about documents this section made.
+    const TOPK_NEEDLE = 'topkprobe'
+    const TOPK_FIXTURE = 5
+    const topkFixtureIds = []
+    const topkCount = (html) => (new RegExp(`id="search-count"[^>]*>([^<]*)`).exec(html) ?? ['', ''])[1].trim()
+    await dispatch('search-input', 'input', [TOPK_NEEDLE])
+    const needleBefore = await waitFor('topk-needle-before', (html) => new RegExp(`id="search-count"[^>]*>\\s*0 results for "${TOPK_NEEDLE}"`).test(html))
+    check('D-112a: the top-K rows own their corpus — BEFORE the fixture exists the search for its needle (`' + TOPK_NEEDLE + '`) answers EXACTLY `0 results for "' + TOPK_NEEDLE + '"`, so every count below is the fixture\'s and no seed or earlier row can move it',
+      topkCount(needleBefore) === `0 results for "${TOPK_NEEDLE}"`, JSON.stringify({ count: topkCount(needleBefore) }).slice(0, 240))
+    for (let index = 0; index < TOPK_FIXTURE; index += 1) {
+      const made = textOf(await client.callTool({ name: 'module:astrographer-corpus.create_document', arguments: { title: `Top-K Probe ${index + 1}`, folder: 'Drafts' } }))
+      await client.callTool({ name: 'module:astrographer-corpus.edit_set_content', arguments: { documentId: made.document.id, body: `# Top-K Probe ${index + 1}\nthe ${TOPK_NEEDLE} row ${index + 1}` } })
+      topkFixtureIds.push(made.document.id)
+    }
+    // **THE PANE ASKS AGAIN** (measured in this pass's gate): the search pane queries on ITS OWN dispatch, not on a corpus
+    // event, so a fixture created while the query stands moves no count until the input is driven again — the wait alone
+    // timed out on a pane that had never re-asked. Re-dispatching the SAME query is the pane's own path (the rows above drive it
+    // that way too), and the count is still the claim.
+    await dispatch('search-input', 'input', [TOPK_NEEDLE])
+    const fixtureView = await waitFor('topk-fixture', (html) => new RegExp(`id="search-count"[^>]*>\\s*${TOPK_FIXTURE} results for "${TOPK_NEEDLE}"`).test(html))
+    check('D-112b: the fixture is exactly FIVE documents — the search answers `' + TOPK_FIXTURE + ' results for "' + TOPK_NEEDLE + '"` (the number the rows below assert, measured on the fixture rather than inherited from the suite\'s history)',
+      topkCount(fixtureView) === `${TOPK_FIXTURE} results for "${TOPK_NEEDLE}"`, JSON.stringify({ count: topkCount(fixtureView) }).slice(0, 240))
     await dispatch('search-topk', 'input', ['2'])
     const topkView = await waitFor('topk', (html) => html.includes('limit 2'))
     check('a valid top-K writes the workspace family', topkView.includes('limit 2'), topkView.slice(0, 200))
-    await dispatch('search-input', 'input', ['document'])
-    const limitedView = await waitFor('topk-search', (html) => /id="search-count"[^>]*>\s*2 of \d+ results/.test(html))
-    check('the stored top-K limits the result rows', /2 of \d+ results for "document"/.test(limitedView),
-      JSON.stringify({ count: (/id="search-count"[^>]*>([^<]*)/.exec(limitedView) ?? ['', ''])[1], status: (/id="search-status"[^>]*>([^<]*)/.exec(limitedView) ?? ['', ''])[1], mode: (/id="search-mode-text"[^>]*>([^<]*)/.exec(limitedView) ?? ['', ''])[1] }).slice(0, 240))
+    await dispatch('search-input', 'input', [TOPK_NEEDLE])
+    const limitedView = await waitFor('topk-search', (html) => new RegExp(`id="search-count"[^>]*>\\s*2 of ${TOPK_FIXTURE} results for "${TOPK_NEEDLE}"`).test(html))
+    check('the stored top-K limits the result rows', topkCount(limitedView) === `2 of ${TOPK_FIXTURE} results for "${TOPK_NEEDLE}"`,
+      JSON.stringify({ count: topkCount(limitedView), status: rowText(limitedView, 'search-status'), mode: rowText(limitedView, 'search-mode-text') }).slice(0, 240))
     await dispatch('search-topk', 'input', ['0'])
     const refusedTopK = await waitFor('topk-refused', (html) => html.includes('must be a number from 1 to 50'))
     check('the shape constraint refuses an invalid top-K', refusedTopK.includes('must be a number from 1 to 50'), refusedTopK.slice(0, 240))
-    check('the refused write leaves the previous top-K in force', /2 of \d+ results for "document"/.test(refusedTopK), refusedTopK.slice(0, 240))
+    check('the refused write leaves the previous top-K in force', topkCount(refusedTopK) === `2 of ${TOPK_FIXTURE} results for "${TOPK_NEEDLE}"`, topkCount(refusedTopK).slice(0, 240))
     await dispatch('search-reset', 'click')
     const resetView = await waitFor('settings-reset', (html) => html.includes('reset to 10'))
     check('reset restores the repair default', resetView.includes('reset to 10'), resetView.slice(0, 200))
-    const resetCount = await waitFor('settings-reset-count', (html) => /id="search-count"[^>]*>\s*3 results/.test(html))
-    check('the reset default applies to the rows', /3 results for "document"/.test(resetCount), resetCount.slice(0, 200))
+    const resetCount = await waitFor('settings-reset-count', (html) => new RegExp(`id="search-count"[^>]*>\\s*${TOPK_FIXTURE} results for "${TOPK_NEEDLE}"`).test(html))
+    check('the reset default applies to the rows', topkCount(resetCount) === `${TOPK_FIXTURE} results for "${TOPK_NEEDLE}"`, topkCount(resetCount).slice(0, 200))
 
     // D-469: the agent's data write follows the root (omitted host) and reaches a module+agent
     // family, where the module's own shape constraint still judges it.
@@ -821,12 +849,20 @@ async function main() {
     check('an agent write commits to the module+agent family', agentWrite.status === 'committed', JSON.stringify(agentWrite).slice(0, 240))
     const agentRead = textOf(await client.callTool({ name: 'provident.data.read', arguments: { path: ['workspace'] } }))
     check('the realm holds the agent-written value', agentRead.value?.topK?.value === 2, JSON.stringify(agentRead).slice(0, 240))
-    const agentUi = await waitFor('agent-ui', (html) => /id="search-count"[^>]*>\s*2 of 3 results/.test(html))
-    check('the store listener repaints the UI on the agent write', /2 of 3 results/.test(agentUi), agentUi.slice(0, 200))
+    const agentUi = await waitFor('agent-ui', (html) => new RegExp(`id="search-count"[^>]*>\\s*2 of ${TOPK_FIXTURE} results for "${TOPK_NEEDLE}"`).test(html))
+    check('the store listener repaints the UI on the agent write', topkCount(agentUi) === `2 of ${TOPK_FIXTURE} results for "${TOPK_NEEDLE}"`, topkCount(agentUi).slice(0, 200))
     const agentBad = textOf(await client.callTool({ name: 'provident.data.write', arguments: { path: ['workspace'], value: { topK: 0 }, tier: 'file' } }))
     check('the shape constraint judges the agent write too', agentBad.status === 'refused' && String(agentBad.message).includes('must be a number from 1 to 50'), JSON.stringify(agentBad).slice(0, 240))
     const agentStill = textOf(await client.callTool({ name: 'provident.data.read', arguments: { path: ['workspace'] } }))
     check('the refused agent write left the previous value', agentStill.value?.topK?.value === 2, JSON.stringify(agentStill).slice(0, 200))
+    // **D-112's OTHER HALF: THE FIXTURE IS REMOVED, AND THE REMOVAL IS MEASURED.** A section that left five documents behind
+    // would move every later row's corpus counts — the same drift one section over — so the fixture is deleted and the needle
+    // answers zero again.
+    for (const documentId of topkFixtureIds) await client.callTool({ name: 'module:astrographer-corpus.delete_document', arguments: { documentId } })
+    await dispatch('search-input', 'input', [TOPK_NEEDLE])
+    const needleAfter = await waitFor('topk-needle-after', (html) => new RegExp(`id="search-count"[^>]*>\\s*0 results for "${TOPK_NEEDLE}"`).test(html))
+    check('D-112c: the fixture is REMOVED — the five documents this section created are deleted and the needle answers `0 results` again, so no later row inherits this section\'s corpus (the same ownership rule, applied to the cleanup)',
+      topkCount(needleAfter) === `0 results for "${TOPK_NEEDLE}"`, topkCount(needleAfter).slice(0, 200))
     const privateWrite = textOf(await client.callTool({ name: 'provident.data.write', arguments: { path: ['private'], value: { x: 1 }, tier: 'file' } }))
     check('a module-only family refuses the agent write', privateWrite.status === 'refused' && privateWrite.reason === 'read-only', JSON.stringify(privateWrite).slice(0, 240))
 
