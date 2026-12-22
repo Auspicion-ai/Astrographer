@@ -3,7 +3,8 @@
 **Status: CONSUMED (`provident-electron@0.4.2`, adopted `2026-12-22`).** `0.4.2` ships shape **(a)**, the least surface this
 request named: `src/renderer/renderer.ts`'s `driveLayoutRegions` writes a module-level monotonic `layoutPaintTurn` as
 `data-tile-layout="<n>"` on `APP_ROOT_ID` (`app-surface`) at the ENTRY of the drive, before any idempotent write
-(`dist/renderer/renderer.js:29125-29134`). A turn the caller's version gate skips moves nothing, and a module re-mint does not
+(`dist/renderer/renderer.js:29125-29134` on the `0.4.2` bundle that landed it; `0.4.3` carries the same block at `:29154-29165`). A
+ turn the caller's version gate skips moves nothing, and a module re-mint does not
 reset the counter. The property is read through the EXISTING rendered markup — no event, no widened read, no new MCP surface.
 
 **The park in this app is therefore OVER, and it went RED by design first.** `verify:display-state`'s `P30-C2` was a NAMED PARK

@@ -19,8 +19,9 @@
 // closing the page took the app down in 679 ms and ran `will-quit`), WAITS for the CDP port to stop answering with a CONNECTION
 // REFUSAL (a timeout is a wedged app, never "gone"), kills the BROWSER pid it read at connect when that process is still alive,
 // and exits explicitly. The second pass boots on the SAME (un-wiped) profile and re-runs the layout/tab rows
-// (`P30-C1..C4`, including the FR-28 PAINT RECEIPT rows `P30-C2a`/`P30-C2` — `0.4.2`'s `data-tile-layout`, so D-110's park is
-// over and "every paint" is measured rather than inferred) — the caret rows run on the fresh boot only, and say why (DEFECTS
+// (`P30-C1..C4`, including the FR-28 PAINT RECEIPT rows `P30-C2a`/`P30-C2`/`P30-C2c` — `0.4.2`'s `data-tile-layout`, so D-110's park is
+// over and "every paint" is measured rather than inferred; `P30-C2c`'s companion negative was corrected on `2026-12-22`, D-119) — the
+// caret rows run on the fresh boot only, and say why (DEFECTS
 // D-109). `P30-C0` (twice) and `P30-C5`/`P30-C6` are that measurement: the ports are free at each boot, the previous app is
 // GONE, and the second pass's browser is a DIFFERENT process.
 import { sdkImport, electronBinary, ROOT, ensureProfileGrant, guardChild, declareCapabilities, perRunToken, authHeaders } from './lib.mjs'
@@ -450,11 +451,12 @@ async function runPass(tag, fresh) {
     // idempotent (the stage's basis is a PINNED pane size, so a re-write at every width wrote the same value) and the witness the
     // row used — the stage's geometry — could not move, so "a paint HAPPENED" was not observable. `0.4.2` writes
     // `data-tile-layout="<n>"` on the app root (`#app-surface`) at the ENTRY of every admitted layout drive
-    // (`dist/renderer/renderer.js:29125-29134`). The park is OVER, and the receipt also SETTLES the trigger question D-110 left
-    // open, by measurement rather than inference: a device-metrics override and a synthetic `resize` both leave the turn
-    // UNCHANGED (so D-110's "the override does not re-drive the layout" was right) — while the OPERATOR'S OWN layout act, a
-    // ZONE-SIZE write through the preload's `view.commitZones` (the member the gutter's drag commits through), advances it every
-    // time. That is the trigger this row uses.
+    // (`dist/renderer/renderer.js:29154-29165` on `0.4.3`, `:29125-29134` on `0.4.2`). The park is OVER. **THE TRIGGER QUESTION THIS
+    // ROW ANSWERS IS THE OPERATOR'S OWN ACT, NOT A NEGATIVE ABOUT THE INSTRUMENT'S** — and the negative it used to carry was
+    // WRONG (D-119): a device-metrics override and a synthetic `resize` each advance the turn by one on a settled app, on BOTH
+    // bundles. What is still true, and is why this row forces the drive with a ZONE-SIZE write through the preload's
+    // `view.commitZones` (the member the gutter's drag commits through), is that this is a PERSON's layout act — the drive a
+    // consumer can produce on the app's own terms — while a viewport override is the instrument's.
     const pageBox = (id) => evaluate(`(() => {
       const el = document.getElementById(${JSON.stringify(id)})
       if (el === null) return null
@@ -502,22 +504,39 @@ async function runPass(tag, fresh) {
       paintSamples.every((sample) => /"status":"committed"/.test(sample.committed) && Number.isInteger(sample.before) && Number.isInteger(sample.after) && sample.after > sample.before
         && sample.page !== null && sample.page.display !== 'none' && sample.page.rects > 0 && sample.page.height > 0),
       JSON.stringify(paintSamples.map((sample) => ({ step: sample.step, size: sample.size, committed: sample.committed, before: sample.before, after: sample.after, page: sample.page }))).slice(0, 760))
-    // **THE NEGATIVE THAT KEEPS THE TRIGGER HONEST** (measured with the receipt, the only instrument that can see it): the TWO
-    // triggers D-110 tried — a device-metrics override and a synthetic `resize` — leave the turn UNCHANGED (`n` → `n`), so a row
-    // that borrowed either as its "paint" would be measuring nothing. That is D-110's inference turned into a measurement in the
-    // direction that matters, and it is why the row above forces the drive through the operator's own layout act.
-    const beforeNegatives = await paintReceipt()
+    // **THE TRIGGER D-110 CALLED INERT IS A TRIGGER — MEASURED, AND THE ROW SAYS SO (D-119).** `P30-C2c` used to assert the
+    // opposite ("a device-metrics override and a synthetic `resize` both leave the receipt UNCHANGED"), and that reading was
+    // wrong: on a SETTLED app (the receipt unchanged across five samples spanning 1.5 s, so no drive can be pending) BOTH
+    // bundles advance the turn by EXACTLY ONE per viewport change — a metrics override `n → n+1`, its CLEAR `n+1 → n+2`, a bare
+    // synthetic `resize` `n+2 → n+3` — measured on the installed `0.4.3` AND on an otherwise identical app carrying `0.4.2`'s
+    // renderer (`8e5cac59…`), which is why this is OUR row's defect and NOT a behaviour change in the release. The row's job
+    // survives its correction: what it now asserts is that the viewport IS a drive (so no row may call it a no-op) while the
+    // row above keeps using the OPERATOR'S OWN act, because a zone-size write is a person's layout change and a viewport
+    // override is the instrument's.
+    const settledTurn = async (label) => {
+      const samples = []
+      for (let attempt = 0; attempt < 6; attempt += 1) { samples.push(await paintReceipt()); await sleep(250) }
+      const turns = samples.map((sample) => (sample === null ? null : sample.turn))
+      return { label, turns, stable: turns.every((turn) => turn !== null && turn === turns[0]), turn: turns[turns.length - 1] }
+    }
+    const beforeNegatives = await settledTurn('before')
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 700, deviceScaleFactor: 1, mobile: false })
     await sleep(900)
     const afterMetrics = await paintReceipt()
     await send('Emulation.clearDeviceMetricsOverride')
+    await sleep(600)
+    const afterClear = await paintReceipt()
     await evaluate(`(() => { window.dispatchEvent(new Event('resize')); return true })()`)
     await sleep(900)
     const afterSynthetic = await paintReceipt()
-    check('P30-C2c (the triggers D-110 named, re-measured): a device-metrics override and a synthetic `resize` both leave the receipt UNCHANGED (`n` → `n`) — neither runs the layout drive, which is exactly why the row above forces a real one (a zone-size write) instead of borrowing a call that paints nothing',
-      beforeNegatives !== null && afterMetrics !== null && afterSynthetic !== null
-        && afterMetrics.turn === beforeNegatives.turn && afterSynthetic.turn === beforeNegatives.turn,
-      JSON.stringify({ before: beforeNegatives?.turn ?? null, metrics: afterMetrics?.turn ?? null, synthetic: afterSynthetic?.turn ?? null }).slice(0, 240))
+    const widened = await evaluate(`window.innerWidth`)
+    check('P30-C2c (the trigger D-110 called INERT is a TRIGGER — corrected by measurement, D-119): from a SETTLED baseline (the receipt agrees across five samples over 1.5 s, so nothing is pending) a device-metrics override, its CLEAR and a bare synthetic `resize` each ADVANCE the turn by exactly one — `n → n+1 → n+2 → n+3` — on the installed `0.4.3` AND on the same app with `0.4.2`\'s renderer, so a viewport change IS a layout drive and the old `n → n` claim was this row\'s error, not the release\'s behaviour',
+      beforeNegatives.turn !== null && beforeNegatives.stable === true
+        && afterMetrics !== null && afterClear !== null && afterSynthetic !== null
+        && afterMetrics.turn === beforeNegatives.turn + 1
+        && afterClear.turn === beforeNegatives.turn + 2
+        && afterSynthetic.turn === beforeNegatives.turn + 3,
+      JSON.stringify({ settled: beforeNegatives, metrics: afterMetrics?.turn ?? null, clear: afterClear?.turn ?? null, synthetic: afterSynthetic?.turn ?? null, widened }).slice(0, 400))
     // **THE STATIC HALF OF THE SAME RULE** — what the drive LAST wrote, read in ONE pass: the document page is `display: block`
     // (it has an active row) and the page no row shows as active is `display: none`. That is the per-PAGE rule (`pageActivesOf`) as
     // the drive's own output states it, and it is the half this deployment can assert today.

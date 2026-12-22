@@ -1,3 +1,79 @@
+## HUNDRED-AND-FIFTY-NINTH UPDATE — **`provident-electron@0.4.3` ADOPTED: the zone PREVIEW moves the REMAINDER, so the handle follows the pointer and the release no longer snaps — and the consumer half is THREE MID-GESTURE ROWS that were RED on `0.4.2` first; the pass's sharpest finding turned out to be OUR OWN row, not the release (D-119)** (2026-12-22)
+
+**The pass.** `provident-electron` **0.4.2 → 0.4.3** (`^0.4.3`; `npm i`; `npm run deploy`). Nothing in the package was patched. This
+is a ONE-BEHAVIOUR release (`D-609`): the zone-resize PREVIEW now moves the stage/arrangement remainder by the same delta as the
+zone, so a `right`/`bottom` handle follows the pointer instead of growing its zone off-window while the OPPOSITE zone gives the
+delta and the release snaps. It adds **no field, no word and no attribute**, and the consumer's work is a ROW SET plus one
+correction to a row this app already trusted (`D-119`).
+
+**1. THE PROVENANCE (both hashes).** `npm pack provident-electron@0.4.3` → **`ec05c21aa22afcdbdd2a428f95b4ee79454297913696db87010e31e92c3d7e8d`**,
+**25 entries**; `npm pack --ignore-scripts` of the foundation tree at HEAD **`7cff6eee`** → **the same sha256 and the same 25
+entries** (`cmp` of the two tarballs: identical; `diff` of the two `tar tzf` listings: empty). **There is NO one-file delta this
+time**, and the reason is worth recording because it is a PROCESS observation and not a clean release: the published tarball's
+README still reads *"the current release is **`0.4.2`**"* and *"the tree carries `0.4.3` (prepared, unpublished)"*, and
+`strata/records/foundation-043-publication.md` does not exist yet — the tree has not made its post-publish reading commit, so HEAD
+**is** the published commit and there is nothing for the pack to differ from. (`0.4.2`'s precedent — the registry's README being the
+tagged commit's while the tree's HEAD had the post-publish rewrite — is what to expect once that record lands.) **`files` still
+carries `docs/guides`** (`auth.md`, `forking.md`, `modules.md`, `services.md`) beside `dist`, `README.md` and `LICENSE`. `npm i`
+installed 0.4.3; `npm run deploy` printed **`[deploy] artifact source: the published package (…/node_modules/provident-electron/dist)`**
+and the composed `runtime/main/main.mjs` is **byte-identical** to the package's `dist/main/main.mjs` (`cfae3283…`) and carries
+`version: "0.4.3"`; `runtime/renderer/renderer.js` is the package's too (`53390e06…`), and the composed
+`runtime/node_modules/provident-electron` states `0.4.3`.
+
+**2. WHAT THE RELEASE IS, FILE BY FILE (so "it changed behaviour we depend on" is a measured question and not a worry).** The
+`0.4.2` → `0.4.3` diff of the tarball is: **`dist/renderer/renderer.js` — ONE hunk**, `zonePreviewOf`, which now also writes the
+remainder's basis (`:25436-25480`; the stage/arrangement `flex: 0 0 <current − delta>px` at `:25476`/`:25478`, the zone's own size
+at `:25480`, with the authored `1 1 0` fallback for a layout-less realm) — plus **the version literal** at
+`dist/main/main.mjs:34268`, `battery-host.mjs:34114`, `standalone.mjs:34117`. Nothing else. **Consequence for every open item:** the
+main bundle's `file:line` are unchanged, so **D-113** (the admin-gated status read, `:55461`), **D-114** (the boot-time-snapshot
+policy write, `:55476`/`:55480`) and **D-116** (`<name>:capture.mode`, `:39194-39196`) were RE-READ on the installed bundle and
+hold; `D-115` is about our own transport. **`0.4.3` closes NONE of them.** The only thing it moves is the receipt's own line
+(`:29125-29134` → `:29154-29165`), which five documents cited — corrected in-pass.
+
+**3. THE CONSUMER HALF: THREE MID-GESTURE ROWS, RED FIRST (`D-609`'s owed "row re-grain").** The release's own record says the
+consumer's adoption is owed; the defect is a property of the GESTURE and the SETTLED boxes agree in both releases, so the rows read
+the boxes WHILE the preview — not the delivery — is what the layout shows. `scripts/verify-panes-live.mjs` gained
+**`PANES-ZR-0`** (left), **`PANES-ZR-1`** (right) and **`PANES-ZR-2`** (bottom): press the strip, move the pointer 40 px along its
+axis, wait (bounded, 12 × 100 ms) until the strip is on the pointer **with the button still down**, release, and require the strip
+tracked the pointer, the stage/arrangement gave the same 40 px, the OPPOSITE zone stood still (±2), and the release moved nothing
+(±4); the operator's standing size is written back through `view.commitZones`. **Run on `0.4.2` FIRST** (one run, standing zones
+left 180 / right 90 / top 140 / bottom 60, stage `0 0 682px`, arrangement `0 0 456px`): left strip **+12 of 40**, stage **±0**,
+opposite **−12**; right strip **+23**, stage **±0**, opposite **−23**; bottom strip **+17**, arrangement **±0**, opposite (top)
+**−23** — and each release then jumped the strip to the pointer with the remainder finally giving the full 40. **On `0.4.3` all
+three are green with the strip EXACTLY on the pointer** (`227`/`843`/`613`), the remainder giving the delta and the opposite zone
+standing. The y row's precondition (the arrangement above its `min-height` floor) is **read off the element** and printed, not
+copied from the plan. **`D-118`** records what the release record's narrowing gets wrong: it calls the left/top axis *"correct"*,
+and measured mid-gesture the left strip is the same defect one lag behind — the axis changes only how VISIBLE it is, because
+`zonePreviewOf` had exactly one write for all four strips (documentation-only ask; no code change).
+
+**4. THE PASS'S REAL FINDING IS OUR OWN ROW — `D-119`, and it is the reason the first gate was red.** The display legs red'd
+`P30-C2c` on **all four** boots (`{"before":22,"metrics":23,"synthetic":24}`, identical — so neither load nor a flake). That row
+asserted *"a device-metrics override and a synthetic `resize` both leave the receipt UNCHANGED (`n` → `n`)"*, i.e. D-110's negative.
+**It is FALSE on both bundles**, and the control that settles it is the same app carrying the other bundle's renderer: from a
+SETTLED baseline (five receipt samples over 1.5 s, all equal, so nothing is pending) every viewport change is exactly ONE layout
+drive — `0.4.3`: `18 → 19` (metrics) → `20` (clear) → `21` (synthetic `resize`) → `22` (the control's zone write); `0.4.2`'s
+renderer: `2 → 3 → 4 → 5 → 6`. **So the release did NOT change a behaviour we depend on; the row had been green on a coincidence.**
+The corrected `P30-C2c` takes the settled baseline, asserts the advance, and prints the settled samples and `window.innerWidth` beside
+the verdict (read after the clear, so it also shows the window is back at its own width); `P30-C2` keeps forcing its paint through the operator's own `view.commitZones` for the honest reason — that is a
+PERSON's layout act, while a viewport override is the instrument's. Both boots of `verify:display` are green on it.
+
+**5. TWO HARNESS DEFECTS THE ROWS EXPOSED, BOTH FIXED HERE (the adversarial pass's items 2 and 3).** The battery's synthesized
+drag carried no button bitmask — `mouseMoved` reached the page with `event.buttons === 0` (a HOVER), so the app's gesture aborted
+after the first move: the same 60 px strip drag committed `120 → 180` on one run and `120 → 123.1` on the next, i.e. the
+PRE-EXISTING rows were load-sensitive and nothing said so. Every pointer event now carries `buttons: 1` while held and `0` at the
+release. And the new rows' first version looked their strip up by DOM id in a geometry object keyed `stripLeft`/…, so all three
+red'd on the harness; the red set was re-run and re-reported, and the record above is the post-fix one.
+
+**6. THE GATES (every leg through `scripts/battery-run.mjs`, bounded; the exit code is the verdict).** GATE #1 — every leg on a
+wiped profile, **`GATE: EVERY SELECTED LEG PASSED`, 1,835 s**: battery-exit **8** · typecheck **1** · paths **25** · corpus-unit **155** · gnosis-unit **73** · verify **893** ·
+auth **22** · release **45** · cascade-persist **11** · event **16** · panes **9** (8 rows + the harness's `BATTERY-EXIT`) ·
+display-1 / display-2 **30** each · rich **225** · gnosis **146** · template **15** · engine-lifecycle **16** · check **1,158** —
+**GATE: EVERY SELECTED LEG PASSED**. GATE #2 — `GATE_KEEP_PROFILE=1`, i.e. the SAME command on the SAME profile (the `check`
+leg's wipe skipped, so it starts where gate #1's `check` left off), **`GATE: EVERY SELECTED LEG PASSED`, 2,045 s**, and **every one
+of the eighteen legs the same count and the same exit 0** — `panes` **9**, `display-1`/`display-2` **30**/**30**, `verify` **893**,
+`check` **1,158** again — so no leg depends on the profile order, and the corrected `P30-C2c` reads the same on a wiped run and on
+the repeat (`settled 22 → metrics 23 → clear 24 → synthetic 25` in both).
+
 ## HUNDRED-AND-FIFTY-EIGHTH UPDATE — **`provident-electron@0.4.2` ADOPTED: the credential is a DECLARATION, so the DIRECT SPAWN is the production form; the stdio disconnect runs the stop; the paint receipt UN-PARKS `P30-C2`; and the four D-112 top-K rows now OWN their corpus** (2026-12-22)
 
 **The pass.** `provident-electron` **0.4.1 → 0.4.2** (`^0.4.2`; `npm i`; `npm run deploy`). Nothing in the package was patched. This
@@ -54,14 +130,18 @@ parent watchdog and complete stop) still holds and is still measured, now purely
 
 **4. FR-28 — THE PAINT RECEIPT, AND THE PARK THAT COULD NOT OUTLIVE ITS PREMISE.** `driveLayoutRegions` writes a module-level
 monotonic `layoutPaintTurn` as `data-tile-layout="<n>"` on `APP_ROOT_ID` (`app-surface`) at the ENTRY of every admitted drive, before
-any idempotent write (`dist/renderer/renderer.js:29125-29134`); the caller's version gate still skips a turn, and a module re-mint
+any idempotent write (`dist/renderer/renderer.js:29125-29134` on the `0.4.2` bundle this entry read; `0.4.3` carries the same block at `:29154-29165`); the caller's version gate still skips a turn, and a module re-mint
 does not reset the counter. `P30-C2` was a NAMED PARK whose premise was "no receipt exists" (D-110), so the receipt turns it RED by
 design — it is now TWO rows that measure the claim instead of deferring it: **`P30-C2a`** the receipt EXISTS
 (`#app-surface[data-tile-layout]` a positive integer) and **`P30-C2`** every paint the row forces (three document opens, each
 re-driving the tab/layout pass) ADVANCES the receipt AND leaves `#stage-doc` laid out and on screen (`display` not `none`, rects
 > 0, height > 0) although the LAST row targeting it is inactive (`P30-C1`). `P30-C2b` (the static half) is kept and `P30-C3` reads
 the same three samples. `P30-C2c` is the negative: a device-metrics override and a synthetic `resize` leave the receipt unchanged
-(re-measured), so the row's trigger is the operator's own zone-size write and nothing borrowed. **Both runs** of `verify:display` (fresh profile, then the SAME profile) carry the rows.
+(re-measured), so the row's trigger is the operator's own zone-size write and nothing borrowed. **⟨CORRECTED `2026-12-22` (`D-119`) —
+this sentence is KEPT AS THE 158TH PASS'S READING and is WRONG: on a SETTLED app both triggers advance the receipt by exactly one,
+on `0.4.3` AND on the same app carrying `0.4.2`'s renderer (`PANES`-independent probe, five settled samples before each trigger), so
+the `n → n` green was the ROW's error and not the release's behaviour. The corrected row asserts the ADVANCE and keeps the zone
+write as the trigger for the honest reason: it is the OPERATOR's act.⟩** **Both runs** of `verify:display` (fresh profile, then the SAME profile) carry the rows.
 
 **5. D-112 — THE FOUR TOP-K ROWS NOW OWN THEIR CORPUS.** The red/green flip was the class it was filed as: the rows searched for
 `document` against whatever ~900 earlier rows had left, so the top-K limited nothing on a run whose corpus held two matches. They

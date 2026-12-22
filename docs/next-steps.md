@@ -3,6 +3,72 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ DONE `2026-12-22` — `provident-electron@0.4.3` ADOPTED (`CH-341`/`D-609` CONSUMED): the zone PREVIEW moves the REMAINDER, three MID-GESTURE rows land RED-FIRST, and the pass CORRECTS one of its own rows (`D-119`)
+
+**What it is.** The bump `0.4.2 → 0.4.3` (`^0.4.3`; `npm i`; `npm run deploy` from the PUBLISHED package; the composed runtime states
+0.4.3). **Provenance, both hashes:** `npm pack provident-electron@0.4.3` → `ec05c21aa22afcdbdd2a428f95b4ee79454297913696db87010e31e92c3d7e8d`,
+**25 entries** — **`cmp`-identical** to `npm pack --ignore-scripts` of the foundation tree at HEAD `7cff6eee` (same sha256, same 25
+entries), with `files` still carrying `docs/guides`. **No one-file delta this time**, because the tree's post-publish reading
+commit has not landed: the tarball's README still says *"the current release is `0.4.2`"* and *"the tree carries `0.4.3` (prepared,
+unpublished)"* and `strata/records/foundation-043-publication.md` does not exist.
+
+**1 — ONE BEHAVIOUR, NO NEW SURFACE.** The `0.4.2 → 0.4.3` diff is `dist/renderer/renderer.js`'s `zonePreviewOf` (one hunk: it now
+writes the stage/arrangement remainder's `flex` beside the zone's own size, `:25436-25480`) plus the version literal
+(`main.mjs:34268`, `battery-host.mjs:34114`, `standalone.mjs:34117`). **So nothing in `main.mjs` moved line-for-line: D-113
+(`:55461`), D-114 (`:55476`/`:55480`) and D-116 (`:39194-39196`) were re-read on the installed bundle and HOLD — `0.4.3` closes
+none of them** (`D-115` is our own transport). FEATURE-MATRIX **§2a(viii)** is the surface ruling: no field, word or attribute.
+
+**2 — THE CONSUMER HALF, RED FIRST (the release's owed "row re-grain").** `verify:panes` gained **`PANES-ZR-0`** (left),
+**`PANES-ZR-1`** (right), **`PANES-ZR-2`** (bottom): a real CDP drag of 40 px per strip, the boxes read **MID-GESTURE** (while the
+PREVIEW, not the delivery, is what the layout shows — the defect is a property of the gesture, and the settled boxes agree in both
+releases), a bounded wait that ends the moment the strip is on the pointer with the button STILL DOWN, then the release. **Red on
+`0.4.2`, first, one run:** left strip `+12 of 40`, stage `±0`, opposite `−12`; right `+23`, stage `±0`, opposite `−23`; bottom
+`+17`, arrangement `±0`, opposite (top) `−23`; each release then SNAPPED the strip to the pointer. **Green on `0.4.3`** with the
+strip exactly on the pointer (`227`/`843`/`613`), the remainder giving the delta and the opposite zone standing. The y row's floor
+precondition is READ off the element (`getComputedStyle(arrangement).minHeight`) and printed, never copied from the plan.
+**`D-118`** files what the release record's narrowing gets wrong (the left/top axis is the same defect one lag behind, not a correct
+axis) — documentation-only, no code change.
+
+**3 — THE PASS CORRECTED ITS OWN ROW, AND THAT IS THE FINDING (`D-119`).** The first gate was red on `display-1`/`display-2` — all
+FOUR boots, identically `{"before":22,"metrics":23,"synthetic":24}`. `P30-C2c` asserted that a device-metrics override and a
+synthetic `resize` leave the paint receipt UNCHANGED; **they do not, on EITHER bundle.** The control is the same app carrying the
+other bundle's renderer, from a SETTLED baseline (five receipt samples over 1.5 s, all equal): `0.4.3` `18 → 19 → 20 → 21` (metrics,
+clear, synthetic `resize`) `→ 22` (control zone write); `0.4.2`'s renderer `2 → 3 → 4 → 5 → 6`. **The release did not change a
+behaviour we depend on; the row had been green on a coincidence.** Corrected to assert the advance, with the settled samples printed
+beside the verdict, and `P30-C2` keeps the operator's own `view.commitZones` as its trigger for the honest reason (a person's act,
+not the instrument's).
+
+**4 — TWO HARNESS DEFECTS THE ROWS EXPOSED, FIXED HERE.** The synthesized drag carried no button bitmask (`event.buttons === 0`,
+the shape of a HOVER), so a gesture aborted after its first move — the same 60 px drag committed `120 → 180` on one run and
+`120 → 123.1` on the next, which means the PRE-EXISTING rows were load-sensitive and nothing said so; every pointer event now
+carries `buttons: 1`/`0`. And the new rows' first version matched a DOM id against a geometry key, so they red'd on the harness —
+re-run, re-reported.
+
+**5 — THE TRACKERS THIS PASS CLOSED.** The `0.4.2` pass left `docs/next-steps.md`, `docs/HANDOFF.md` and `docs/decisions.md` unclosed;
+this pass records its DONE row (above), the D-115/D-116 handoff paragraphs, and annotates the three rows the release itself closes:
+`SC-8` (`docs/pending.md`), the zone-gesture ruling's clause A (`docs/decisions.md:100`) and
+`FOUNDATION-RESIZE-NO-PER-MOVE-PREVIEW-SINK` (`docs/HANDOFF.md`) now read **CLOSED UPSTREAM `2026-12-22` (`D-609`)**, with clause B
+(`SC-9`) explicitly still open. Reviews: `archive/reviews/2026-12-22-adopt-043-adversarial.md`,
+`…-doc-review.md`.
+
+### ⟶ DONE `2026-12-22` — `provident-electron@0.4.2` ADOPTED (FR-27 §1/§2 + FR-28 CONSUMED): the credential is a DECLARATION so the DIRECT SPAWN is the production form, the stdio disconnect runs the stop, and the paint receipt UN-PARKS `P30-C2`
+
+**ROW RECORDED RETROACTIVELY.** The `0.4.2` pass landed its `FOUNDATION-UPDATE` entry (the hundred-and-fifty-eighth), its DEFECTS
+rows **D-115**/**D-116** and FEATURE-MATRIX §2a(vii) — but it did **not** update this queue or `docs/HANDOFF.md` in the same pass.
+The `0.4.3` pass's documentation review (`RCA-6`) found the gap and records the row here from that pass's own readings; nothing in
+it is re-measured or re-argued.
+
+**What it is.** The bump `0.4.1 → 0.4.2` (`^0.4.2`, `npm i`, `npm run deploy` from the PUBLISHED package). **Provenance, both
+hashes:** `npm pack provident-electron@0.4.2` → `12a86283…de77a`, 25 entries / 1,745,353 bytes; the foundation tree's pack at HEAD
+`2114fcc0` → `bf36d83b…b8b1` — **one file apart (the README the publish commit rewrote), the other 24 byte-identical**.
+
+**What moved, per row.** The gnosis declaration's credential became the DEPLOYMENT's `override.capture` (`A3a`-`A3e`, `A5`),
+block B of `verify:engine-lifecycle` retired with its adapter override, `P30-C2` un-parked as `P30-C2a`/`P30-C2`/`P30-C2c` on FR-28's
+`data-tile-layout` receipt, and `verify`'s four top-K rows took ownership of their corpus (`D-112a`/`b`/`c`). **The gate readings are
+the hundred-and-fifty-eighth entry's:** gate #1 every leg green in 1,636 s (`verify` **893**, `check` **1,158**, `panes` **6**,
+`display-1`/`display-2` **30** each, `engine-lifecycle` **16**, `gnosis` **146**), gate #2 the same legs and counts on the SAME
+profile in 1,586 s. **Nothing in the package was patched**; `D-115`/`D-116` are upstream-owned/host-side records, not fixes.
+
 ### ⟶ DONE `2026-12-21` — `provident-electron@0.4.1` ADOPTED (`CH-333`/`CH-334` CONSUMED): the operator's service settings are the HOST's panel and not ours, the approval digest is UNCHANGED, and "live reload" is the admin-gated IPC
 
 **What it is.** The bump `0.4.0 → 0.4.1` (`^0.4.1`, `npm i`, `npm run deploy` from the PUBLISHED package; the composed runtime states

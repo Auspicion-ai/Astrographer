@@ -2,11 +2,12 @@
 
 This project is an **attempt to replicate the Astrographer app as modules** loaded onto
 the adjacent `../Provident-Electron` foundation **unchanged**. The deployed artifact source is the **published
-`provident-electron@0.4.1`** (`node_modules/provident-electron`; `[deploy] artifact source: the published package`, and
+`provident-electron@0.4.3`** (`node_modules/provident-electron`; `[deploy] artifact source: the published package`, and
 `runtime/main/main.mjs` + `runtime/renderer/renderer.js` are that release's `dist` byte for byte — FOUNDATION-UPDATE
-HUNDRED-AND-FIFTY-SEVENTH, adopted `2026-12-21`: published tarball sha256 `f128abc1…e4892` = **the same sha256** as a pack of the
-foundation tree's `dist` at HEAD `dc9c0813`, and `files` still carries `docs/guides`; the `0.4.0` deployment it replaces is
-HUNDRED-AND-FIFTY-FIFTH, and the `0.3.0` before that is
+HUNDRED-AND-FIFTY-NINTH, adopted `2026-12-22`: published tarball sha256 `ec05c21a…2c3d7e8d` = **the same sha256** as a pack of the
+foundation tree's own `dist` at HEAD `7cff6eee` (25 entries, `cmp`-identical, so NO one-file delta this time), and `files` still
+carries `docs/guides`; the `0.4.2` deployment it replaces is
+HUNDRED-AND-FIFTY-EIGHTH, the `0.4.1` HUNDRED-AND-FIFTY-SEVENTH, the `0.4.0` HUNDRED-AND-FIFTY-FIFTH, and the `0.3.0` before that is
 FOUNDATION-UPDATE HUNDRED-AND-FORTY-SEVENTH / P31, registry `gitHead` `b3dd10a4` = `CH-325`, `dist.fileCount` 24, tarball sha256
 `d9617dc8…`), a production build that excludes the sample module and
 ships the foundation's `menus` + `workspace` set. (The `0.3.0` VENDORED BRIDGE that carried P30 — a `file:vendor/…` tarball while the
@@ -62,7 +63,7 @@ npm run verify:paths  # the path audit + the retired-name guard (24 checks; 25 w
 npm run check       # the FRESH-PROFILE gate: preflight (live boot) + verify:paths + typecheck + the main suite (881) + corpus-unit (155) + gnosis-unit (73) + event (15)
 npm run verify:auth # THE CREDENTIAL TIER, MEASURED ON THIS APP (20 rows): the guest tool set (3 provident.* names) vs the bearer's (22) over HTTP, `allowGuest` opt-in, the named 401s
 npm run verify:release # THE 0.3.0 CLAIMS, DECIDED BY MEASUREMENT (44 rows, two boots): FR-22's atomic write/observable refusal, FR-23's three render seams + P30-B1/B2/B3, FR-24's scoped + persisting + audited agent tokens, the unpainted bearer and the named 401s
-npm run verify:panes # the LIVE pointer check: grip drag + zone-strip drag (needs a display)
+npm run verify:panes # the LIVE pointer check (8 rows, needs a display): grip drag + zone-strip drag, and — since `0.4.3` (D-609) — the MID-GESTURE rows `PANES-ZR-0`/`ZR-1`/`ZR-2`, which read the boxes WHILE the zone preview is what the layout shows (strip tracks the pointer, the stage/arrangement gives the same 40 px, the opposite zone stands, the release moves nothing)
 npm run verify:gnosis # the LIVE engine check (145 PASS rows): bridge + status + query + mirrored corpus + the three engine panes + the CRUD family + the fact write/reads, the reverse filters, the UPDATE/DELETE lifecycle and `fact-home`, the batch-preview rows (the `/batch` arm's positive/exactness/preview-only guard, P7 and P15), and — since the ENGIINE COMMIT ARM — four commit rows: the bridge's opt-in positive and THREE COMPOSED rows that drive corpus → module → bridge → engine for real (a default deployment's named refusal and its re-committable bundle, then an opted-in commit whose receipt lands and whose text the engine holds) (needs ../Gnosis built at ER-02's `ed6362b`)
 npm run verify:gnosis-unit # the ENGINE-FREE module rows (73): the D-98 sync rows, the batch PREVIEW rows, the two `batch.rs` harness-fidelity rows, the two argument rows, the PREPARE rows (§10.2), the POL rows (§10.1), the two BRIDGE admission rows (the `/batch` switch's truth table, driven through the pure `scripts/bridge-admission.mjs`), the eight GCOMMIT rows (the commit door: the envelope, the receipt, the op-level shapes, `batch-partial`, the three-shape discriminator, 401, the timeout word and the never-invent-a-base refusal) over a SCRIPTED `/batch` arm written to `src/wire/batch.rs`, the ten CRUD-NAMES rows (D-106: a refusal names its cause — the door's word, the engine's auth tier, the engine's operation refusal, and the five ADVERSARIAL arms: a 401 whose body is a bare sentence, a plain-text 401, a host `bridge_*` body, a string `error`, and an envelope with no `result`) and the four BRIDGE-LIFECYCLE rows (D-107: the framed credential injected and re-read, a `SIGTERM`-ignoring child still reaped, a host that dies with NO signal not orphaning the engine — driven against `scripts/fixtures/fake-engine.mjs`)
 npm run verify:template # the durable records across THREE boots: the template store + the workspace settings (the default document opens, the saved mode seeds the editor)
@@ -179,12 +180,14 @@ switch a branch out from under a working copy or strand a stash (which is exactl
 Its `verify` leg runs **881 checks** (**881 PASS on a standing profile**; the fresh-profile leg read **876 PASS / 5 FAIL**, the
 D-92 class above) and adds **15 event checks** (`npm run verify:event`) plus the module-half batteries
 `npm run verify:corpus-unit` (**155**, the corpus module's own fake-`ctx` harness) and `npm run verify:gnosis-unit` (**73** — the D-98 sync rows, the preview rows, the two harness-fidelity rows, the two argument rows, the five PREPARE rows, the ten POL rows, the two BRIDGE admission rows, the eight GCOMMIT rows, the ten CRUD-NAMES rows and the four BRIDGE-LIFECYCLE rows — the `/batch` halves over a scripted `POST /batch` arm written to the engine's own decoder, the bridge rows against a FIXTURE engine and a host that dies abruptly); `npm run verify:panes` adds the
-**4 live pointer checks**, `npm run verify:template` the **14 third-boot durable-record checks** (the two rows D-70
+**8 live pointer checks** (five chrome/drag rows + the three `PANES-ZR-*` MID-GESTURE rows of `0.4.3`'s D-609: the strip tracks the
+pointer mid-gesture, the stage/arrangement gives the same 40 px, the OPPOSITE zone stands, and the release moves nothing — the
+settled boxes agree in both releases, which is why the earlier rows could not see this), `npm run verify:template` the **14 third-boot durable-record checks** (the two rows D-70
 made red are green since U7a closed it, and U7b added the fold/restore rows), `npm run verify:display` the **display-state
 checks over TWO boots** (the base rows on the fresh boot + `P30-C1..C4`/`C2a`/`C2b`/`C2c` on both, `P30-C0` twice and
 `P30-C5`/`P30-C6` for the run lifecycle; **`P30-C2` is UN-PARKED since `0.4.2`**: FR-28's receipt
 (`#app-surface[data-tile-layout]`) exists, so `P30-C2a` reads it, `P30-C2` forces three paints and requires each to ADVANCE the
-receipt with the page still on screen, and `P30-C2c` re-measures that the metrics/synthetic-resize triggers paint nothing — the paint is forced through the operator's own zone-size write), `npm run verify:rich` the **222 live UI checks**
+receipt with the page still on screen, and `P30-C2c` measures the trigger on a SETTLED baseline: a metrics override, its clear and a bare `resize` each advance the turn by exactly one (corrected `2026-12-22`, `D-119` — the earlier `n → n` reading was this row's error, on both bundles), which is why the paint above is forced through the operator's own zone-size write), `npm run verify:rich` the **222 live UI checks**
 (the W1/W2 rendered-and-source arms, the rich caret loop, the graph's pointer/keyboard map, the G2 HUD geometry and
 ownership, the 0.1.10 zone-collapse lanes/body-scroll/window-resize rows, the S1 settings-mode presses, A1's rail-at-rest
 and declared-pane-height rows, and **D-95's three proving rows** — the blank-over-content invariant on both its node doors, the

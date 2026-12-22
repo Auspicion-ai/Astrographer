@@ -1,10 +1,21 @@
+> **⟶ RELEASE NOTE `2026-12-22`: the DEPLOYED release is `provident-electron@0.4.3` (FOUNDATION-UPDATE HUNDRED-AND-FIFTY-NINTH).**
+> `0.4.3` is ONE BEHAVIOUR and no new surface: the zone-resize PREVIEW now moves the stage/arrangement REMAINDER by the same
+> delta as the zone (`D-609`), so a `right`/`bottom` handle follows the pointer instead of growing its zone off-window while
+> the OPPOSITE zone shrinks and the release snaps. **No field, word or attribute is added** — the preview writes the member the
+> delivery already paints — so §2a(viii) is a behaviour ruling, and the consumer's change is a ROW SET: `verify:panes` gained
+> the MID-GESTURE rows `PANES-ZR-0`/`PANES-ZR-1`/`PANES-ZR-2` (**6 → 9 passes**), red on `0.4.2` (measured: strip 12 of 40 px,
+> remainder ±0, opposite −12) and green on `0.4.3` (strip ON the pointer). The `0.4.2` note beneath is the record of the
+> previous adoption, kept as filed.
+
 > **⟶ RELEASE NOTE `2026-12-22`: the DEPLOYED release is `provident-electron@0.4.2` (FOUNDATION-UPDATE HUNDRED-AND-FIFTY-EIGHTH).**
 > `0.4.2` answers FR-27 §1/§2 and FR-28, and this app MOVED with them: the gnosis service now takes `capture` as the deployment's
 > field-wise member (so the DIRECT spawn is the production form and the adapter override is deleted — D-116 says why the member is
 > one layer below the manifest — and the declaration's `lifecycle.env` names the operator's Ollama, the engine's embedding
 > provider), the stdio client-close runs the service stop (`A5`), the layout
 > drive writes `data-tile-layout` on `#app-surface` (so `P30-C2` is UN-PARKED: `P30-C2a`/`P30-C2`/`P30-C2c`, the paint forced through
-> the operator's own zone-size write because the metrics/synthetic-resize triggers paint nothing), and `verify`'s four
+> the operator's own zone-size write — **and `P30-C2c`'s companion negative was CORRECTED on `2026-12-22` (`D-119`): a metrics
+> override and a synthetic `resize` DO advance the receipt, on both bundles; the zone write is used because it is the OPERATOR'S
+> act**), and `verify`'s four
 > top-K rows own their corpus instead of inheriting the suite's (`D-112a`/`b`/`c`). §2a(vii) rules every new field and attribute;
 > the `0.4.1` note beneath is the record of the previous adoption, kept as filed.
 
@@ -1541,6 +1552,33 @@ it (`provident.*` names no service route). So: **PARKED, with the evidence, and 
 | the LIVE RELOAD (`refreshServicePolicy`) | NON-UI — **the host's, behind its admin-gated IPC and nothing else**: `provident-services.json` is NOT watched (`A6` — the row was `B4` until the `0.4.2` adoption retired block B: an edit while the app runs changes nothing in 4 s) and takes effect at the next boot (`C1`: `service-disabled`); and NO policy/approval-NAMED event exists (`C2`: the host emits exactly `service-ready`/`service-exited`/`service-stopped`/`service-refused`). **The reload DOES announce itself — through those four**: `supervisor.reload` stops a running child un-quietly (`:39861`), so `service-stopped` (`:39748`) rides the DECLARING module's bus and the restart follows with `service-ready`/`service-refused` — the events this app ALREADY subscribes to (`modules/astrographer-gnosis/index.ts:265-268` republishes the service state from them, which is what repaints `settings-engine-service`). So nothing NEW was wired and nothing waits on a policy-named event; our own policy path (the shell's `workspace.policy`, asked over the bus per prepare: `module:astrographer-corpus.policy-request` → `policy-reply`) is a different record and a service-policy write cannot stale it |
 | `appUserModelId` (`capabilities.app`) | NON-UI — **A NEW OPTIONAL MANIFEST MEMBER**, Windows-only: applied with `app.setAppUserModelId` from the same last-active `capabilities.app` declaration as the name/icon (`main.mjs`'s `applyAppBranding`), refused by name at admission (`app-malformed`/`appUserModelId`) and re-judged at the write, reverted to the foundation's `com.provident.electron` when the declarer leaves. **This app declares no `capabilities.app` at all**, so nothing moves — and the value is the PACKAGED app's taskbar/notification identity, so adopting it belongs to a Windows packaging pass, not to a module feature (`CH-334`: the Linux `.desktop` name and the macOS bundle id have no runtime equivalent — packaging-owned, pre-`ready`) |
 
+### 2a(viii). `0.4.3`'s ONE BEHAVIOUR and NO new member — the zone preview moves the REMAINDER (`D-609`, `2026-12-22`)
+
+`provident-electron@0.4.3` adds **no field, no word and no attribute**: its whole change is the arithmetic of the zone-resize
+PREVIEW, which used to write one member (the zone's own `width`/`height`) and now writes two (the same member, plus the
+stage/arrangement remainder's `flex` basis). That is why this section states one behaviour ruling and a row set rather than a
+surface table — and why nothing in this app's authored surface moved.
+
+| what | surface / ruling |
+| --- | --- |
+| `zonePreviewOf`'s SECOND write — the remainder's `flex` (`dist/renderer/renderer.js:25436-25480`; the remainder's basis at `:25476`/`:25478`, the zone's own size at `:25480`) | **NOT A SURFACE** — it writes the SAME member the DELIVERY already paints (`flex: 0 0 <measured>px` on `#stage`/`#arrangement`, CH-254, read on this app: stage `0 0 742px`, arrangement `0 0 456px`, `min-height: 240px`), which is the release's own `Z5` invariant — "the preview writes the same member the delivery paints" — extended to the BOXES. No module reads it, no MCP read exposes it, and the value lives only for the duration of a gesture: `zoneCommitOf` (`:25482`) and the delivery are UNCHANGED, so `P30-C2`'s forced paint and the operator's zone-size write are untouched |
+| the gesture's own geometry (all four strips) | **A GESTURE, NOT A DOCUMENT** — nothing about it is in the rendered markup, so `get_rendered_html`/`get_markdown` cannot see it and only a real pointer can: the rows are `PANES-ZR-0`(left)/`ZR-1`(right)/`ZR-2`(bottom) in `scripts/verify-panes-live.mjs`, which press the strip, move the pointer 40 px along the strip's axis, read the boxes MID-GESTURE (preview, not delivery), release, read again, and put the operator's standing size back through `view.commitZones` |
+
+**The defect the release fixes, measured on this app's own three strips** (each row drags its strip 40 px; `0.4.2` and `0.4.3`
+under one instrument, the same standing zones, one run each):
+
+| strip | `0.4.2` MID-GESTURE | `0.4.3` MID-GESTURE |
+| --- | --- | --- |
+| left (the release record calls this axis "correct") | strip **+12 of 40**, stage **±0**, opposite (right) **−12**, then the release snaps the strip to the pointer and the stage −40 | strip **ON the pointer** (227 vs 227), stage **682 → 642**, opposite **90 → 90**, release moves nothing |
+| right (the report's own case) | strip **+23**, stage **±0**, opposite (left) **−23**, release +40 | strip **ON the pointer** (843), stage **682 → 642**, opposite **180 → 180**, no snap |
+| bottom | strip **+17**, arrangement **±0**, opposite (top) **−23**, release +40 | strip **ON the pointer** (613), arrangement **456 → 416**, opposite **140 → 140**, no snap |
+
+**Nothing was relaxed to get there and no row was added without its red run:** all three rows were run on `0.4.2` FIRST (they
+red on the settled-box rows' own premise — `0.4.2`'s preview lags, its remainder is pinned and its opposite zone gives) and go
+green on `0.4.3` with the strip exactly on the pointer, which is also why the tolerance is ±4 px and not "it moved". **D-118**
+records what the release record's own narrowing gets wrong (the left strip is the same defect one lag behind, not a correct
+axis) — a documentation item for the foundation, not a defect in the fix.
+
 ### 2a(vii). `0.4.2`'s THREE ADDITIONS — the `capture` credential, the unhooked exit's inverse, the paint receipt (`2026-12-22`) — every one ruled
 
 `provident-electron@0.4.2` answers FR-27 §1/§2 and FR-28. §2a's rule applies to each addition: a field, word or attribute with no
@@ -1550,7 +1588,7 @@ ruling is the drift this section exists to catch. The `file:line` readings are t
 | --- | --- |
 | `capture` (the service declaration — on THIS app the operator's field-wise `override.capture`, see D-116; `:37462-37470` the judge, `:37663-37667` the admission) | NON-UI — **a DECLARATION**, admitted as data: `{from:'stdout', prefix, expect?, header, scheme?, maxChars?}`. A malformed member is `service-lifecycle-malformed` with subject `<name>:capture.<field>`; a capture with no `lifecycle` is `<name>:capture.lifecycle`; a capture on `mode:'remote'` is `<name>:capture.mode` (`:39194-39196`). **The VALUE is on NO surface** — not an event, not `state()`, not a `status()` row, not a log line (redacted before the ring's first copy, `:39512`; row `A3e` measures the app's output) — and the approval digest covers the credential SOURCE in force (`:39213-39214`, never the value): `capture` when it is, the operator's vault `auth` when that stands, never both |
 | `service-auth-unavailable` (the DOOR's word) | NON-UI — **a REFUSAL WORD** — a declared capture that has not arrived refuses the request instead of forwarding it unauthenticated (`:39897-39900`); the gnosis panes paint the refusal word they are given. The operator's `auth` WINS over the capture when it stands (`:39887-39892`), and the capture still redacts |
-| `data-tile-layout` (`#app-surface`) | **SURFACED** — an attribute on the rendered app root, written at the ENTRY of every admitted layout drive (`dist/renderer/renderer.js:29125-29134`), i.e. on exactly the surface `provident.get_rendered_html` already exposes; this app reads it (`P30-C2a`/`P30-C2`) and NO operator control prints a turn number |
+| `data-tile-layout` (`#app-surface`) | **SURFACED** — an attribute on the rendered app root, written at the ENTRY of every admitted layout drive (`dist/renderer/renderer.js:29154-29165` on `0.4.3`; `:29125-29134` was the `0.4.2` rendering — the `0.4.3` preview inserted 29 lines above it), i.e. on exactly the surface `provident.get_rendered_html` already exposes; this app reads it (`P30-C2a`/`P30-C2`) and NO operator control prints a turn number |
 | the quit INVERSE (stdin close `:55749`/`:55754`, fatal catch `:55835`, helper `:40002`) | NON-UI — a lifecycle act with no control and no word: the service stops before the app exits. Measured by `A5` (the engine's pid is gone after the client closes) and, one level down, by the adapter's own `BRIDGE-ORPHAN-1` (D-107) |
 
 **The `capture` member's adoption is the whole reason the adapter override left the deployment.** The DIRECT spawn is now the

@@ -51,6 +51,66 @@ it, and the module's own comment states the trade (`modules/astrographer-gnosis/
 is a WORKAROUND with a stated end: the day the dev-bridge battery retires (the release's own "consumer adoption" item), the
 capture moves to the manifest and this row closes.
 
+## D-118 — LOW (**`provident-electron@0.4.3`**, upstream DOCUMENTATION): the release record narrows the zone-resize defect to "only right sidebar and bottom zones, top/left function correctly" — read MID-GESTURE on this app's own strips, the LEFT strip fails the SAME three readings, one lag behind (**OBSERVED by this app's new live rows; the fix itself is correct and adopted**)
+
+**STATUS `2026-12-22` — OBSERVED, HANDED OFF (upstream-owned). NOTHING IN THE PACKAGE WAS PATCHED; `0.4.3` IS ADOPTED AS
+PUBLISHED.** `CH-341`'s record (`strata/records/zone-preview-reflow-043-patch.md`) explains the mechanism correctly — the
+preview wrote ONE member while the delivery pins the remainder at `flex: 0 0 <measured>px` — and then attributes the report's
+shape to the strips' position: *"the `top`/`left` strips stand **after** their zone, on the edge the size change moves, so the
+handle still follows (with a lag) … **Why only right/bottom**"*. On the SETTLED boxes that is true, and every row in the record
+reads settled boxes.
+
+**REPRODUCTION (measured; the rows are `PANES-ZR-0`/`ZR-1`/`ZR-2` in `scripts/verify-panes-live.mjs`).** Drag each strip 40 px with
+real CDP pointer moves and read the geometry BEFORE the release, while the preview and not the delivery is what the boxes show
+(`0.4.2`, one run, same app, standing zones left 180 / right 90 / top 140 / bottom 60, stage `0 0 682px`, arrangement `0 0 456px`):
+
+| strip | strip travelled | stage / arrangement | OPPOSITE zone |
+| --- | --- | --- | --- |
+| left (the record's "correct" axis) | **+12 of 40** | **±0** | right **−12** |
+| right | +23 of 40 | ±0 | left **−23** |
+| bottom | +17 of 40 | ±0 | top **−23** |
+
+So the LEFT strip is the same defect: the remainder is pinned on BOTH axes and the delta comes from the opposite zone — it is
+only the strip's own lag that makes it *look* right, and the release (which re-runs the plan) moves the strip to the pointer on
+every axis, i.e. the snap the record says happens on right/bottom happens on left/top too (`after` on the left run: stage
+682 → 642, strip 199 → 227). A consumer who reads the record to decide whether THEIR left/top handles are affected is told they
+are not.
+
+**PROPOSED FIX SHAPE (upstream, documentation only).** State the property as the record's own `Z5` invariant extended to the
+boxes — *"the preview's BOXES equal the delivery's, on every axis; only the strip's lag differs per axis"* — and say in the
+"why only right/bottom" paragraph that the axis only changes how VISIBLE the defect is, since `zonePreviewOf` had exactly one
+write for all four strips. No code change: `0.4.3` already moves the remainder on both axes, which this app measures green on all
+three strips.
+
+## D-119 — LOW (OUR TEST, found and FIXED in the `0.4.3` pass): the display battery's `P30-C2c` asserted a NEGATIVE that is FALSE on both bundles — a device-metrics override, its clear and a synthetic `resize` EACH advance the layout-paint receipt by exactly one on a settled app, so "the override paints nothing" was never a measurement (**OBSERVED by the `0.4.3` gate, which red'd it on FOUR boots; the row is corrected, not re-run**)
+
+**STATUS `2026-12-22` — FIXED HERE (host-side; nothing in the package touched, and the release is NOT the cause).** The `0.4.2`
+adoption wrote `P30-C2c` as the negative that keeps its forced-paint row honest: *"a device-metrics override and a synthetic `resize`
+both leave the receipt UNCHANGED (`n` → `n`)"*, on a reading that turned out to be an unsettled sample. The `0.4.3` gate red'd the
+row on **all four** boots of the display legs (`{"before":22,"metrics":23,"synthetic":24}` on `display-1` run 1 and run 2 AND on
+`display-2` run 1 and run 2 — identical, so not load and not a flake).
+
+**THE DECISIVE CONTROL — the SAME app carrying the OTHER bundle's renderer.** A copy of the composed app with `0.4.2`'s
+`dist/renderer/renderer.js` (`8e5cac59…`) beside the installed `0.4.3` (`53390e06…`), driven by one probe that SETTLES the app
+first (five receipt samples over 1.5 s, all equal, so no drive can be pending) and then triggers:
+
+```
+0.4.3 : settled 18 → metrics 19 → clear 20 → settled 20 → synthetic resize 21 → control zone-write 22
+0.4.2 : settled  2 → metrics  3 → clear  4 → settled  4 → synthetic resize  5 → control zone-write  6
+```
+
+Every viewport change is ONE layout drive on BOTH bundles. **So this is our row's defect, not a behaviour change in `0.4.3`** —
+which matters, because it was the one candidate for "the release changed something we depend on".
+
+**THE FIX.** The row now takes a SETTLED baseline and asserts the advance (`n → n+1 → n+2 → n+3` across the override, its clear and
+a bare `resize`), printing the settled samples and `window.innerWidth` beside the verdict (read after the clear, so it also shows the window back at its own width). `P30-C2` keeps forcing its paint
+through the operator's own `view.commitZones` — not because the alternatives paint nothing, but because that is a PERSON's layout
+act rather than the instrument's. Both boots of `verify:display` are green on the corrected row.
+
+**WHAT IT TEACHES.** A row that asserts "this trigger does NOTHING" needs a settled baseline and a control on the same instrument;
+without one it can stay green for a year on a coincidence and then red deterministically for a reason nobody can attribute — the
+`D-110`/`D-112` class, one layer down.
+
 ## D-115 — LOW (OUR TRANSPORT, a CONSEQUENCE of the `0.4.2` adoption): the bridge's `/batch` OPT-IN admission is no longer in the production path — with the DIRECT spawn the engine's commit route is reached through the service DOOR, authenticated by the capture, and `PROVIDENT_ALLOW_BATCH_COMMIT=1` gates only the TEST-ONLY adapter (**RECORDED, NOT PATCHED**)
 
 **STATUS `2026-12-22` — RECORDED (found while moving the deployment to `0.4.2`'s `capture`; the decision was the operator's, the
@@ -382,16 +442,17 @@ caret rows run on the boot whose preconditions the battery itself creates.
 **STATUS `2026-12-22` — FIXED HERE (THE PARK IS OVER; `provident-electron@0.4.2` SHIPPED THE RECEIPT FR-28 ASKED FOR).** The park's
 premise was "no receipt exists", and `0.4.2` writes one: `driveLayoutRegions` bumps a module-level `layoutPaintTurn` and writes
 `data-tile-layout="<n>"` on `APP_ROOT_ID` (`app-surface`) at the ENTRY of every admitted drive, before any idempotent write
-(`dist/renderer/renderer.js:29125-29134`). So both halves of the claim are measurable again and the row is UN-PARKED:
+(`dist/renderer/renderer.js:29154-29165` on `0.4.3`, `:29125-29134` on `0.4.2`). So both halves of the claim are measurable again and the row is UN-PARKED:
 `P30-C2a` asserts the receipt EXISTS (a positive integer on the rendered page), and `P30-C2` forces three paints through the
 OPERATOR'S OWN layout act — a ZONE-SIZE write on the preload's `view.commitZones`, the member the gutter's drag commits through —
 and requires, per paint, that the receipt ADVANCED and that `#stage-doc` is still laid out and on screen (`display` not `none`,
 rects > 0, height > 0) although the LAST row targeting it is inactive (`P30-C1`); the zone is put back afterwards. `P30-C2b` (the
 static half, kept) and `P30-C3` (the same samples prove `stage-workspace` stays hidden) read the same pass. **`P30-C2c` RE-MEASURES
-THIS ENTRY'S TWO CANDIDATE TRIGGERS WITH THE INSTRUMENT THAT CAN SEE THEM:** a device-metrics override and a synthetic `resize`
-both leave the receipt UNCHANGED (`n` → `n`) — so the park's inference was right, and the trigger question it left open is now
-answered in both directions (the override paints nothing; the operator's zone write paints). Both runs of `verify:display` (fresh
-profile, then the SAME profile) carry the rows.
+THIS ENTRY'S TWO CANDIDATE TRIGGERS WITH THE INSTRUMENT THAT CAN SEE THEM — AND THE 0.4.2 PASS GOT THE ANSWER WRONG (see `D-119`):
+a device-metrics override and a synthetic `resize` do NOT leave the receipt unchanged on a settled app; each advances it by
+exactly one, on BOTH bundles (corrected `2026-12-22`).** What the row still establishes is the POSITIVE half, which is the one this
+entry needed: the operator's zone-size write paints, and the receipt is how a consumer SEES it. Both runs of `verify:display`
+(fresh profile, then the SAME profile) carry the rows.
 
 **STATUS `2026-12-21` — PARKED WITH ITS MEASUREMENT, AND THE STATIC HALF IS ASSERTED.** `P30-C2` claims *"EVERY idle layout paint
 leaves the page ON SCREEN although the LAST row targeting it is inactive"*, so it must (a) force a paint and (b) observe the paint's

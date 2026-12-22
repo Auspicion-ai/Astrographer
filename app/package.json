@@ -40,7 +40,7 @@
     "gate": "bash scripts/gate.sh"
   },
   "dependencies": {
-    "provident-electron": "^0.4.2",
+    "provident-electron": "^0.4.3",
     "provident-storeroom": "^2.2.1"
   },
   "devDependencies": {
