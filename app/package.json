@@ -25,6 +25,7 @@
     "verify:template": "provident-preflight --static-only && node scripts/verify-template-persist.mjs",
     "verify:boot-open": "provident-preflight --static-only && node scripts/verify-boot-open.mjs",
     "verify:boot-open-unit": "node scripts/verify-boot-open-unit.mjs",
+    "verify:editor-defects-unit": "node scripts/verify-editor-defects-unit.mjs",
     "verify:cascade-persist": "provident-preflight --static-only && node scripts/verify-cascade-persist.mjs",
     "verify:engine-lifecycle": "node scripts/verify-engine-lifecycle.mjs",
     "profile:open-phases": "node scripts/profile-open-phases.mjs",
@@ -40,7 +41,7 @@
     "gate": "bash scripts/gate.sh"
   },
   "dependencies": {
-    "provident-electron": "^0.4.3",
+    "provident-electron": "^0.5.0",
     "provident-storeroom": "^2.2.1"
   },
   "devDependencies": {

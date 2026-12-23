@@ -1,6 +1,9 @@
 # L3 — `markdown-editor`: the signatures, the validation order, the retag, the ceiling, the log contract, the state model
 
-**Layer:** L3 · **Date:** `2026-12-22` · **Ceiling:** 480 lines ⟨raised to **480** at the end of the pass (the save/restore, the
+**Layer:** L3 · **Date:** `2026-12-22` · **Ceiling:** **510** lines ⟨raised from 480 (`2026-12-23`, Unit 0's item-10d documentation review): §6.2's
+caret premise is marked SUPERSEDED BY MEASUREMENT with the retired formula kept verbatim, §2.3 gains the `modelCaretOf` row, §1/§9.4/§10 amend the
+`plainTextFromHtml` plan (the helper survives — `MDL-N9` withdrawn) and §3.1 states the as-shipped guard site; the file reads **500** lines after the
+pass, and the annotate-beside discipline is what costs the lines — nothing superseded was deleted to fit the old figure⟩ ⟨raised to **480** at the end of the pass (the save/restore, the
 pre-step, the re-entrancy rule, the first-candidate plan and `MDL-N21` landed at 475), up from 425, itself up from 400 (`2026-12-22` review
 pass): §11.11 rewrites the caret contract (§4.2 gains save/restore), adds the residue pre-step (§3.3), the tag-divergence trigger
 (§3.3), the re-entrancy rule (§3.2) and `MDL-N21`; the amendment is not optional prose, so the ceiling follows it⟩
@@ -40,9 +43,8 @@ helper must be reachable from `paintRendered` (it is).
 | `client` (realm) | `:718-980` | `announce` (+`live`), `apply`, the mirror, `paintRendered`, `bindShortcuts`, the retag's nine helpers (§2.3 — nine since §11.11(a)'s save/restore pair), `editor-md-set` |
 | the sheet | `:1004-1026` | one rule: `.md-doc .md-mark{opacity:.38}` |
 
-**`plainTextFromHtml` (`:81-87`) is DELETED.** Its two callers are both replaced: `applyTo`'s `html` arm refuses by name (P3) and
-`editor-md-set`'s blank guard becomes `isBlankDocument`. **`MDL-N9`: any row that greps the deployed artifact for that name reds** —
-the artifact-source idiom is live in the battery (`verify.mjs`'s `quietEmit` reads a manifest's `entry`/`client` text).
+**`plainTextFromHtml` (`:81-87`) is DELETED — ⟨AMENDED `2026-12-23` (Unit 0, D-127): THE DELETION PLAN IS WITHDRAWN FOR THIS HELPER, and its second half stands for one CALLER.⟩** As ruled `2026-12-22`, the *plan* was "both callers are replaced": `applyTo`'s `html` arm refuses by name (P3) ⟨that half **stands** — the `:124` call goes when `html-not-accepted` lands⟩ and
+`editor-md-set`'s blank guard becomes `isBlankDocument` ⟨that half **stands** — shipped in Unit 0⟩. **What the plan did not foresee is a THIRD, new caller:** D-127's fix needs the renderer's **inverse** to map a DOM offset into the model, and it is exactly this helper — `modelCaretOf` calls `plainTextFromHtml(renderMarkdown(model))` (`:659`). **So the helper SURVIVES; what is deleted is one call site, not the function.** A design that deleted it would leave the chord with no model-space alignment source (and the `b1..b3` rows would have nothing to assert against). `MDL-N9` is withdrawn accordingly (§10). The region table above and the `:51-656` / `:659-714` / `:718-980` addresses are the `2026-12-22` head's; Unit 0 has already shifted them (`MARKER_RUN` `:89`, `isBlankDocument` `:94`, `decodeEntities` `:147`, `modelCaretOf` `:657`, `Object.create(null)` `:699`/`:769`) — they are **indicative until the units land**, and no row may assert an address.
 
 ## 2. The new and changed signatures (each with its totality / fail-soft arm)
 
@@ -74,7 +76,8 @@ the artifact-source idiom is live in the battery (`verify.mjs`'s `quietEmit` rea
 
 ### 2.3 Client-only helpers (the retag's nine, all `client`) ⟨**nine, not eight**: §11.11(a) adds `caretAnchorOf`/`restoreCaret` as one
 save/restore pair — `restoreCaret` wraps the **existing** `setRichCaret`, so the pair is one new mechanism, and the count is stated so a
-reader keyed on "eight" is not misled⟩
+reader keyed on "eight" is not misled⟩ ⟨**the "nine" counts the RETAG's set only** — `modelCaretOf`, added by Unit 0 `2026-12-23`, is the CHORD's
+helper and is deliberately outside it; the table below therefore lists **ten** rows, nine of them the retag's⟩
 
 | Signature | Total over | Fail-soft arm |
 |---|---|---|
@@ -89,6 +92,7 @@ reader keyed on "eight" is not misled⟩
 | `retagBlocks(node: Element, canonical: string): {changed: number, exact: boolean}` | `null`, any canonical | `{changed:0, exact:false}` on: no candidate, a candidate that is not `retagSafeFor`, an anchor `caretAnchorOf` cannot express (`null`), a probe whose `innerHTML !== canonical`, or any throw inside one `try`. **Never throws**; `changed ∈ {0,1}` (`MDL-BOUND-2`'s first-candidate plan) |
 | `retagSafeFor(node: Element, block: Node): boolean` | no selection, no document | `true` when the surface is not focused or the selection is collapsed **inside this block** and its `startContainer` is **not the block element itself**; `false` otherwise (DR-3's decline set, §4.4). ⟨`2026-12-22` review pass⟩: the expressibility test lives in `caretAnchorOf` (a caret strictly inside the run declines) — `retagSafeFor` answers *is the selection a shape we may touch*, `caretAnchorOf` answers *can its position be written down*; both must pass |
 | `paintRendered(node, held, prefer): boolean` | — | **CHANGED**, §3.3 |
+| `modelCaretOf(text: string, domOffset: number): number` ⟨**new, Unit 0 `2026-12-23`** — the D-127 re-base's helper, §6.2; `MDL-UT-24/b1..b3`⟩ | any `text`, any `domOffset` | **never throws, always a MODEL position in `[0, text.length]`.** `model = String(text ?? '')`; `plain = plainTextFromHtml(renderMarkdown(model))`; `target` = a finite `domOffset` floored and clamped to `[0, plain.length]` (non-numeric ⇒ `0`); then one left-to-right walk: while `at < model.length && read < target`, a character where `model.at === plain.read` advances **both**, otherwise it advances **the model only** (it is a delimiter the rendered surface does not show). Returns `at`. **The clamp is the guarantee**: a DOM offset that is too large (a toggle-off, a collapsed-after-command read) saturates at the model's end instead of addressing past it |
 | `bindShortcuts(node): void` | non-element, no `addEventListener` | **CHANGED**, §6.2 (D-127) |
 | `apply(payload, door): {status, reason?, documentId?}` | any value | **CHANGED**, §3.2 — the two actions pass `'surface'`/`'source'`, the stage's listener `'stage'`, the mirror `'mirror'` |
 | `announce(id, held): void` *(both halves)* | — | **CHANGED**: the payload gains `live: liveStateOf(held.text)`; `quiet:true` unmoved; the `try/catch` unmoved |
@@ -96,6 +100,14 @@ reader keyed on "eight" is not misled⟩
 ## 3. The validation order (the order is load-bearing at three sites)
 
 ### 3.1 `applyTo` — the ONE door (every write path converges here; `MDL-INV-2`)
+
+**⟨AS SHIPPED `2026-12-23` (Unit 0) — THE GUARD'S SITE IS THE ACTION, AND THE `door` ARGUMENT IS STILL THIS DESIGN'S TARGET.⟩** Unit 0 landed
+**step 3's predicate and its refusal/repaint/log** (below) inside `editor-md-set`'s **action body** (`:1020-1030`), not inside `applyTo`:
+`editor-md-set` is the only caller that reads a **DOM**, so the door the guard belongs to is the only door that exists today, and the refusal it
+returns is the action's answer. **What is NOT shipped, and stays this design's plan: the `door` parameter, `applyTo`'s refusal arm, and the
+five-token call-site matrix** — they land with the unit that makes the other doors' emptying a *tested* property rather than a consequence
+(`MDL-IT-8/d1..d4` already assert the consequence at the action/tool/mirror seams). **No reader may take the shipped placement as a re-decision:
+DR-15's ruling is about WHICH DOOR, and that is unchanged.**
 
 ```
 1  id = documentIdOf(payload)                  → ''            ⇒ refused {reason:'document-required', documentId:''}
@@ -374,15 +386,29 @@ the `__mdShortcuts` marker (`:826-830`). Two changes only:
 
 1. **Consume the return.** `var inserted = document.execCommand(kind, false, null) === true;` — a `false` is a **named no-op**: log
    `chord-noop key=…`, **do not** serialize, **do not** apply, **do not** paint. (Today `false` is indistinguishable from success and
-   the model is written anyway — `:844-849`.)
-2. **Re-base the offset.** Read `wasCollapsed` **before** the command (`richCaretOffset` × `richSelectionEnd`); after a successful
-   command read `after = richSelectionEnd(node)`; the caret handed to `paintNow` is
-   `(after !== null ? after : keep) + (wasCollapsed ? 0 : (key === 'b' ? 2 : 1))` — the delimiter the browser leaves in the **DOM**
-   is a `<b>` element (zero text), while the **model** carries `**`/`*`, so the model-space offset is the DOM-space offset plus the
-   delimiter's width. **This is only coherent because the marker is real text** (`P1`): DOM text offsets and model offsets agree up
-   to construct delimiters. ⟨**corrected `2026-12-22` review pass, §11.11(a)**: the sentence ended *"which is the same property that lets
-   DR-3 need no offset map"* — DR-3's outcome is unchanged but its **basis** is withdrawn: the retag does save and restore an offset, it
-   simply needs a **block-local, marker-blind anchor** rather than a document-wide source-range map (that remains DR-3(b), the v2 path)⟩.
+   the model is written anyway — `:844-849`.) ⟨SHIPPED `2026-12-23` (Unit 0) as `var accepted = … === true` inside a `try`, with the
+   `catch` setting `accepted = false` — so **a throw is the same named no-op** (`U0-8`, row `b4`); the name differs, the rule does not.⟩
+2. **Re-base the offset — IN MODEL SPACE, and the rule below is the MEASURED one** ⟨**SUPERSEDED BY MEASUREMENT `2026-12-23` (Unit 0, `U0-2`/`U0-3`, rows `MDL-UT-24/b1..b3`); the superseded premise is KEPT verbatim immediately after this item so nothing is rewritten (`RCA-8(c)`)**⟩. Read
+   `wasCollapsed` **before** the command (`richCaretOffset` × `richSelectionEnd` — a **pre-command** fact, because a browser may collapse
+   the selection *after* a successful command: row `b3`); after a successful command read `landed = wasCollapsed ? end : richSelectionEnd(node)`
+   (falling back to `richCaretOffset`, then to `end`); then hand the **model** caret `modelCaretOf(text, landed)` to `apply`/`paintNow`,
+   where `text = serializeHtml(node.innerHTML)`. **`modelCaretOf` (§2.3) aligns the DOM end against `plainTextFromHtml(renderMarkdown(model))`
+   one character at a time — a character the plain text carries advances both, a delimiter the rendered surface does not show advances only
+   the model — and clamps its answer to `[0, text.length]`, so the caret handed out can NEVER exceed the document the record holds.**
+   The three measurements that retired the arithmetic form: **`b1`** a prior `**one**` makes a constant delta wrong (the DOM-space
+   answer is 9 where the model's end-of-run is **13**); **`b2`** a **toggle-off** makes it *exceed* the model (9 on a 7-character model);
+   **`b3`** a browser that collapses after success lands on `+0` (7) instead of past the delimiter (9). No constant `+2`/`+1` survives any of the three.
+   **This is still only coherent because the marker is real text** (`P1`): the model's own plain text is the alignment source, so the
+   mapping is a property of the **document**, not of a measured width.
+
+   **THE SUPERSEDED PREMISE, AS ITS PASS WROTE IT (`2026-12-22`, kept visible):** *"the caret handed to `paintNow` is
+   `(after !== null ? after : keep) + (wasCollapsed ? 0 : (key === 'b' ? 2 : 1))` — the delimiter the browser leaves in the **DOM** is a
+   `<b>` element (zero text), while the **model** carries `**`/`*`, so the model-space offset is the DOM-space offset plus the delimiter's
+   width. This is only coherent because the marker is real text (`P1`): DOM text offsets and model offsets agree up to construct
+   delimiters."* **That last clause is the false one: DOM text offsets and model offsets agree up to construct delimiters only LOCALLY** —
+   past the first prior construct they differ by its delimiters, and the sign of the correction depends on whether the command inserted a
+   run or removed one, so neither the width nor the sign is a constant. ⟨*the `2026-12-22` review-pass correction to the "DR-3 needs no
+   offset map" sentence is UNCHANGED and still stands*⟩.
 
 ## 7. The state model (nothing persisted, nothing new on the wire but one derived member)
 
@@ -423,7 +449,7 @@ full vector table is `docs/L3/markdown-editor/attack-surface.md`. The rows are `
    makes the source arm or the tool refuse a blank**: that is the ruling's point (§11.8), and a row that asserts such a refusal is
    now the defect.
 3. **D-127 / `MDL-T2` — one unit.** §6.2.
-4. **DR-5's refusal — one unit.** `html-not-accepted` in `applyTo`; `plainTextFromHtml` deleted; `editor_read` unchanged.
+4. **DR-5's refusal — one unit.** `html-not-accepted` in `applyTo`; ⟨**AMENDED `2026-12-23` (Unit 0):** `plainTextFromHtml` is **NOT** deleted — only its `applyTo` **call site** (`:124`) goes, because `modelCaretOf` needs the helper as the renderer's inverse (§1, `MDL-N9` withdrawn)⟩; `editor_read` unchanged.
 5. **DR-1 / DR-9 — one unit.** `markerSpanOf`, the renderer's split predicate (`HEADING_LINE` + `HEADING_BREAK`),
    `flushHeading`'s verbatim body, the sheet rule, and the corpus row for exactness.
 6. **DR-7 / DR-11 — one unit.** `liveStateOf`, the `live` member on both halves' `announce`, the latch, the stage's half is
@@ -445,8 +471,7 @@ full vector table is `docs/L3/markdown-editor/attack-surface.md`. The rows are `
 - **`MDL-N8` — the ceiling is measured in code units, not bytes** (§5). Named, derived, and reported rather than silently restated
   as "bytes": DR-7 says bytes, the honest measurable is units, and for non-ASCII text a byte ceiling would be *tighter* than the
   cost driver justifies.
-- **`MDL-N9` — `plainTextFromHtml` is deleted**, and two artifact-source rows could read its absence (§1). A row that greps for it
-  must be **re-pointed at the refusal**, not at the helper.
+- **`MDL-N9` — WITHDRAWN `2026-12-23` (Unit 0).** ⟨As filed `2026-12-22`: *"`plainTextFromHtml` is deleted, and two artifact-source rows could read its absence (§1). A row that greps for it must be **re-pointed at the refusal**, not at the helper."*⟩ **The helper is NOT deleted**: D-127's fix gave it a new caller, `modelCaretOf` (`:659`), as the renderer's inverse. **So `:448-449`'s instruction inverts:** a row that greps the deployed artifact for `plainTextFromHtml` and expects **absence** would now red on a **correct** implementation, and a row that greps for it and expects **presence** is asserting an implementation detail no door can see (`BAT-N17`). **Neither is admissible: rows re-point at the refusal (`html-not-accepted`) and at the chord's caret, never at a helper's name.**
 - **`MDL-N10` — DR-7's "markers per block" is discharged as a structural bound, not a threshold** (`MDL-BOUND-1`, §5). A numeric
   marker ceiling would be unfalsifiable (the renderer emits exactly one run per heading), so it would be a figure no row can test.
   If the architect wants a number anyway, it is one constant and one clause; it is **not** offered as a pending decision, because the

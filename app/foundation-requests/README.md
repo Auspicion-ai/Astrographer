@@ -45,6 +45,29 @@ D-15, D-16, FR-12, cross-module calls, family shape/authority).
 | [FR-29](FR-29-authored-handler-event-visibility.md) | An authored handler def must SEE its DOM event (event pass-through or a `when` predicate; `isComposing` observable) | D-126 | P1 | every key- or composition-dependent authored rule: the live-markdown arm's Backspace-at-marker and composition gate have no authored home today (`app/SPEC-markdown-live-syntax.md` §10.2) |
 | [FR-28](FR-28-layout-paint-receipt.md) | A **layout-paint receipt**: the layout drive's own per-turn output must be observable (a `data-tile-layout` counter, an event, or a read) — a consumer cannot force a paint NOR see one, so "on EVERY paint" is unmeasurable | D-110 | P2 | any per-paint display rule (D-81's per-PAGE drive); `verify:display`'s `P30-C2` is a named park until one lands. **CONSUMED SINCE `0.4.2`**: `data-tile-layout` exists, the park is over, and `P30-C2a`/`P30-C2`/`P30-C2c` measure it |
 
+## Status note `2026-12-23` — `provident-electron@0.5.0`'s capability handle and **FR-26**/**FR-27** (recorded; nothing consumed)
+
+**`0.5.0` answers a question neither request asked, and it does not answer either one on this deployment's shape.** FR-FOUNDATION-01's
+**authenticated service handle** (`auth:'host-capability'` + the closed `capability:{audience,scope,keyIdRef}` request + the operator's
+per-service policy snapshot + the Ed25519 per-call capability + the service-scoped runtime/control channel) is the foundation's answer to
+*who the caller is* — **but it is BRIDGE-verified**: `docs/guides/services.md` §8's own sentence reads *"the host signs a short-lived
+Ed25519 capability per service request from the live invocation, and the bridge verifies it"* (`:130-132`). The mode's other half is a
+bridge that verifies and forwards; this app's gnosis service is a **DIRECT SPAWN** with no bridge in the production path.
+
+- **FR-27 (the token + quit request): no change in status.** Both its arms were **answered by `0.4.2`** — `capture` injects at the door and
+  the stdio close runs the stop — and the `capture` arm **remains the direct-spawn form** because that is the form this app deploys. The
+  capability model does not replace it until a bridge stands between the host and the engine, so **`D-116` stays OPEN** (a manifest
+  `capture` still cannot be redirected by the operator; the member is the deployment's, one layer below the manifest).
+- **FR-26 (the token + state request): no change in status.** Its TOKEN arm is the same `capture` answer; its STATE arm is untouched — the
+  `capability` status/panel members are the OPERATOR's surface (the isolated panel, both writes admin-gated in main, **no MCP tool** —
+  `services.md` §8 `:190-193`), so a module still reads `ctx.service(name).state()` and the four `service-*` events and nothing more
+  (`modules.md` §5 `:660-661`; `D-105`).
+- **What `0.5.0` changes here is a PLAN, not a consumption:** the architect decided (`2026-12-23`) that the app will build a
+  **production bridge** on the capability model (declaring the mode between the host and the engine, retiring the direct spawn's
+  credential path, making FR-27's `capture` arm vestigial). That is a new unit, **blocked on its spec** — `docs/next-steps.md`'s ACTIVE
+  row lists what the spec must settle. **No FR in this file is marked consumed by this pass**, and `FEATURE-MATRIX` §2a(ix) rules every
+  `0.5.0` addition **available-and-unconsumed**.
+
 ## Status after the 2026-12-14 foundation update (`provident-electron@0.1.3`)
 
 The foundation landed the request set and published it. Current reading (details in `../FOUNDATION-UPDATE.md`; the

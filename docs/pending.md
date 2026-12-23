@@ -8,6 +8,13 @@ content* and is refused (D-117's arm). That is **pre-existing**, not new; what i
 DOM read from an operator's erase lands (a payload member, or the host's `beforeinput`), at which point the guard is re-scoped and the rendered arm gains the
 erase. Until then no row may claim the operator can erase a document from the WYSIWYG arm.
 
+**⟨RE-READ `2026-12-23` (Unit 0's item-10d documentation review; NOTHING ABOVE IS REWRITTEN):** the limitation **STANDS** at the shipped head, and
+the entry's trigger is **still unfired**. Two readings are now recorded beside it at `app/SPEC-markdown-live-syntax.md` §11.8, because they point
+opposite ways: the limitation WAS falsified by measurement in `U0-1` (select-all → `#` → space emptied the document) — **but against the round-1
+predicate, which was inert**, so that reading is a reading of the bug; the shipped `isBlankDocument` refuses the same act and repaints
+(`MDL-UT-10/m1..m8`). **No live row exists for either half** (`D-117`'s fix is envelope-class), so this entry remains the authority for the
+limitation and no doc claims the erase.⟩
+
 **The corpus gap.** Neither `docs/L1` nor the trackers carry a global attack-surface registry: **0 hits** for `AV-[0-9]` and `ATK-E2E` at this head (measured by
 two independent design passes). So every component's vectors are **local** ids (`MDL-AV-n`, `STG-AV-n`, and `BAT-AV-n`/`HED-AV-n` to come) marked
 `UNMAPPED — GAP`. **Owner:** the L1 coordinator (this roster's own layer) — a registry is a corpus artifact, not a component's. **Trigger:** the second

@@ -1,6 +1,6 @@
 # L2 — `markdown-editor`: the surface contract the stage, the sibling editor and the batteries read
 
-**Layer:** L2 · **Date:** `2026-12-22` · **Ceiling:** 245 lines ⟨raised from 215 (`2026-12-22` review pass): §11.11 rewrites `MDL-INV-5` as save → surgery → restore, moves `live-disabled` out of P3's closed set, and adds `MDL-N21`; the amendment is not optional prose, so the ceiling follows it⟩ ⟨raised from the `record-engine` 120-line precedent: this component carries §11.1–§11.11 plus `P1`–`P7`, and a contract a downstream wave reads cannot be truncated to fit a figure borrowed from a smaller unit⟩ (amended `2026-12-22` for `DR-15`/§11.8 and the stage's `DR-14`/§11.7; **AMENDED `2026-12-22` (review pass)** for **SPEC §11.11** — (a) the retag's caret is a **save → surgery → restore**, not moved-node identity, (b) interior space folding is a **fourth** named normalisation class, (c) the trigger condition is **tag divergence**) · **Module:** `provident-editor-markdown`
+**Layer:** L2 · **Date:** `2026-12-22` · **Ceiling:** **250** lines ⟨raised from 245 (`2026-12-23`, Unit 0's item-10d documentation review): P3 and P6 now state the **shipped** predicate, before-arm, repaint call and log key set, with the as-authored premise kept visible (`RCA-8(c)`) — the file reads **249** lines after the pass, so the ceiling follows the amendment rather than the amendment being trimmed to fit⟩ ⟨raised from 215 (`2026-12-22` review pass): §11.11 rewrites `MDL-INV-5` as save → surgery → restore, moves `live-disabled` out of P3's closed set, and adds `MDL-N21`; the amendment is not optional prose, so the ceiling follows it⟩ ⟨raised from the `record-engine` 120-line precedent: this component carries §11.1–§11.11 plus `P1`–`P7`, and a contract a downstream wave reads cannot be truncated to fit a figure borrowed from a smaller unit⟩ (amended `2026-12-22` for `DR-15`/§11.8 and the stage's `DR-14`/§11.7; **AMENDED `2026-12-22` (review pass)** for **SPEC §11.11** — (a) the retag's caret is a **save → surgery → restore**, not moved-node identity, (b) interior space folding is a **fourth** named normalisation class, (c) the trigger condition is **tag divergence**) · **Module:** `provident-editor-markdown`
 (`app/modules/provident-editor-markdown/index.ts`, version `1.1.1`, `panes: []`, `tools: ['editor_set','editor_read']`, one sheet
 `provident-editor-markdown-sheet`). **Authority:** `app/SPEC-markdown-live-syntax.md` §9 + §11 (the rulings) under
 `docs/L1/component-roster-markdown-live-syntax.md` (the boundary and the `MDL-` index). **This document cites the rulings; it never
@@ -76,7 +76,7 @@ arm**:
 | `document-required` | `applyTo:110`, `editor_read:705` | no non-empty `documentId` | existing |
 | `text-required` | `applyTo:112` | neither `text` nor `html` is a string | existing |
 | `html-not-accepted` | **new** at `applyTo`'s `html` arm | `plainTextFromHtml` would turn `<h1>#Title</h1>` into `#Title` and silently lose the heading | **DR-5 as ruled, §9 (`:209-210`)**: refused **by name**; `editor_read` still **advertises** `html` (`answerOf:103`) |
-| `blank-over-content` | **the rendered-DOM door ONLY** (`editor-md-set`'s DOM read; today an unnamed `unchanged` at `:962`) | an empty DOM read against a non-empty model **is the paint, not the operator** (`:959-963`) — a **DOM-read artefact defence** | **DR-15, §11.8 (RULED)**: the guard sits on the door with the artefact, stays **marker-blind**, and still **repaints** (D‑117, `app/DEFECTS.md:53-62`); the **source arm and `editor_set({text:''})` MAY empty a document**. **`MDL-N2`**: the word is the sibling arm's (`provident-editor-html/index.ts:306`), adopted by name, not invented. **Named limitation**: emptying from the **rendered** arm remains impossible — `docs/pending.md`'s DR-15 entry, cited here, not restated |
+| `blank-over-content` | the **rendered-DOM door ONLY**, in `editor-md-set`'s action body ⟨**SHIPPED `2026-12-23` (Unit 0)**: `:1020-1030`; the as-authored premise, *"today an unnamed `unchanged` at `:962`"*, is what D-117 fixed — kept visible here, not rewritten⟩ | an empty DOM read against a non-empty model **is the paint, not the operator** — a **DOM-read artefact defence** | **DR-15, §11.8 (RULED)**: the guard sits on the door with the artefact, stays **marker-blind**, and **repaints** (D‑117). **THE SHIPPED PREDICATE, both arms** ⟨`2026-12-23`⟩: `isBlankDocument(text)` on the read **and** `isBlankDocument(standing.text) === false` on the record — `trim → strip MARKER_RUN → trim` per line, so `'# '`, `'#'`, `'##  '`, `'######'` are **blank** (§11.12's ruling) and a blank over a **blank** standing model still **applies** (`MDL-UT-13/r6a`/`r6b`; the round-1 "before" arm was `standing.text !== ''`, finding `U0-7`). The refusal returns `{status:'refused', reason:'blank-over-content', documentId}` and **repaints** `paintNow(standing, standing.caret)`; the **log key set that shipped** is `blank-over-content door=surface refusal=blank-over-content documentId=<id>` **plus the model's LENGTH only** (`… over <n> characters of model; the standing model is painted back`) — §7's grammar, no text. **The source arm and `editor_set({text:''})` MAY empty a document** — asserted by `MDL-IT-8/d1..d4`. **`MDL-N2`**: the word is the sibling arm's (`provident-editor-html/index.ts:306`), adopted by name, not invented. **Named limitation** (kept — see the note below): emptying from the **rendered** arm remains impossible — `docs/pending.md`'s DR-15 entry, cited here, not restated |
 | `surface-unavailable` | `editor-md-set:955` | the rendered node is not in the DOM | existing |
 | `no-document` | `:958`, `:972` | no document has been adopted yet | existing |
 | `value-required` | `editor-md-source-set:971` | the textarea door carried no string | existing |
@@ -127,15 +127,23 @@ nothing more.** No `::before` (a pseudo-element's glyph is invisible to `get_ren
 The stage authors `md-doc` on the node it owns (`provident-stage/index.ts:660`) and its own sheet states it never styles the
 document (`§10.5` cites `:1274-1278`) — so the rule lives here and cannot leak to the html arm (`html-doc`, `:651`).
 
-### P6 — the D-117 repaint (a defect fix this contract owes, not a ruling)
+### P6 — the D-117 repaint *(SHIPPED `2026-12-23` in Unit 0 — envelope-class; no live row yet)*
 
 A `blank-over-content` refusal **must repaint the standing model**: the client half logs the refusal and calls
 `paintNow(standing, standing.caret)` where `standing = surfaceOf(surfaces, id)` is the **unchanged** record the refusal
-protected. Today the markdown arm answers `{status:'unchanged'}` and paints nothing (`:961-963`), so an undo that empties the host
-leaves a blank surface over a live model (`app/DEFECTS.md:53-62`). **This arm is the rendered-DOM door's alone** (DR-15, §11.8): the
+protected. ⟨**RECONCILED `2026-12-23` (Unit 0): this is the SHIPPED shape** — `:1020-1030`. `standing.caret` is the record's own caret,
+not `0`, which is what lets a **focused** node resume where the operator was instead of carrying the emptied node's offset (the round-1
+form passed `0` — finding `U0-9`).⟩ ⟨The as-authored premise — *"Today the markdown arm answers `{status:'unchanged'}` and paints nothing
+(`:961-963`), so an undo that empties the host leaves a blank surface over a live model (`app/DEFECTS.md:53-62`)"* — is the defect this row
+fixed and is **kept visible**, not rewritten (`RCA-8(c)`).⟩ **This arm is the rendered-DOM door's alone** (DR-15, §11.8): the
 tool half has no DOM and **never issues `blank-over-content`** — `editor_set({text:''})` clears a document, which is the ruling's
-point. **The residual is NAMED, not fixed**: from the **rendered** arm a document still cannot be emptied (its last keystroke reads
-blank over content and is refused) — `docs/pending.md`'s DR-15 entry carries the limitation and its trigger (`MDL-N19`).
+point (`MDL-IT-8/d1..d4` assert that all four non-surface doors still empty). **Rows: `MDL-UT-13/r1..r5`** — the refusal by name, the repaint
+(`innerHTML === renderMarkdown(model)`), exactly one log line naming the word and the document with **no body**, plus both controls
+(blank-over-empty applies; a non-blank read applies and paints). **LAYER (`RCA-12`): ENVELOPE-CLASS ONLY** — the built artifact's client half
+under node's fake DOM; **the live limb this contract also wants (`MDL-IT-8(a)`) is UNWRITTEN**, so the assembled app is not claimed.
+**The residual is NAMED, not fixed**: from the **rendered** arm a document still cannot be emptied (its last keystroke reads
+blank over content and is refused) — `docs/pending.md`'s DR-15 entry carries the limitation and its trigger (`MDL-N19`), and **this fix does
+not lift it**: `MDL-UT-10/m1..m8` are what re-affirm it, since a marker-only read is still refused.
 
 ### P7 — the surface the tools and the stage already use (unchanged shapes)
 

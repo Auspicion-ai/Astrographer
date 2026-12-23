@@ -1,5 +1,42 @@
 # Astrographer → Provident Development Agent — Feature-Request Handoff
 
+## `2026-12-23` — `provident-electron@0.5.0` ADOPTED; the authenticated service handle is **available and unconsumed**, and TWO readings are **UNEXPLAINED** (this section asks the foundation for NOTHING)
+
+**`0.5.0` (FR-FOUNDATION-01) was adopted without a consumer change** (`^0.5.0`, `npm i`, `npm run deploy` from the published package;
+`runtime/main/main.mjs` carries `version: "0.5.0"` at `:34270`). **Provenance:** published tarball
+`npm pack provident-electron@0.5.0` → sha256 **`b92978dc761a74470db7ad9494efd02cdab6e2f7711ccaca5e15284bc4931461`**, **25 entries**,
+`package.json` **`0.5.0`**, published **`2026-12-23T07:49:19Z`**; the tree at `../Provident-Electron` HEAD **`ee07301d`** →
+**`065eea2547d3d19732abea35bf78a8f06d628c0d79b77a98d9d2c748328a2be6`**, **25 entries**. **The delta is ONE FILE, and it is the
+README** (`:61`'s release line `0.4.3`→`0.5.0` with the publish time, its `:111-119` replaced by the *"0.5.0 added…"* section, its
+docs link `v0.4.3`→`v0.5.0`); **`dist/` is byte-identical — PUBLISHED `0.5.0` AGAINST THE TREE AT `ee07301d`** ⟨**SCOPE CORRECTED `2026-12-23` (`R-1`)**: this sentence continued *"so no `file:line` reading we hold moved and there is no code delta to characterise"*. The byte-identity is real but says **nothing** about `0.4.3 → 0.5.0`: measured this pass, that delta is **EIGHT files / 2,662 changed lines** (`dist/main/main.mjs` **2,372** changed lines, 58,858 → 57,512, 167 hunks; `renderer/renderer.js` 66; `standalone.mjs` 55; `battery-host.mjs` 55; `preload.cjs` 6; `types/types.d.ts` 100; `auth.d.ts` 6; `module-manifest.d.ts` 2). **`file:line` readings DID move** — every `main.mjs:` address in `DEFECTS.md`/`FOUNDATION-UPDATE.md` has been re-taken on the installed bundle — and **the `0.4.3 → 0.5.0` diff was NOT characterisable in this pass**: ~2.4k lines of `main` alone, and characterising it belongs to a UNIT.⟩
+
+**What it gives a consumer.** The foundation's answer to *who the caller is*: `auth:'host-capability'` with the closed
+`capability:{audience,scope,keyIdRef}` request, ONE operator-approved policy snapshot per service (host-computed digest, module
+allowlist), an Ed25519 capability signed **per call** from the live invocation handle
+(`Authorization`/`X-Provident-Module`/`X-Provident-Correlation`), and a service-scoped runtime with an fd3/fd4 (or mutually
+authenticated loopback) control channel and an in-memory key ring, ref-counted across modules. It is additive —
+`handler(args, invocation)`, `ServiceRequestOptions`, the `capability` status/panel members and `CapabilityPolicyRequest` (**37
+names**); no new dependency. **Its verifier is a BRIDGE**, in the guide's own words
+(`docs/guides/services.md` §8): *"the host signs a short-lived Ed25519 capability per service request from the live invocation,
+and the bridge verifies it."* This app is a **direct spawn** on the deployment's `capture` (`0.4.2`), so it consumes **none** of it
+yet: `FEATURE-MATRIX` §2a(ix) rules all nine additions **available-and-unconsumed**, and **`D-116` stays open**.
+
+**TWO READINGS THIS APP CANNOT EXPLAIN (recorded, not attributed).** **(1) `P30-C2c`** is RED on both display legs and both
+boots of each on `0.5.0`: its own payload reads a SETTLED baseline of **22** with metrics/clear/synthetic all **22** — no advance
+— while the same boots' `P30-C2` advanced the receipt **18 → 19 → 20 → 21**. `D-130` holds both hypotheses (the receipt's advance
+semantics moved in `0.5.0`, vs our `0.4.3`-era row being stale) and names the separating reading — `D-119`'s control, the same app
+carrying `0.4.3`'s renderer beside the installed `0.5.0`, one probe, one settled baseline ⟨**AMENDED `2026-12-23` (`R-3`)**: that renderer A/B **cannot separate the hypotheses** — the whole `0.5.0` renderer delta is 66 lines of capability PANEL and the `data-tile-layout` write this row rides is **byte-identical in both bundles** (`0.4.3`:29162 / `0.5.0`:29226), so the arm is **H2 by construction**. `D-130` now names the arms that can: the **whole-`dist`** A/B, or the `main.mjs` layout-path diff, which answers **ZERO** matches for `resize`/`deviceMetrics`/`tile-layout` and therefore already argues H1 down. `widened:1000` is also corrected there: it is `window.innerWidth` read ~1.5 s **past the clear**, i.e. the OVERRIDE's width on a 980-wide window — not "back at its own width"⟩. **(2) `verify:auth` is UNEXPLAINED / LOAD-OR-FLAKE ⟨**CORRECTED `2026-12-23` (`R-2`)**: this read *"ORDER-DEPENDENT"*; `gate.sh:118-123` + `verify-auth-surface.mjs:51` (`rmSync(profile)` on every boot) refute the order/profile frame — no profile state can cross the runs or the leg's boots, so the difference is external (load / a boot that timed out / a flake). `D-131` carries both readings and the owed instrumented re-run⟩:**
+**15** passes on the fresh-profile gate run and **22** on the same-profile run, run 1's failing row lost to an overwritten log;
+`D-131` records both readings and the `D-112` precedent ⟨**and records that the precedent's MECHANISM does not apply here**⟩. **The gate is FAILED on both runs** (`GATE: FAILED — verify auth display-1
+display-2`; `… — verify display-1 display-2`); **`rich` (225) and `template` (15) are green on both** — the two legs `0.4.3`'s last
+gate lost.
+
+**THE BRIDGE IS OURS AND IN PROGRESS.** The architect decided (`2026-12-23`) that this app will build a **production bridge** on the
+capability model — declaring `auth:'host-capability'` between the host and the engine — retiring the direct spawn's credential path
+and making FR-27's `capture` arm vestigial. It is a **new unit, blocked on its spec** (`docs/next-steps.md`'s ACTIVE row lists what
+that spec must settle: the proxied contract, the key material, the failure modes by name, what it retires, the operator approval path
+on this host, and the threat model). **No design, no code and no test exists for it**, and it is not an upstream ask.
+
 ## `2026-12-22` — NEW ASK: `FR-29` / `D-126` — an authored handler def cannot see its DOM event (no key, no `isComposing`, no `preventDefault`, no predicate slot)
 
 **To the foundation:** this app's UI constraint is that every non-shell element is **authored provident data** driven through the producing
@@ -103,7 +140,7 @@ Two things the release got right for us, and one it left where it was:
 
 1. **THE OPERATOR SETTINGS ARE REAL — AND RENDERER-ONLY (the D-105 class, again).** `provident:services:policy`
    (`dist/main/main.mjs:55347`, admin-gated `:55348-55350`) plus the isolated **Auth settings…** panel's **Services** section
-   (`dist/renderer/renderer.js:22352-22374`) give an operator Enable/Approve/Disable with the digest composed in MAIN. A MODULE still
+   (`dist/renderer/renderer.js:22352-22374`) give an operator Enable/Approve/Disable with the digest composed in MAIN ⟨**RE-TAKEN `2026-12-23` ON THE INSTALLED `0.5.0`**: the policy handler is **`:57069`** with the admin gate at **`:57070-57072`**, and `host-api-token` is **`:37763`**; the `0.4.1` addresses above are kept as filed (`RCA-8(c)`)⟩. A MODULE still
    cannot reach any of it (`host-api-token` at `:37461`/`:37574-37576`; no MCP tool answers for the policy), so this app authors no row
    for it and keeps capturing the host's own digest. **D-105 stands**; the module-facing read (or the `service-status` bus event) is
    still the ask.

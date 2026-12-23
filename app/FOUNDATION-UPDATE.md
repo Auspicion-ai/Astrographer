@@ -1,3 +1,138 @@
+## HUNDRED-AND-SIXTIETH UPDATE — **`provident-electron@0.5.0` ADOPTED: FR-FOUNDATION-01's AUTHENTICATED SERVICE HANDLE lands and this app consumes NONE of it — the tree delta is the README alone (published-vs-tree-HEAD `dist/` byte-identical) while the RELEASE delta `0.4.3 → 0.5.0` is eight files / 2,662 lines and is NOT characterisable in this pass; the double gate GREENs the two legs `0.4.3` last lost (`rich`, `template`) and files the TWO readings it cannot explain (`P30-C2c` on both display legs, the `auth` leg's fresh-profile red) — and the PRODUCTION BRIDGE is the NEXT unit, BLOCKED ON ITS SPEC** (2026-12-23)
+
+**The pass.** `provident-electron` **0.4.3 → 0.5.0** (`^0.5.0`; `npm i`; `npm run deploy` from the PUBLISHED
+package). Nothing in the package was patched, and **no module, test or script was authored by this pass** — the only writes are the
+dependency line (`app/package.json:44`, `^0.5.0`), the lock file (`package-lock.json`), and Unit 0's leg entry in
+`docs/next-steps.md`. ⟨**CORRECTED `2026-12-23` (`R-6`)**: this sentence read *"no module, test, script or `package.json` was written by this pass"* — false as written, because the bump **IS** a `package.json` write (the dependency line) plus a lock write.⟩ `0.5.0`'s
+whole surface is a NEW way to authenticate a service request (`auth:'host-capability'`), this app declares none of it
+(FEATURE-MATRIX **§2a(ix)**: every addition is **available-and-unconsumed**), and the one behaviour it might have touched is
+the paint receipt `P30-C2c` reads — which is why that row's red is a TRIAGE item and not a "we broke it" line. So this entry is
+**provenance + the bump's readings + a double gate + the two findings + the decision**; the layer of every reading is stated
+where it is claimed (`RCA-12`), and **no leg that failed is called green**.
+
+**1. THE PROVENANCE — both hashes, 25 entries each, and the delta is ONE FILE: the README.** `npm pack
+provident-electron@0.5.0` → **`b92978dc761a74470db7ad9494efd02cdab6e2f7711ccaca5e15284bc4931461`**, **25 entries**, its
+`package.json` says **`0.5.0`**, publish time **`2026-12-23T07:49:19Z`**. `npm pack --ignore-scripts` of the foundation tree at
+`../Provident-Electron` HEAD **`ee07301d`** → **`065eea2547d3d19732abea35bf78a8f06d628c0d79b77a98d9d2c748328a2be6`**, **25 entries**.
+**`diff -rq` of the two extracted trees: exactly ONE file differs — `README.md`** — and the direction matters, because it is the
+opposite of what "the registry copy is stale" usually means here: the SHIPPED tarball's README is the `0.4.3` text
+(`:61` *"the current release is **`0.4.3`** (published `2026-12-22T20:46:38Z`)"*, `:111-119` *"the tree carries `0.5.0`
+(prepared, unpublished)"*, and its docs link at `:130` still names `tree/v0.4.3/docs`), while the TREE's README is the
+post-publish reading (`:61` **`0.5.0`** with `2026-12-23T07:49:19Z`; `:111-115` the *"`0.5.0` added …"* release record pointing at
+`strata/records/foundation-050-publication.md`; `:117-122` the *"`0.5.0` adds the authenticated service handle"* paragraph; the
+docs link `:136` `tree/v0.5.0/docs`). **`dist/` is byte-identical — PUBLISHED `0.5.0` AGAINST THE TREE AT `ee07301d`** — this is `0.4.2`'s shape one release on (`0.4.2` differed in exactly one README, `0.4.3` in none, `0.5.0` in one README with `dist` byte-identical). ⟨**SCOPE CORRECTED `2026-12-23` (pre-commit review, `R-1`): this sentence read *"`dist/` is byte-identical — … so **no one-file-dist delta existed to characterise and no `file:line` reading in this repo moved because of the bump**"*. The byte-identity is REAL but it compares the PUBLISHED tarball with the foundation TREE at `ee07301d` — it says NOTHING about `0.4.3 → 0.5.0`. Measured this pass between `/tmp/opencode/provident-electron-0.4.3.tgz` and the `0.5.0` install: **EIGHT files changed, 2,662 changed lines** — `dist/main/main.mjs` **2,372** (58,858 → 57,512 lines, 167 hunks), `renderer/renderer.js` **66**, `main/standalone.mjs` **55**, `main/battery-host.mjs` **55**, `main/preload.cjs` **6**, `types/types.d.ts` **100**, `types/auth.d.ts` **6**, `types/module-manifest.d.ts` **2**. **So `file:line` readings DID move, and the `0.4.3 → 0.5.0` delta WAS NOT CHARACTERISABLE IN THIS PASS** (it is ~2.4k lines of main alone); characterising it is a UNIT's work, not a doc pass's. Every `main.mjs:` address this entry and `DEFECTS.md` carry has been **re-taken against the installed `0.5.0` bundle** where the symbol still exists, and marked where it does not.⟩ The tag **`v0.5.0` is annotated at the
+published commit `eefa88e4`**; the release record is `../Provident-Electron/strata/records/foundation-050-publication.md`.
+`files` still carries `docs/guides` (`auth.md`, `forking.md`, `modules.md`, `services.md`).
+
+**2. WHAT THE RELEASE IS — the authenticated service handle, and why it is a BRIDGE's feature.** `0.5.0` is FR-FOUNDATION-01's
+**authenticated service handle**: a service declaration may carry `auth:'host-capability'` with the CLOSED request
+`capability:{audience, scope, keyIdRef}`; the operator approves ONE service-level policy snapshot (host-computed digest over the
+canonical policy, the module allowlist, `approvedAt`/`approvedBy`) beside the control material in
+`<userData>/provident-services.json`'s `capabilityPolicies`; the host signs a short-lived **Ed25519 capability per request from
+the live invocation handle** and sends `Authorization` / `X-Provident-Module` / `X-Provident-Correlation`; and ONE
+**service-scoped runtime** owns the process, the **fd3/fd4 control channel** (or an external mutually authenticated loopback
+socket) and an in-memory **key ring**, reference-counted across every consuming module. The additive half is
+`handler(args, invocation)`, `ServiceRequestOptions`, the `capability` status/panel members and the published
+`CapabilityPolicyRequest` (**37 names**) — **no new dependency, 25 files, no new package file**.
+**THE SENTENCE THAT DECIDES WHAT THIS APP CAN DO WITH IT, quoted from the shipped guide
+(`node_modules/provident-electron/docs/guides/services.md:130-132`):** *"the host signs a short-lived Ed25519 capability per
+service request from the live invocation, and **the bridge verifies it**."* The mode is **for a bridge**: the host signs, the
+bridge verifies, and the engine behind the bridge is never asked to understand a capability. This app's gnosis service is a
+**direct spawn** authenticated by the deployment's `capture` member (`0.4.2`, `D-116`), so **nothing in this app can consume
+the mode today** — hence §2a(ix)'s uniform ruling, and hence the decision in item 7.
+
+**3. THE BUMP'S READINGS (`0.5.0`, measured on this host `2026-12-23`).** `app/package.json:44` now reads
+`"provident-electron": "^0.5.0"`; `npm i` installed **`0.5.0`** (`node_modules/provident-electron/package.json:3`); `npm run
+deploy` printed **`[deploy] artifact source: the published package (…/node_modules/provident-electron/dist)`**; the composed
+`runtime/main/main.mjs` carries **`version: "0.5.0"`** (`:34270`) and `runtime/node_modules/provident-electron/package.json`
+states `0.5.0`; `npm run typecheck` → **`[typecheck] modules/**/*.ts clean`**; `npm run reset` ran (module seeding is
+**name**-idempotent, so a re-seed re-writes by name and never duplicates — `D-16`'s reading stands). **What is NOT claimed:**
+**no digest of the composed bundles was taken in this pass**, so the earlier entries' "byte-identical to the package's `dist`"
+claim is **NOT** repeated here; the deploy line plus the version literals are the readings.
+
+**4. THE DOUBLE GATE — run 1 on a wiped profile, run 2 `GATE_KEEP_PROFILE=1` (the same command on the same profile). LAYER,
+first (`RCA-12`): every leg below is an APP/ASSEMBLED reading** — each boots the deployed Electron app (live CDP for the display/
+pointer legs, the stdio app suite for `verify`/`check`). Summaries: `/tmp/opencode/gate-050-summary1.txt`,
+`/tmp/opencode/gate-050-summary2.txt`; run logs `/tmp/opencode/gate-050-run{1,2}.log`; run 2's per-leg logs survived under
+`/tmp/opencode/gate/` (run 1's were OVERWRITTEN — the reason two of its readings are named without detail below).
+
+| leg | run 1 (fresh profile) | run 2 (`GATE_KEEP_PROFILE=1`) | |
+| --- | --- | --- | --- |
+| battery-exit | exit 0, **8** passes | exit 0, **8** | PASS both |
+| typecheck | exit 0, **1** pass, `verdict=none` (the exit code IS the verdict, by design) | exit 0, **1**, `none` | PASS both |
+| paths | exit 0, **25** | exit 0, **25** | PASS both |
+| corpus-unit | exit 0, **155** | exit 0, **155** | PASS both |
+| gnosis-unit | exit 0, **73** | exit 0, **73** | PASS both |
+| verify | exit 1, **354** passes, several fails, **detail LOST** | exit 1, **892** passes, **ONE** fail: *"the journal is a main-store record"* against `app/profile/provident-profile.json` | **FAIL both** |
+| auth | exit 1, **15** passes | exit 0, **22** passes | **FAIL run 1 / PASS run 2** |
+| release | exit 0, **45** | exit 0, **45** | PASS both |
+| cascade-persist | exit 0, **11** | exit 0, **11** | PASS both |
+| event | exit 0, **16** | exit 0, **16** | PASS both |
+| panes | exit 0, **9** | exit 0, **9** | PASS both |
+| display-1 | exit 1, **28** passes — `P30-C2c` red on BOTH boots in the leg | exit 1, **28**, same row, both boots | **FAIL both** |
+| display-2 | exit 1, **28** | exit 1, **28**, same row, both boots | **FAIL both** |
+| **rich** | exit 0, **225** | exit 0, **225** | **PASS both — GREEN** |
+| gnosis | exit 0, **146** | exit 0, **146** | PASS both |
+| **template** | exit 0, **15** | exit 0, **15** | **PASS both — GREEN** |
+| engine-lifecycle | exit 0, **16** | exit 0, **16** | PASS both |
+| check | exit 0, **1,158** passes, `verdict=none` (**no verdict by design**) | exit 0, **1,158**, `none` | PASS both |
+
+**The verdicts, verbatim:** run 1 **`GATE: FAILED — verify auth display-1 display-2`** (2,195 s); run 2 **`GATE: FAILED —
+verify display-1 display-2`** (1,788 s). **Neither run reaches `GATE: EVERY SELECTED LEG PASSED`** — the `0.4.3` gate did, on
+both runs (1,835 s and 2,045 s, eighteen legs, `display-1`/`display-2` **30**/**30**, `verify` **893**, `check` **1,158**) — and
+that earlier all-pass record is **kept as filed beside this one, not superseded in its own terms**: the `0.5.0` gate differs on
+exactly three legs (display×2, verify) plus one UNEXPLAINED leg (auth) ⟨**CORRECTED `2026-12-23` (`R-2`)**: this read *"one order-dependent leg (auth)"* — the order/profile frame is refuted by `gate.sh:118-123` + `verify-auth-surface.mjs:51`; see `D-131`⟩.
+
+**5. WHAT IT FIXES FOR US — measured, and only these two.** `rich` is **225/225 with a verdict in BOTH runs**; `template` is
+**15/15 in both**. Those are the two legs the last pass's gate lost on `0.4.3`: Unit 0's gate (`2026-12-22 22:57`, recorded in
+`docs/next-steps.md`) read `rich` **174 passes then exit 1 with NO verdict** (`outcome=no-verdict`, no FAIL line) and `template`
+**`FAILED: 2 check(s)`** (the first *"the settings record accepts the three members"*, `refused/realm-timeout`). **The honest
+limit: no control separates "`0.5.0` made these pass" from "the box was quieter"** — the `0.4.3` gate itself had `rich` 225 and
+`template` 15 green before that loaded run, so what this gate establishes is that **both legs now pass twice, back to back, on
+the deployed `0.5.0`**, not that the release repaired them.
+
+**6. WHAT IT BREAKS OR NEEDS TRIAGE — three readings, two filed, one owed.**
+**(a) `P30-C2c` red on BOTH display legs, BOTH boots of each (`D-130`, OPEN / TRIAGE).** The row's own payload (read from
+`/tmp/opencode/gate/display-1.log`) is `{"settled":{"turns":[22,22,22,22,22,22],"stable":true,"turn":22},"metrics":22,"clear":22,
+"synthetic":22,"widened":1000}` — a SETTLED baseline and then **nothing advances**, where the row asserts `n → n+1 → n+2 → n+3`.
+**The in-leg control makes it sharp:** `P30-C2` (three zone-size writes through `view.commitZones`) advanced the receipt
+**18 → 19 → 20 → 21** in BOTH boots, and `P30-C2a` read the receipt at **18** — so the receipt exists and advances for a layout
+drive, and only the viewport trigger is flat. **The row's own message still names *"the installed `0.4.3` AND the same app with
+`0.4.2`'s renderer"*, i.e. it is the `0.4.3`-era row (`D-119`), so this is the first reading of its claim on `0.5.0`** — and
+that message is stale on its own terms regardless of the verdict.
+**(b) `verify` red on both runs (`892` passes, ONE fail run 2: *"the journal is a main-store record"*).** Recorded with its
+reading and **NOT diagnosed, NOT filed as a defect in this pass — it is OWED a filing**; run 1's detail is gone with its log
+(run 1: **354** passes / **479.1 s**; run 2: **892** passes / **239.7 s**). ⟨**CORRECTED `2026-12-23` (`R-10`)**: this sentence read *"and the count difference (354 → 892) is consistent with run 1 stopping mid-suite rather than failing one more row"*. **The durations cut against that reading**: run 1 took **twice as long** to report **fewer than half** the checks, which is the signature of **timeouts / retries** (the `D-112`-sibling 3 s realm wait class), not of truncation — a truncated suite is *shorter*, not slower. **Both runs exited normally** (`outcome=exited` in both summaries), so neither was cut off. **The difference is NOT DIAGNOSED here**; retries/timeouts is the shape the numbers favour, nothing more.⟩ The same row was
+**PASS** in the `README`'s `0.4.0`/`0.4.1` gate excerpts and in `0.4.3`'s 893-pass run, which is what makes it worth a filing
+rather than a retry.
+**(c) `auth` red on the fresh profile (15) and green on the same-profile run (22) — `D-131`, OPEN / UNEXPLAINED (LOAD-OR-FLAKE).** ⟨**RESTATED `2026-12-23` (`R-2`)**: this read *"OPEN / ORDER-DEPENDENT"*. **The order/profile frame is REFUTED by our own harness**: `scripts/gate.sh:118-123` (`GATE_KEEP_PROFILE` governs ONLY the `check` leg's wipe) and `scripts/verify-auth-surface.mjs:51` (`rmSync(profile)` on **every** boot of the auth leg) mean **no profile state can cross the two runs or the leg's boots** — so the difference is external (load, a boot that timed out inside its own bound, or a flake) and `D-112`'s *mechanism* is not available here, only its class.⟩ The
+`D-112` precedent is exact (four `verify` rows red on one fresh-profile run, green on the identical retry, fixed by making the
+rows own their corpus); the difference here is that **run 1's failing row is LOST**, so the owed reading is the row's NAME
+⟨**REPLACED `2026-12-23`**: the owed reading is the leg **run twice alone**, its per-boot logs preserved, the per-boot profile root's **timestamp printed** (to prove the wipe rather than assume it) and the boot's **timeout/realm-timeout lines kept** — `D-131` states it in full.⟩.
+**Also unexplained and NOT filed: `display-1`/`display-2` read `28` passes where `0.4.3` read `30`** — consistent with one row
+(the same one) red on each of the leg's two boots, and recorded that way rather than as a row-count change.
+
+**7. THE DECISION (`2026-12-23`, ARCHITECT — RECORDED, NOT IMPLEMENTED).** **The app will build a PRODUCTION BRIDGE on the
+capability model**: a bridge declaring `auth:'host-capability'` (audience / scope / keyIdRef + a control key) between the host
+and the engine, **retiring the direct spawn's credential path by the capability model** and making **FR-27's `capture` arm
+vestigial**. That is a **NEW UNIT, not a bump task**: it needs (i) its own **spec** — the bridge's contract, its failure modes,
+what it proxies, the operator approval it needs — (ii) **red-first rows**, and (iii) **its own gate**; per `AGENTS.md` item 8 its
+contract change goes through the three-agent proposal gate first. **It is BLOCKED ON ITS SPEC: this pass designs none of it and
+writes no code for it.** `docs/next-steps.md` carries it as an ACTIVE row listing what the spec must settle; `D-116` stays
+**OPEN** until the bridge lands, because until then the deployment's `capture` member is the only credential path a direct
+spawn has.
+
+**8. THE TRACKERS AND THE LAYER.** `FEATURE-MATRIX` **§2a(ix)** + its release banner (the new surface, every addition
+available-and-unconsumed); `DEFECTS` **`D-130`**, **`D-131`** (the two filed findings, with both hypotheses and the reading that
+would separate them — **no cause is invented for either**); `foundation-requests/README.md` (FR-26/FR-27: the capability handle
+is the foundation's answer to *who the caller is*, **bridge-verified**, so the `capture` arm remains the direct-spawn form and
+**`D-116` stays open**; no FR is marked consumed by this pass); `README.md` (the deployed release line); `docs/next-steps.md`
+(the DONE row + the bridge's ACTIVE row); `docs/HANDOFF.md` (the short top section). **Unit 0's hermetic leg reads 42/42
+`ALL CHECKS PASSED` — an ENVELOPE-CLASS reading (one half of the built artifact driven as a function source
+against a fake `ctx`), and the surviving log in `/tmp/opencode` (`unit0-leg2.log`, `2026-12-23T05:15:39Z`) is the earlier PRE-BUMP run
+(the publish was `07:49:19Z`), so the figure is a RECORDED pre-bump reading whose post-bump artifact is not preserved. ⟨**CORRECTED `2026-12-23` (`R-4`)**: this sentence said *"42/42 `ALL CHECKS PASSED` **on `0.5.0`**"* while the same breath admitted the log predates the bump — the leg was never run on `0.5.0`. **The re-run is OWED on the bump**, and until it lands the figure is `0.4.3`'s.⟩** Every gate reading above is APP/assembled; **nothing here is a
+live-UI green, and the display legs are RED**.
+
 ## HUNDRED-AND-FIFTY-NINTH UPDATE — **`provident-electron@0.4.3` ADOPTED: the zone PREVIEW moves the REMAINDER, so the handle follows the pointer and the release no longer snaps — and the consumer half is THREE MID-GESTURE ROWS that were RED on `0.4.2` first; the pass's sharpest finding turned out to be OUR OWN row, not the release (D-119)** (2026-12-22)
 
 **The pass.** `provident-electron` **0.4.2 → 0.4.3** (`^0.4.3`; `npm i`; `npm run deploy`). Nothing in the package was patched. This
@@ -24,9 +159,12 @@ and the composed `runtime/main/main.mjs` is **byte-identical** to the package's 
 `0.4.2` → `0.4.3` diff of the tarball is: **`dist/renderer/renderer.js` — ONE hunk**, `zonePreviewOf`, which now also writes the
 remainder's basis (`:25436-25480`; the stage/arrangement `flex: 0 0 <current − delta>px` at `:25476`/`:25478`, the zone's own size
 at `:25480`, with the authored `1 1 0` fallback for a layout-less realm) — plus **the version literal** at
-`dist/main/main.mjs:34268`, `battery-host.mjs:34114`, `standalone.mjs:34117`. Nothing else. **Consequence for every open item:** the
-main bundle's `file:line` are unchanged, so **D-113** (the admin-gated status read, `:55461`), **D-114** (the boot-time-snapshot
-policy write, `:55476`/`:55480`) and **D-116** (`<name>:capture.mode`, `:39194-39196`) were RE-READ on the installed bundle and
+`dist/main/main.mjs:34268`, `battery-host.mjs:34114`, `standalone.mjs:34117` ⟨**`0.4.3`'s bundle; `0.5.0`'s version literal is `main.mjs:34270`, re-taken `2026-12-23`**⟩. Nothing else. **Consequence for every open item:** the
+main bundle's `file:line` are unchanged ⟨**`0.4.2 → 0.4.3` ONLY.** `0.4.3 → 0.5.0` moved them all: see the entry at the head of this
+file (eight files / 2,662 lines) and the re-taken addresses below and in `DEFECTS.md`.⟩, so **D-113** (the admin-gated status read, `:55461`
+⟨`0.5.0`: **`:57068`**⟩), **D-114** (the boot-time-snapshot
+policy write, `:55476`/`:55480` ⟨`0.5.0`: **`:57083`**/**`:57087`**⟩) and **D-116** (`<name>:capture.mode`, `:39194-39196` ⟨`0.5.0`:
+**`:39425-39427`**⟩) were RE-READ on the installed bundle and
 hold; `D-115` is about our own transport. **`0.4.3` closes NONE of them.** The only thing it moves is the receipt's own line
 (`:29125-29134` → `:29154-29165`), which five documents cited — corrected in-pass.
 
@@ -54,7 +192,7 @@ SETTLED baseline (five receipt samples over 1.5 s, all equal, so nothing is pend
 drive — `0.4.3`: `18 → 19` (metrics) → `20` (clear) → `21` (synthetic `resize`) → `22` (the control's zone write); `0.4.2`'s
 renderer: `2 → 3 → 4 → 5 → 6`. **So the release did NOT change a behaviour we depend on; the row had been green on a coincidence.**
 The corrected `P30-C2c` takes the settled baseline, asserts the advance, and prints the settled samples and `window.innerWidth` beside
-the verdict (read after the clear, so it also shows the window is back at its own width); `P30-C2` keeps forcing its paint through the operator's own `view.commitZones` for the honest reason — that is a
+the verdict (read after the clear ⟨**CORRECTED `2026-12-23` (`R-3`)**: this clause read *"so it also shows the window is back at its own width"* — the field never showed that. It is `window.innerWidth` at `scripts/verify-display-state.mjs:532`, ~1.5 s **past** `clearDeviceMetricsOverride` (`:526`), and it answers **1000**, which is the **OVERRIDE's** width on a window configured **980×720** (`dist/main/main.mjs:57437-57439`). `D-130` states the field exactly and both entries now agree; `D-130` also owes a pre-override sample so the override's application is measured rather than assumed.⟩); `P30-C2` keeps forcing its paint through the operator's own `view.commitZones` for the honest reason — that is a
 PERSON's layout act, while a viewport override is the instrument's. Both boots of `verify:display` are green on it.
 
 **5. TWO HARNESS DEFECTS THE ROWS EXPOSED, BOTH FIXED HERE (the adversarial pass's items 2 and 3).** The battery's synthesized
@@ -106,7 +244,7 @@ stdout observer armed at every start (`captureWatcher` `:39635-39648`, `record2.
 is logged at `:39536`), the token cleared at every start (`:39685`) and stop (`:39808`), redacted at `:39512`, and the DOOR at
 `:39893-39903`: an operator `auth` (vault `secretRef`) WINS (`:39887-39892`), else the capture's `header: scheme + ' ' + value` is
 sent, and a declared capture that has not arrived answers `service-auth-unavailable` (`:39897-39900`) rather than forwarding an
-unauthenticated request. It is independent of `ready` — the third shape FR-27 asked for, because this engine prints its credential
+unauthenticated request. ⟨**RE-TAKEN `2026-12-23` ON THE INSTALLED `0.5.0` BUNDLE** (the addresses above are the `0.4.2` readings and are kept as filed, `RCA-8(c)`): `captureProblem` **`:37496-37505`**; the admission **`:37822-37826`**; the merge + the `remote` refusal **`:39425-39445`** (`effectiveService` `:39418`, `mergeCapture` `:39429`/`:39551-39556`); `captureWatcher` **`:41127-41141`**, `captureLine` set at **`:41179`**, called BEFORE the log line at **`:41028`**; cleared at every start **`:41177`** and stop **`:41300`** (`clearCapture` `:41299-41304`); redacted at **`:41004`**; the DOOR at **`:41400-41406`**, the operator `auth` arm winning at **`:41390-41399`**, and the not-yet-printed refusal **`:41400-41402`**. **Every symbol and every rule is the same; only the addresses moved.**⟩ It is independent of `ready` — the third shape FR-27 asked for, because this engine prints its credential
 BEFORE it binds. **This app's answer is one declaration member — the DEPLOYMENT's** (`provident-services.json`'s `override.capture`:
 `capture:{from:'stdout', prefix:'gnosis-server: transport token: ', header:'Authorization', scheme:'Bearer'}`, the prefix read off
 `../Gnosis/src/auth.rs:48`, written by `scripts/lib.mjs`'s `approveService` and covered by the approval digest), and **the adapter
@@ -215,6 +353,7 @@ and it is the HOST's, not ours:
   (the main session's roles, never a renderer claim); it composes the digest in MAIN, writes the file atomically 0600
   (`writeServiceConfig`, `:39321`) and reloads the live supervisors (`void refreshServicePolicy(…), :55370`). Actions: `enable|disable|approve`.
 - **the read** — `provident:services:status`, `:55346`, **also admin-gated** in `0.4.1` (it was ungated in `0.4.0`).
+  ⟨**RE-TAKEN `2026-12-23` ON THE INSTALLED `0.5.0`**: the WRITE's handler is **`:57069`** with the admin gate at **`:57070-57072`**; `writeServiceConfig`'s body is **`:39631`**; `refreshServicePolicy` is **`:40930`**, called at **`:57092`**; the READ's handler is **`:57068`**. The as-filed `0.4.1` addresses above are kept.⟩
 - **the panel** — the isolated **Auth settings…** panel's **Services** section (`dist/renderer/renderer.js:22352-22377`: per service
   `state · approval [· command] [· checks: kind:path]`, then `digest …` / `· approved` (or the approved digest when the two differ),
   the snapshot's `· approved command: …` when one stands, and Refresh/Enable/Approve/Disable), in the panel's own
@@ -325,8 +464,8 @@ configuration this app actually ships.
 
 | defect | owner | where it lives | the configuration it hits |
 | --- | --- | --- | --- |
-| **D-103** — the ready token is captured and injected nowhere | **foundation** | `dist/main/main.mjs:39591` (`startLocal`'s stdout `watch` writes `record2.token`), `:39387` (`pushLog` is its ONLY reader — redaction), `:39718-39729` (`handle(name).request`'s header block: `effective.auth` or NOTHING) | **the DIRECT spawn** (the manifest's own `lifecycle.command` = the engine binary). The SHIPPED form — the host spawns `scripts/gnosis-bridge.mjs`, the adapter reads the frame and injects the Bearer — is authenticated: `gnosis_sync sent:5/mirrored:5`, a query, a fact read |
-| **D-104** — the stdio disconnect calls `app.exit(0)`, skipping `will-quit` | **foundation** | `dist/main/main.mjs:55507` (stdin `end`) and `:55510` (`error`) → `app.exit(0)`; the inverse lives at `:55590` (`app.on('will-quit')` → `stopAllServices()`, `:39326`) | **every** host-spawned service on a stdio disconnect — in the shipped form the orphan is the adapter AND its engine |
+| **D-103** — the ready token is captured and injected nowhere | **foundation** | `dist/main/main.mjs:39591` (`startLocal`'s stdout `watch` writes `record2.token`), `:39387` (`pushLog` is its ONLY reader — redaction), `:39718-39729` (`handle(name).request`'s header block: `effective.auth` or NOTHING) ⟨**RE-TAKEN `2026-12-23` ON `0.5.0`**: the `ready.probe:'stdout'` token write is **`:41242`**, `pushLog`'s redaction is **`:41004`**, the door's header block is **`:41390-41406`**. **And the defect itself is CLOSED** (`0.4.2`, item 1 above): `capture` is its own declaration member with `captureWatcher` at **`:41127-41141`** and injection at **`:41400-41406`**⟩ | **the DIRECT spawn** (the manifest's own `lifecycle.command` = the engine binary). The SHIPPED form — the host spawns `scripts/gnosis-bridge.mjs`, the adapter reads the frame and injects the Bearer — is authenticated: `gnosis_sync sent:5/mirrored:5`, a query, a fact read |
+| **D-104** — the stdio disconnect calls `app.exit(0)`, skipping `will-quit` | **foundation** | `dist/main/main.mjs:55507` (stdin `end`) and `:55510` (`error`) → `app.exit(0)`; the inverse lives at `:55590` (`app.on('will-quit')` → `stopAllServices()`, `:39326`) ⟨**RE-TAKEN `2026-12-23` ON `0.5.0`**: the two `stopServicesThenExit(0)` calls are **`:57403`**/**`:57408`** (and `(1)` at `:57489`), `will-quit` is **`:57496-57503`**, `stopAllServices` is **`:40926`**. **Fixed and unchanged in substance**⟩ | **every** host-spawned service on a stdio disconnect — in the shipped form the orphan is the adapter AND its engine |
 | **D-106** — the CRUD tools answered an anonymous `refused` | **ours** | `modules/astrographer-gnosis/index.ts`'s `gnosisCrudRun` | every CRUD call that fails: the engine's auth tier and the host's own refusal were one shape |
 | **D-107** — the adapter announced its inverse and had no parent-death guard | **ours** | `scripts/gnosis-bridge.mjs`'s `shutdown` + the signal handlers | every stop of the adapter, and every host death that sends no signal (D-104's shape) |
 | **D-108** — `verify:display` never tore its app down | **our test** | `scripts/verify-display-state.mjs`'s `finally` | every run after the first on the same profile/ports (`P30-C2 painted:false`) |
@@ -1512,7 +1651,7 @@ marks EVERY implicated document (up to the 120-node paint cap), so the member no
 saying what is left out; each row is the PANE's + MARKER's projection (`bundleView`'s fact-KEYS principle: no fact ROWS, no `path`). (b)
 `cascade.items` carried the first 12 of the bundle's EIGHT-member items; it now carries the whole bundle (≤50) but each row PROJECTED to
 `{documentId, title, reason, basis, state, facts?}` — because **the broker journal projects each record's `data` at 2048 bytes and
-answers `"[over-cap]"` past it** (`provident-electron` `dist/main/main.mjs:50038-50047`, `CAP = 2048`). MEASURED: the wider items made
+answers `"[over-cap]"` past it** (`provident-electron` `dist/main/main.mjs:50038-50047`, `CAP = 2048` ⟨**RE-TAKEN `2026-12-23` ON `0.5.0`**: `var CAP = 2048` at **`:53066`** and the `"[over-cap]"` answer at **`:53075`** — `src/main/module-channel/journal.ts`'s `project()`; **the cap and the projection rule are unchanged**⟩). MEASURED: the wider items made
 the pinned commit row unreadable (`Slice 0: a two-write commit emits exactly ONE corpus-changed delta` — `data === "[over-cap]"`); the
 projection restores it and SHRINKS the member below its pre-C5 size (8 members × 12 rows → 5 members × all rows). The evidence is not
 lost: `cascade_get`/`cascade_list` read the durable record, which still carries eight members.

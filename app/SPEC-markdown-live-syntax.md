@@ -422,10 +422,30 @@ operator clearing the source-arm textarea, and the agent's `editor_set({text:''}
   operator" (`provident-editor-markdown/index.ts:959-963`); a textarea's `input` and an explicit `editor_set` are always somebody's act, so
   they may empty a document.
 - **it is marker-blind** wherever it sits (DR-1's corollary) — a rendered arm whose only content is `# ` is **empty**.
-- **it still repaints the standing model** (D-117), unchanged.
+- **it still repaints the standing model** (D-117), unchanged ⟨SHIPPED `2026-12-23` (Unit 0): the refusal is named, the repaint is `paintNow(standing, standing.caret)`, one log line carries `door=surface refusal=blank-over-content documentId=<id>` + the model's length only — envelope-class rows `MDL-UT-13/r1..r5`; **no live row yet**⟩.
 - **the named limitation this creates:** emptying a document from the **rendered** arm remains impossible (the last keystroke reads blank
   over content and is refused) — a **pre-existing** hole, now named instead of inherited. **Trigger:** a discriminator that distinguishes a
   DOM read from an operator's erase lands (a payload member, or the host's `beforeinput`), at which point the guard is re-scoped.
+
+**⟨ANNOTATED BESIDE `2026-12-23` (Unit 0's documentation review) — THE LIMITATION'S STATUS, TWO READINGS KEPT, because they point opposite ways and only one of them is about the shipped bytes (`RCA-8(c)`).⟩**
+
+- **THE READING THAT FALSIFIED IT (round 1, `2026-12-23`, adversarial finding `U0-1`):** measured on a built artifact whose predicate was
+  **inert**, *select-all → `#` → space* from the rendered arm **emptied the document**: the read serialized to `#`, and the round-1 predicate
+  — a `/^ *#+ /` test applied **after** `serializeHtml` had already trimmed every block — required a space that was no longer there, so it
+  answered "not blank" and **applied**. Over 20 fixtures it agreed with the old empty-string test in every case. **So the paragraph above was
+  false at that head — but only because the guard was not yet the frozen predicate.** That falsification is a reading of the **bug**, and it is
+  what made `U0-1` High.
+- **THE READING THAT RESTORES IT (round 2, the shipped predicate):** `isBlankDocument` as frozen (§11.12's `MARKER_RUN`, trim **before** the
+  strip) reads `#`, `# `, `##  `, `######` as **blank**, so the same act is **refused and repainted**. The rows are `MDL-UT-10/m1..m8` —
+  `'# '`, `'<p>#</p>'`, `'<p># </p>'`, `'<p>##  </p>'`, `'<p>######</p>'` each **refused `blank-over-content` with the standing model repainted**,
+  plus the two CONTENT controls (`'<p>#Title</p>`, `'a # b'`) and `m8`, the frozen `'#'`-is-blank reading. **All green** (`2026-12-23`: 42/42,
+  `/tmp/opencode/unit0-leg2.log`).
+- **THEREFORE, AT THIS HEAD: THE LIMITATION STANDS.** A rendered-arm erase still cannot land, and the marker-blind predicate is the reason it
+  is *safe* rather than merely refused — the operator gets their document **painted back** (D-117) instead of an empty editor over a live model.
+  The `'#'`-alone half of the question is **§11.12's**, not this section's, and it is what makes `'# '` and `'#'` the same read.
+- **WHAT IS STILL UNMEASURED, named so no reader over-reads the above:** there is **no LIVE row** for any of this (the leg is envelope-class,
+  `RCA-12`), so "select-all at the keyboard refuses" is a reading of the **module's bytes under a fake DOM**, not of the assembled app; and the
+  trigger above is **unfired** — no discriminator exists, so the guard is still door-scoped, not act-aware.
 
 ### 11.9 The two designs' factual corrections (coordinator, no ruling needed)
 
@@ -478,4 +498,15 @@ language) and the two exclusions. **No fifth class may be added silently** — a
 all. The condition is therefore **tag divergence**: the block's wanted element (from the model) differs from its standing element. The marker-run test
 **survives** as the *wanted-tag* predicate (which run, if any, the line's text carries), and the §11.2 rule — a marker run is not a heading until
 non-whitespace text follows it — is what bounds it.
+
+### 11.12 THE `'#'`-ALONE QUESTION RULED `2026-12-23` — blankness and heading-ness are two rules, and `'#'` is BLANK
+
+The Unit-0 red run surfaced a conflict between two things I had written in the same breath, and the ruling is one line each:
+
+- **§11.2 governs the HEADING TRANSFORM**: a marker run is **not a heading** until non-whitespace text follows it, so a line of `#` alone stays a **paragraph carrying its text** and nothing the operator typed disappears.
+- **DR-1's corollary governs BLANKNESS**: a document whose only content is a marker run is **empty**. `MARKER_RUN = ^#{1,6}[ \t]*` matches `'#'` (zero-or-more separator spaces), so `isBlankDocument('#')` is **true** — and it must be, because **the rendered door cannot tell `'#'` from `'# '`** (the serializer trims both to `'#'`). A predicate that tried would be asserting on a byte it never sees.
+
+**So the TestWriter's `MDL-UT-10/m8` is right and my brief to it was wrong**: `'#'` is blank for the guard. The two rules do not collide in practice — the refusal only fires when the **standing model is non-blank**, so an operator typing `#` as the first character of a heading is never refused (their document is blank, and a blank over a blank is applied), while a rendered arm reduced to `#` over a live document is the D-117 artefact and is refused.
+
+**Consequence for the frozen corpus:** `MDL-UT-10`'s blank list stands (`'# '`, `'##  '`, `'######'`, `' # '`, `'#'`), `MARKER_RUN` stands, and no row changes. My brief's control list is corrected here rather than in a row.
 

@@ -85,6 +85,19 @@ const SURFACE_HELPERS = `
       .replace(new RegExp('<br[^>]*>', 'gi'), NL);
     return marked.replace(new RegExp('<[^>]*>', 'g'), '').trim();
   }
+  // THE MARKER RUN (DR-1's corollary, SPEC §11.12): one to six '#' plus zero-or-more separator spaces/tabs, anchored.
+  var MARKER_RUN = new RegExp('^#{1,6}[ ' + TAB + ']*');
+  // **THE BLANK PREDICATE — MARKER-BLIND, AND THE FROZEN ONE** (DR-15, SPEC §11.8; DR-1's corollary, §11.12): the line is
+  // TRIMMED first, then the run is stripped, then trimmed again; empty => blank, and a document is blank when EVERY line is.
+  // '#' alone is blank (a marker-only document is empty — §11.12), which is why the trim comes BEFORE the strip: the parser
+  // reads an indented run as a run, and the rendered door cannot tell '#' from '# ' anyway (the serializer trims both).
+  function isBlankDocument(text) {
+    var lines = String(text === null || text === undefined ? '' : text).split(NL);
+    for (var at = 0; at < lines.length; at = at + 1) {
+      if (lines[at].trim().replace(MARKER_RUN, '').trim() !== '') return false;
+    }
+    return true;
+  }
   function surfaceOf(surfaces, id) {
     var held = surfaces[id];
     if (held) return held;
@@ -633,6 +646,28 @@ const SURFACE_HELPERS = `
     held.removeAllRanges();
     held.addRange(last);
   }
+  // **THE MODEL-SPACE CARET (D-127's corrected re-base; \`MDL-UT-24/b1..b3\`)**: a DOM offset counts the surface's TEXT, so it is
+  // a MODEL offset only up to the constructs' delimiters — the DOM carries a \`<b>\` element (zero text) where the model carries
+  // \`**\` (TWO characters), and a toggle-off removes a delimiter the model still has to lose. The width therefore cannot be a
+  // constant sign added to the DOM offset. The alignment source is the model's OWN plain text — \`renderMarkdown\` then
+  // \`plainTextFromHtml\`, the renderer's inverse — and the walk consumes the model one character at a time: a character the plain
+  // text carries advances both, a delimiter the rendered surface does not show advances only the model. So a prior \`**one**\`
+  // is skipped rather than counted, a collapsed chord (no delimiter inserted) maps to itself, and the answer is a MODEL position
+  // clamped to \`[0, model.length]\` — it can never exceed the document the record holds.
+  function modelCaretOf(text, domOffset) {
+    var model = String(text === null || text === undefined ? '' : text);
+    var plain = plainTextFromHtml(renderMarkdown(model));
+    var target = typeof domOffset === 'number' && isFinite(domOffset) ? Math.floor(domOffset) : 0;
+    if (target < 0) target = 0;
+    if (target > plain.length) target = plain.length;
+    var at = 0;
+    var read = 0;
+    while (at < model.length && read < target) {
+      if (model.charAt(at) === plain.charAt(read)) { at = at + 1; read = read + 1; continue; }
+      at = at + 1;
+    }
+    return at;
+  }
   // THE RECONCILE HELPER — the html editor's \`reconcileSurface\` shape, copied rather than imported (a module cannot import
   // another module's runtime code): nothing is written when the DOM already matches, and a FOCUSED surface keeps its caret
   // because the offset is read BEFORE the replace and restored AFTER it.
@@ -658,7 +693,10 @@ const SURFACE_HELPERS = `
 /** The main half: the tools (the agent surface) and the event OUT. */
 const entry = `function (ctx) {
   var MODULE = 'provident-editor-markdown';
-  var surfaces = {};
+  // **THE MAP HAS NO PROTOTYPE (D-128)**: a bare \`{}\` was poisonable — \`documentId:'__proto__'\` replaces the map's prototype,
+  // so \`'constructor'\`/\`'toString'\` answer inherited members and an id colliding with a record member name reads a string.
+  // A null-prototype map has no inherited members to answer, so \`surfaceOf\`'s own \`if (held)\` lookup is already safe.
+  var surfaces = Object.create(null);
   ${SURFACE_HELPERS}
   function announce(id, held) {
     try {
@@ -726,7 +764,9 @@ const client = `function (ctx) {
   // textarea) and the MODE that decides which one is displayed is the STAGE's page-local view state, never this module's.
   var ID_RENDERED = 'editor-md-surface';
   var ID_SOURCE = 'editor-md-source';
-  var surfaces = {};
+  // NO PROTOTYPE (D-128, the same one-line fix as the main half): the stage's \`editor-set\` route takes its id from the
+  // payload, so a \`'__proto__'\` write must land as an OWN record and never as the map's prototype.
+  var surfaces = Object.create(null);
   var current = '';
   // **THE NODE THIS PAINT BELONGS TO** (W1, D-504): the stage sends the page-scoped WIRE id of each authored surface in its
   // set, because TWO pages can carry the same authored id (\`editor-md-surface\`) and \`getElementById\` answers the earlier one —
@@ -833,20 +873,37 @@ const client = `function (ctx) {
       var key = String(event.key === undefined || event.key === null ? '' : event.key).toLowerCase();
       if (key !== 'b' && key !== 'i') return;
       if (typeof event.preventDefault === 'function') event.preventDefault();
-      // THE SELECTION IS READ BEFORE THE COMMAND: execCommand may leave the selection collapsed (and where), so the
-      // offset typing should continue from is captured FIRST — the END of the selection, which keeps the operator's next
-      // character INSIDE the run just formatted.
-      var keep = richSelectionEnd(node);
-      if (keep === null) keep = richCaretOffset(node);
       // \`document.execCommand\` IS ACCEPTED HERE AND ONLY HERE: the surface is a REAL contenteditable and the command is the
       // browser's own selection-aware edit. Everything after it is the module's: the DOM is serialized back to markdown, the
       // model takes it, and the canonical render replaces the browser's \`<b>\`/\`<i>\` with the module's \`<strong>\`/\`<em>\`.
+      // **THE COMMAND'S ANSWER IS CONSUMED (D-127)**: a \`false\` return is the browser saying the command did not run, so
+      // serializing and applying anyway would write a model nobody edited. It is a NAMED no-op — one log line naming the
+      // key, never the body — and the surface is left exactly as it stands (no serialize, no apply, no paint).
+      var accepted = false;
+      // **COLLAPSED-NESS IS A PRE-COMMAND FACT (b3)**: a browser may collapse the selection AFTER a successful command, so the
+      // selection's shape is read here and never after — reading it afterwards would mistake the collapse for "no delimiter".
+      var at = richCaretOffset(node);
+      var end = richSelectionEnd(node);
+      if (end === null) end = at;
+      var wasCollapsed = at !== null && end !== null && at === end;
       try {
-        if (typeof document.execCommand === 'function') document.execCommand(key === 'b' ? 'bold' : 'italic', false, null);
-      } catch (error) { return; }
+        if (typeof document.execCommand === 'function') accepted = document.execCommand(key === 'b' ? 'bold' : 'italic', false, null) === true;
+      } catch (error) { accepted = false; }
+      if (accepted !== true) {
+        ctx.log('chord-noop', 'chord-noop key=' + key + ': the browser ran no ' + (key === 'b' ? 'bold' : 'italic') + ' command on this selection; nothing was serialized, applied or painted');
+        return;
+      }
+      // **THE CARET IS RE-BASED IN MODEL SPACE (D-127; \`MDL-UT-24/b1..b3\`)**: the post-command DOM offset is a MODEL offset only
+      // once the construct's delimiters the DOM does not show are skipped — the width depends on the model, its sign depends on
+      // whether the command inserted a run or removed one, so no constant (+2/+1) is added. A collapsed chord inserted nothing,
+      // so its own position stands (+0); a non-collapsed one continues from the selection's END.
+      var landed = wasCollapsed === true ? end : richSelectionEnd(node);
+      if (landed === null) landed = richCaretOffset(node);
+      if (landed === null) landed = end;
       var text = serializeHtml(String(node.innerHTML));
-      var applied = apply({ documentId: current, text: text, caret: keep === null ? undefined : keep });
-      if (applied.status === 'applied') paintNow(surfaceOf(surfaces, current), keep);
+      var caret = modelCaretOf(text, landed === null ? 0 : landed);
+      var applied = apply({ documentId: current, text: text, caret: caret });
+      if (applied.status === 'applied') paintNow(surfaceOf(surfaces, current), caret);
     });
   }
   // A PAINT IS MEASURED AGAINST THE DOM, NOT THE MODEL (the html editor's rule): an apply that changes nothing still has to
@@ -957,13 +1014,24 @@ const client = `function (ctx) {
     }
     if (current === '') return { status: 'refused', reason: 'no-document' };
     // NEVER PERSIST A BLANK SURFACE OVER CONTENT: the page's own apply re-installs the authored (empty) node and the module's
-    // paint can land a frame later, so an empty DOM read against a non-empty model is the paint, not the operator.
-    if (plainTextFromHtml(serializeHtml(html)) === '' && surfaceOf(surfaces, current).text !== '') {
-      return { status: 'unchanged', documentId: current };
+    // paint can land a frame later, so an empty DOM read against a non-empty model is the paint, not the operator. The blankness
+    // test is the FROZEN predicate (\`isBlankDocument\`, §11.12), and the standing arm is the same predicate — a blank over a
+    // BLANK standing model (whitespace-only, marker-only) loses nothing and must apply.
+    var standing = surfaceOf(surfaces, current);
+    var text = serializeHtml(html);
+    if (isBlankDocument(text) && isBlankDocument(standing.text) === false) {
+      // **THE REFUSAL IS NAMED AND THE STANDING MODEL IS PAINTED BACK (D-117 — the html arm's D-95 shape, copied)**: a bare
+      // \`unchanged\` traded a lost record for a BLANK surface left standing over a live model (the operator's next keystroke
+      // then serialized a one-character document). One log line names the word and the document — never the body — and the
+      // paint puts the model back into the just-re-authored node AT THE RECORD'S OWN CARET (\`P6\`/§3.2), so a focused node is
+      // not left carrying the emptied node's offset.
+      ctx.log('blank-over-content', 'blank-over-content door=surface refusal=blank-over-content documentId=' + current + ': an empty rendered read over ' + String(standing.text.length) + ' characters of model; the standing model is painted back');
+      paintNow(standing, standing.caret);
+      return { status: 'refused', reason: 'blank-over-content', documentId: current };
     }
     // THE OPERATOR'S POSITION RIDES WITH THE EDIT (U7a): the caret the browser left after the insertion, and the surface's
     // scroll — read here, from the node this module owns, and reported on 'editor-changed'.
-    return apply({ documentId: current, text: serializeHtml(html), caret: liveCaret('rendered'), scroll: liveScroll() });
+    return apply({ documentId: current, text: text, caret: liveCaret('rendered'), scroll: liveScroll() });
   });
   // **THE SOURCE ARM'S ACTION** (\`editor-md-source-set\`): a textarea DOES pass its value (the host bridge's rule), and the
   // value is already markdown — applied as-is, then painted into both arms so a toggle back shows the edits rendered.
