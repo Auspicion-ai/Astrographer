@@ -11,6 +11,27 @@ dev agent — see `docs/HANDOFF.md`), never patched here. A host-side finding
 
 ## OPEN
 
+### LIVE-MARKDOWN RESEARCH `2026-12-22` — eight host/harness entries this pass filed (`app/DEFECTS.md` has each in full), and one foundation ASK
+
+**Filed by the four per-component research briefs of `app/SPEC-markdown-live-syntax.md`** (`docs/L1/component-roster-markdown-live-syntax.md`
+carries each brief's index). None is fixed; none is patched in the package.
+
+| id | sev | subject |
+|---|---|---|
+| **D-120** | MED | the html arm drops an unknown **block** element tag-only with no separator, so two blocks **fuse** (`<p>a</p><h4>b</h4><p>c</p>` → body `a\nbc`) — no refusal, no log, and no row |
+| **D-121** | LOW-MED | `<hr>` is **deleted silently** on every html ingress; the markdown arm renders `---` as `<hr>`, so an html round trip loses the rule |
+| **D-122** | MED | `editor_html_set` **converts a markdown document in place** and `corpus_set_content` stores `html` **unsanitized** — "sanitized" is a property of the editor's paint, never of the record. DR-5 closed the symmetric markdown door; this is the sink that loop reaches |
+| **D-123** | **HIGH** | our rich battery's CDP client **never inspects `msg.error`**, so a refused method reads as `undefined` — the first primitive the live unit adds is exactly the kind a protocol can refuse |
+| **D-124** | MED | three `0.4.3`-era corrections never reached that leg: 51 pointer dispatches with **no `buttons`**, `capabilityViolation` imported and **never called**, and the `stopApp` teardown duplicated/skipped |
+| **D-125** | MED | no caret primitive can address a **block-relative offset**, none can make a range **span a marker**, and seven-plus sites count a marker's characters — the two rows the key rules need are **unwritable** |
+| **D-126** | LOW (foundation) → **`FR-29`** | an authored handler def cannot see its DOM event: no key, no `isComposing`, no `preventDefault`, no predicate slot |
+| **D-127** | MED | the `ctrl+b/i` chord discards `execCommand`'s return and re-uses the pre-command caret offset after the re-render |
+| **D-128** | **HIGH** | both editors hold their surface records in a bare `{}`, so `documentId:'__proto__'` **poisons the map** — every later unknown id reads an inherited record, and `constructor`/`toString` answer as documents. Found by the `markdown-editor` design pass (`MDL-N16`); fix is `Object.create(null)` in four sites, red-first |
+
+**And the html arm's own honesty gap (HED-9):** there are **three** element policies in this repo (`provident-editor-html`'s 17-tag
+allow-list, `provident-editor-markdown`'s serializer table, `src/main/paste-sanitize.ts`) and **no node test at all** targets the html arm
+(`grep -rln 'sanitizeHtml|provident-editor-html' tests/` → 0). The SPEC's "one sanitizer owner" claim is corrected in its §2.
+
 ### P30 RECONCILIATION `2026-12-18` — the four foundation defects this app filed against the render seams and the auth channel are now CLOSED or FIXED by `provident-electron@0.3.0`, each with the row that proves it (bodies: `app/DEFECTS.md`)
 
 | id | subject | status `2026-12-18` | proving row |

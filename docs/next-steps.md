@@ -3,6 +3,93 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ ACTIVE `2026-12-22` — LIVE MARKDOWN SYNTAX is in its DESIGN PHASE, **BLOCKED ON THE ARCHITECT**: four per-component research briefs returned, three rulings proved underspecified, and DR-8 has **no implementable home** (no code written, no test written, no component designed)
+
+**What is settled.** The feature's contract is `app/SPEC-markdown-live-syntax.md` (proposal + §8 findings + **§9 the eight rulings** + **§10 the
+four research returns**). The two independent adversarial reviews are `archive/reviews/2026-12-22-markdown-live-syntax-caret-review.md` (13
+findings) and `…-attack-review.md` (10). The component map is `docs/L1/component-roster-markdown-live-syntax.md`: **four components, two
+waves, one author each, ID prefixes `MDL-`/`STG-`/`HED-`/`BAT-`**, and the roster carries a **findings index per component** (MDL-T1..T5,
+STG-mech/6..9, HED-1..9, BAT-F0..F8) with the four corrections the roster owed its own first text (a phantom path, a misattributed refusal
+word, a withdrawn `SPAN` divergence, and the chord's home).
+
+**What the research changed.** (1) **DR-8 is SUSPENDED**: an authored `HandlerDef` receives `(ctx)` only — no key, no `isComposing`, no
+`preventDefault`, no predicate slot (`provident-ssr/dist/core/handlers.js:48-63`; `provident-electron/dist/renderer/renderer.js:8918-8928`)
+— so the ruled home cannot hold the ruled rules, and a **model-only** rule corrupts the document (`#Title` instead of a reverted block).
+Filed as **D-126** + **`FR-29`**. (2) **DR-2's site does not reach four of the five write doors** — they converge on `applyTo`/`paintRendered`,
+not on `editor-md-set`, and today a tool-door set can leave the model saying `# T` while the block stays `<p>`. (3) **DR-5's "exactly" has no
+stated domain** (the renderer trims lines, joins paragraph lines, drops a fence's language) and **a marker-only block has no stated
+serialization**. (4) `html-editor`'s verdict is **no change needed in v1** — the marker is disarmed on every path that could carry it.
+
+**What the research filed (all in `app/DEFECTS.md`, none fixed):** **D-120** html-arm block fusion (`<p>a</p><h4>b</h4><p>c</p>` → `a\nbc`);
+**D-121** `<hr>` deleted silently on every html ingress; **D-122** `editor_html_set` converts a markdown document in place and
+`corpus_set_content` stores `html` unsanitized; **D-123** (HIGH, our harness) the rich leg's CDP client swallows `msg.error`; **D-124** the
+`0.4.3` pointer/guard/teardown corrections never reached that leg; **D-125** no caret primitive can address a block-relative offset and
+seven-plus sites count a marker's characters; **D-126** the foundation gap above; **D-127** the `ctrl+b/i` chord discards
+`execCommand`'s return and re-uses a pre-command offset. **D-117** (the blank guard) stands unchanged.
+
+**What is owed, in order.** (a) The architect rules SPEC **§10.2** (DR-8's home), **§10.3** (the trigger's site), **§10.4** (exactness's domain
++ the marker-only block) and **DR-11** (the `live-disabled` line's reporting home), plus the two `BAT-` decision requests (is a
+harness-placed caret admissible for a caret claim; a new `verify:live-syntax` leg or more rows on `verify:rich`). (b) The two **accepted
+exceptions** are already recorded with their recheck triggers (a true `text/html` paste; a real OS IME) — neither may be a pass. (c) Then,
+and only then, the per-component **design** briefs (wave 1: `markdown-editor`, `stage-surface`; wave 2: `html-editor`, `batteries`).
+(d) The defect fixes land in their owners' plans: **D-117**, **D-127**, **D-123**, **D-125** before any marker row runs.
+
+**⟨RULED `2026-12-22` (second set) — appended beside the block above, nothing in it rewritten (`RCA-8(c)`).⟩ THE ARCHITECT ANSWERED ALL FIVE, AND WAVE 1'S
+DESIGN BRIEFS ARE DISPATCHED.** `app/SPEC-markdown-live-syntax.md` **§11** carries each: **§11.1** the retag's site is the **paint path**, and its
+output must be **byte-equal** to `renderMarkdown(model)`; **§11.2** a marker run is **not a heading until non-whitespace text follows it**, a
+**marker-only block keeps its text**, and exactness is asserted over a canonical corpus with a **named** normalisation set; **§11.3** **DR-8 is
+blocked on the foundation** — v1 adds **no** key/composition listener, Backspace-at-marker is **out of v1** (deleting the run by hand still reverts
+the block) and the composition gate is an **accepted hazard** in `docs/pending.md`; **§11.4** a harness-placed caret is a **precondition**, claimed
+as *"where it was put"*; **§11.5** the rows run on a new bounded leg `verify:live-syntax`; **§11.6** the editor measures the ceiling and the stage
+renders it (one additive `live` member). **Dispatched:** component 1 `markdown-editor` and component 2 `stage-surface` (wave 1, one author each).
+**Wave 2 waits on wave 1's published contracts** — `html-editor`'s design is a **boundary record** (its verdict is "no v1 change") and `batteries`
+needs #1's marker selector. **Nothing is implemented, nothing is run, and no green of any class is claimed.**
+
+**⟨THE DESIGN CORPUS IS FROZEN `2026-12-22` — both adversarial reviews returned (53 findings), all four fix passes landed, every finding is dispositioned.⟩** The two review records are
+`archive/reviews/2026-12-22-markdown-live-syntax-{wave1,wave2}-design-review.md`; the triage and the fix-pass outcomes are in the roster. **What the reviews changed, in one breath:** the
+**Blocker** — DR-3's "the caret is free" premise is **false** (the DOM clamps live ranges when a node is re-parented), so the retag now **saves an anchor and restores it**, and undo across a
+surgical swap is a **named non-claim**; **§11.11** records that correction plus two more to the rulings' *bases* (a **fourth normalisation class**, and DR-2's trigger condition is **tag
+divergence**); **§11.7** is narrowed again (the crossing paint is armed only while the rendered arm is displayed, and the rendered arm's reading position is **not** restored — accepted, no new
+wire member); the stage now **emits the receipt on a word change** (`reportReceipt()`), because "the key includes the member" never answered *who emits*; the **html arm's guard narrows
+(DR-16)** with two owed units named (`HED-U1`, `HED-U2`/D-128) and both pinned rows re-shaped; and the harness's manifest is **37 rows** with one inverted limbed replaced and one missing
+precondition restored. **Every component design is at a stated ceiling, every case id stable except where a finding required a new one, and every open item has an owner.** **NEXT: the
+implementation units, one at a time, red → green → adversarial → doc review** — proposed order: (0) the **host defect fixes** in the markdown module (D-117, D-127, D-128) since they live in
+the file unit 1 rewrites; (1) the **harness primitives** (D-123's shared client, D-125's marker-blind walk + `caretAt` + `typeChars`), whose red sets are censuses over today's bytes;
+(2) **`markdown-editor`**; (3) **`stage-surface`**; (4) `html-editor` (`HED-U1` + `HED-U2`); (5) the **`verify:live-syntax` leg** and its 11 RUN rows. **Nothing is implemented and nothing is
+run.** **⟨ALL FOUR DESIGNS LANDED; THE CORPUS IS IN INDEPENDENT REVIEW `2026-12-22` — appended, nothing above rewritten (`RCA-8(c)`).⟩** **`html-editor`** delivered a
+**boundary record** (4 files: `HED-IT-1..7`, `HED-C1..C6` the negative census, `HED-AV-1..7`) whose verdict is "no v1 change" — the negative is now structural
+(`SPAN` is not in `ALLOWED_TAGS`, `md-mark`/`data-mark` at 0, the 17-tag set and the 8-closer list pinned), and the four marker-crossing paths each answer
+**absence, not a refusal** (the laundered `editor_html_set` payload is **disarmed**: tag dropped, attributes impossible, text kept). **`batteries`** delivered the
+seam: `cdpSession` (whose `send` throws on `msg.error` — D-123, **five legs wide**, `BAT-N1`), `typeChars`, `caretAt`, `markerRangeOf`, `textProjectionOf` (**one**
+walk replacing **ten** sites), `typingCostOf`, `imeProbe`; the ten-point gate compliance; and a **35-row manifest** (12 product / 11 harness / 12 primitive;
+**10 RUN, 2 PARKED** with triggers) in which every caret claim says *"where it was put"* and carries a real keystroke after the placement. **RULED §11.10 (DR-16):**
+the html arm's blank guard narrows to DR-15's shape — the divergence `HED-O3` (the same act answered two ways across the arms) is closed by one principle, and
+the live row `verify-rich-caret.mjs:200-204` is **re-shaped, not deleted**. **Six coordinator reconciliations are recorded in the roster** (DR-16; the
+`2344-2345` citation; the missing `docs/pending.md` token; D-123/124/125's narrower counts; three row-prose fixes; and the gate sequencing — the leg enters
+`gate.sh` **with its rows**). **NEXT: two read-only adversarial reviewers over the four design sets (authors excluded), then the freeze, then per-component
+implementation units (red → green → adversarial → doc review).**
+
+**⟨WAVE 1 LANDED, WAVE 2 DISPATCHED `2026-12-22` — appended beside the block above, nothing in it rewritten (`RCA-8(c)`).⟩ BOTH WAVE-1 DESIGNS ARE IN, AND THEY
+PRODUCED ONE LIVE HOST DEFECT AND TWO MORE RULINGS.** **`markdown-editor`** (`MDL-`): `docs/L2/markdown-editor/{interface,integration-cases}.md` +
+`docs/L3/markdown-editor/{design,unit-tests,attack-surface}.md` — the marker handle **`[id="editor-md-surface"] .md-mark`, real text, no `data-mark`**; the
+serializer's one element-derived block writer collapsed to the paragraph shape; a **canonical corpus with three named normalisation classes and two named
+exclusions** (`***`/`___`→`---`, `*`/`+`→`-`); a named ceiling in **code units** (`LIVE_MAX_DOCUMENT_UNITS = 262144`) and a `live` member derived from the
+model text; the retag with a **total fallback** (`{exact:false}` → the pre-existing `reconcileSurface`), which is how it discharges the stage's byte-equality
+requirement; `MDL-IT-1..15` / `MDL-UT-1..27` / `MDL-AV-1..9`; and **`MDL-N16`, a real defect: both editors hold their records in a bare `{}`, so
+`documentId:'__proto__'` poisons the map and every later unknown id reads an inherited record — filed as `D-128` (HIGH), fixed by `Object.create(null)` in
+four sites, red-first.** **`stage-surface`** (`STG-`): five files — the authored surface and its **one** handler (DR-8's absence stated as a *ruling* under
+`FR-29`, guarded by a census), the apply turn with the **`STG-8`** byte-equality requirement and the **`STG-9`** echo guard, the receipt and its de-dupe key
+gaining **one** member (`live`), and **`STG-F1`** (a `scroll` member the stage silently drops — inert today, made reachable by the design's own edge paint,
+so it is adopted) + **`STG-F2`** (a stated foreign `module` is not checked). **RULED §11.7 (DR-14):** the `live` edge may paint, **only on the crossing into
+`disabled`** (the caret is re-placed, a selection range and the undo stack are not). **RULED §11.8 (DR-15):** the blank guard is a **DOM-read artefact
+defence** and lives on the **rendered-DOM door only** — the source arm and the tool door may empty a document; emptying from the rendered arm stays
+impossible and is now a **named limitation** in `docs/pending.md`. **Both designs recorded a corpus gap:** there is **no global `AV-xx`/`ATK-E2E` registry**
+under `docs/L1`, so their vectors use local ids marked `UNMAPPED — GAP` (also in `docs/pending.md`). **DISPATCHED (wave 2):** `html-editor` (a **boundary
+record** — its verdict is "no v1 change"; the negative is what it must make structural) and `batteries` (the `verify:live-syntax` leg, the primitives, and
+the red-first plan for `D-123`/`D-124`/`D-125`). **Still nothing implemented, nothing run, no green claimed.**
+
+**Layer (RCA-12): DOC/TRIAGE ONLY — nothing was run, no code and no test exists, and no green of any class is claimed.**
+
 ### ⟶ DONE `2026-12-22` — `provident-electron@0.4.3` ADOPTED (`CH-341`/`D-609` CONSUMED): the zone PREVIEW moves the REMAINDER, three MID-GESTURE rows land RED-FIRST, and the pass CORRECTS one of its own rows (`D-119`)
 
 **What it is.** The bump `0.4.2 → 0.4.3` (`^0.4.3`; `npm i`; `npm run deploy` from the PUBLISHED package; the composed runtime states

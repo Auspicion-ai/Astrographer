@@ -1,5 +1,35 @@
 # Astrographer → Provident Development Agent — Feature-Request Handoff
 
+## `2026-12-22` — NEW ASK: `FR-29` / `D-126` — an authored handler def cannot see its DOM event (no key, no `isComposing`, no `preventDefault`, no predicate slot)
+
+**To the foundation:** this app's UI constraint is that every non-shell element is **authored provident data** driven through the producing
+graph. The live-markdown work turned that constraint into a measured gap. An authored `HandlerDef` is `{name, event?, phase?, body?}` with
+no predicate (`provident-ssr/dist/core/translate.js:152-159`; `../Preempt-Providence/docs/specs/handlers.md:11-18`); the def becomes a real
+listener on the element (`render-helpers.js:1358-1362`, `adapters.js:264-277`), but **the host discards the event** and forwards only its
+type plus a form control's `value` (`provident-electron/dist/renderer/renderer.js:8918-8928`), and dispatch calls `body(ctx, ...args)`
+with `args === []` (`provident-ssr/dist/core/handlers.js:48-63`). So a def fires, survives re-minting — and is **blind**.
+
+Two ordinary contenteditable rules have no authored home because of it: **Backspace at a block's text start deletes the marker run in one
+press** (a model-only rule deletes one space and corrupts the document to `#Title`), and **no re-render may fire between
+`compositionstart` and `compositionend`** (`input` fires during composition, and nothing reachable from an action reports it). Today the
+app's only working mechanism is a raw listener re-attached at paint by the painting module (`app/modules/provident-editor-markdown/index.ts:826-851`)
+— a per-module workaround this project has to carry for a missing seam.
+
+**The ask (either form suffices):** (R1) forward the DOM event — or a frozen snapshot `{type, key, code, isComposing, …}` plus a bound
+`preventDefault` — into dispatch, **without shifting** the `args[0]`-as-value contract; or (R2) add `when?(event): boolean` to `HandlerDef`
+and skip dispatch **and** render when it answers `false`. Acceptance rows A1–A5, the security notes (the event is the element's own, never
+synthesizable; `preventDefault` never window-level; no live node in the snapshot) and three open questions are in
+`app/foundation-requests/FR-29-authored-handler-event-visibility.md`. **Full defect statement:** `app/DEFECTS.md` **D-126**; the consumer's
+ruling record is `app/SPEC-markdown-live-syntax.md` §10.2 (DR-8 suspended pending this or the fallback).
+
+**Also new this pass, and NOT upstream asks:** five host-side and harness defects found by the four component research briefs —
+**D-120** (the html arm fuses blocks it does not know: `<p>a</p><h4>b</h4><p>c</p>` → text `a\nbc`), **D-121** (`<hr>` deleted silently on
+every html ingress), **D-122** (`editor_html_set` converts a markdown document in place and `corpus_set_content` stores `html`
+unsanitized — "sanitized" is a property of the paint, not the record), **D-123** (our rich battery's CDP client swallows `msg.error`), and
+**D-125** (no caret primitive can address a block-relative offset, and seven-plus sites count a marker's characters). Those five are
+**this repo's** and are fixed here.
+
+
 ## `2026-12-22` — `provident-electron@0.4.3` ADOPTED (`CH-341`, `D-609`): the zone PREVIEW moves the remainder, THREE MID-GESTURE rows land red-first, and one NEW documentation item (D-118) — plus the two `0.4.2` items this document had not yet carried (D-115, D-116)
 
 **To the foundation:** the app adopted `0.4.3` (`^0.4.3`, `npm i`, `npm run deploy` from the published package; the composed

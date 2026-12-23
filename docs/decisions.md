@@ -1,5 +1,44 @@
 # Astrographer — Active Decisions Summary
 
+**DECIDED `2026-12-22` — `DECIDED: MARKDOWN-LIVE-SYNTAX-DR-1..8` (ACTIVE; **DR-8 SUSPENDED**).** Source: `app/SPEC-markdown-live-syntax.md`
+§9 (the eight rulings, verbatim) + §10 (the four component research returns that restate the open ones). **What it pins, in one line
+each:** **DR-1** the marker is **editable text** and the text is the writer for BLOCK prefixes (the serializer emits a heading's block
+text verbatim and re-derives inline constructs only; deleting the marker reverts the block) — with the corollary that the blank predicate
+is **marker-blind**; **DR-2** no DOM replace — a **surgical block retag** (build, move the existing children, swap in place); **DR-3** the
+caret stays where the operator typed (nodes are moved, so it is free); **DR-4** v1 = `#`…`######` headings only; **DR-5** exact
+`serialize(render(md)) === md` and `editor_set({html})` **refused by name** (`html-not-accepted`); **DR-6** no paste path in v1; **DR-7** a
+named ceiling + `live-disabled` with the serializer hoists landing first; **DR-8** the two key/composition rules as **authored handler defs**
+— **SUSPENDED `2026-12-22`**: the def receives `(ctx)` and nothing else (no key, no `isComposing`, no `preventDefault`, no predicate slot),
+measured at `provident-ssr/dist/core/handlers.js:48-63` + `provident-electron/dist/renderer/renderer.js:8918-8928`, so the ruled home cannot
+hold the ruled rules; the ask is `FR-29` (**D-126**), the fallback is the editor's own paint-reattached listeners, and **no component may
+design against DR-8 until it is re-ruled**. **Also open and NOT decided by this row:** DR-2's **site** (§10.3 — the doors converge on the
+paint path, not on `editor-md-set`), DR-5's two **addenda** (§10.4 — the domain of "exact", and what a marker-only block serializes to), and
+DR-11 (§10.5 — where the `live-disabled` line is rendered). **DR-9 is settled as a consequence of DR-1, not separately:** the marker's faded
+rule lives in the markdown module's own sheet (`.md-doc`), never the stage's, and it is an opacity on real text — **no `::before`**, or the
+glyph would not be readable by `get_rendered_html`. The component map is
+`docs/L1/component-roster-markdown-live-syntax.md`; the deferred product inconsistency (the rich arm shows a plain `#`) is parked in
+`docs/pending.md` with its trigger.
+
+**⟨RULED `2026-12-22` (second set) — `app/SPEC-markdown-live-syntax.md` §11; this note is appended, nothing above is rewritten (`RCA-8(c)`).⟩**
+**DR-2's SITE moved to the PAINT PATH** (`apply`/`paintRendered`, the one site every door passes) and the retag's output is now required to be
+**byte-equal** to `renderMarkdown(model)` — otherwise the next delivery clobbers it and takes the caret (STG-8). **DR-5's addendum is ruled:** a
+marker run is **not a heading until non-whitespace text follows it**, a marker-only block **keeps its text**, and exactness is asserted over a
+canonical corpus with a **named** normalisation set (trailing spaces, paragraph line-join, fence language). **DR-8 is BLOCKED ON THE FOUNDATION:**
+v1 ships **without** Backspace-at-marker and **without** a composition gate (`FR-29`/D-126 is the trigger; the composition case is an accepted
+hazard, never a pass). **DR-12:** a harness-placed selection is admissible as a precondition, and the claim is *"where it was put"*, never
+*"where the operator typed"*. **DR-13:** the live-syntax rows run on a new bounded leg, `verify:live-syntax`. **DR-11:** the editor measures the
+ceiling and the stage renders it, via one additive `live` member on the existing `editor-changed`.
+
+**⟨RULED `2026-12-22` (third set, after both wave-1 designs returned) — `app/SPEC-markdown-live-syntax.md` §11.7–§11.9; appended, nothing rewritten.⟩**
+**DR-14:** the stage-surface design showed that making `live: disabled` operator-visible at the instant needs a new paint trigger (the stage re-authoring
+its own page from an editor report). **Ruled yes, armed ONLY on the crossing INTO `disabled`** — the crossing that needs explaining; the recovery word rides
+the next paint, and the word reaches the receipt and `stage_read` on every report regardless. Cost stated: caret and scroll re-placed from the same report, a
+selection **range** lost, the browser's undo stack not crossed. **DR-15:** DR-5's "blank predicate on `applyTo` too" is **amended** — the guard is a
+**DOM-read artefact defence**, so it lives on the **rendered-DOM door only**; the source arm and the tool door **may empty a document**, and emptying from
+the rendered arm remains impossible as a **named limitation with its trigger**. **Also pinned:** the ceiling is in **code units** (262144), the exactness
+corpus carries **two named exclusions** beside its three normalisation classes, and the design corpus has **no global attack-vector registry** (local ids,
+`UNMAPPED — GAP`).
+
 **DECIDED `2026-12-21` (`0.4.1` ADOPTION) — `DECIDED: THE-OPERATOR-SETTINGS-ARE-THE-HOST'S-PANEL` (ACTIVE).** Source:
 `app/FOUNDATION-UPDATE.md` HUNDRED-AND-FIFTY-SEVENTH + `app/FEATURE-MATRIX.md` §2a(vi) + `app/DEFECTS.md` D-105/D-113.
 `provident-electron@0.4.1` gives the service policy an operator SURFACE — the host's isolated **Auth settings…** panel, behind the

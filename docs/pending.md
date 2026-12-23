@@ -1,5 +1,46 @@
 # Astrographer — Pending / Parked / Speculative
 
+### NAMED LIMITATION `2026-12-22` — a document **cannot be emptied from the rendered arm**, by the same guard that stops a late paint (DR-15), and there is **no global attack-vector registry** for the components to map to
+
+**The limitation.** DR-15 (`app/SPEC-markdown-live-syntax.md` §11.8) rules that the blank guard is a **DOM-read artefact defence**, so it now sits on the
+**rendered-DOM door only**: the source arm and the agent's `editor_set` may empty a document, the rendered arm may not — its last keystroke reads *blank over
+content* and is refused (D-117's arm). That is **pre-existing**, not new; what is new is that it is named. **Trigger:** a discriminator that distinguishes a
+DOM read from an operator's erase lands (a payload member, or the host's `beforeinput`), at which point the guard is re-scoped and the rendered arm gains the
+erase. Until then no row may claim the operator can erase a document from the WYSIWYG arm.
+
+**The corpus gap.** Neither `docs/L1` nor the trackers carry a global attack-surface registry: **0 hits** for `AV-[0-9]` and `ATK-E2E` at this head (measured by
+two independent design passes). So every component's vectors are **local** ids (`MDL-AV-n`, `STG-AV-n`, and `BAT-AV-n`/`HED-AV-n` to come) marked
+`UNMAPPED — GAP`. **Owner:** the L1 coordinator (this roster's own layer) — a registry is a corpus artifact, not a component's. **Trigger:** the second
+component that needs to ask "which global vector does this belong to", which is now.
+
+### BLOCKED-ON-UPSTREAM `2026-12-22` — `LIVE-SYNTAX-COMPOSITION-GATE-BLOCKED-ON-FR-29`: the live syntax's **Backspace-at-marker** and **composition gate** wait for `FR-29` (D-126), and the composition one is an ACCEPTED HAZARD until then
+
+**The ruling:** `app/SPEC-markdown-live-syntax.md` §11.3 — the two rules are *not* implemented in v1, and the editor gains **no** new
+key/composition listener. Reason: an authored handler def receives `(ctx)` only (no key, no `isComposing`, no `preventDefault`, no
+predicate slot), and the alternative — hand-binding listeners at paint — is the pattern `FR-29` exists to retire. **`FR-29` is the trigger.**
+
+- **Backspace-at-marker, absent by ruling, not by oversight.** The observable still exists by hand: select the run and delete it (one press
+  per character) and the next transform reverts the block to `<p>` — the v1 rows assert exactly that. **The FR's owed observable:** *one
+  Backspace with the caret at a block's text start removes the whole run and reverts the block.*
+- **The composition gate is an ACCEPTED HAZARD.** `input` fires during an IME composition, so a transform **may run mid-composition** and
+  disturb it. No mitigation is available without a key/composition channel. **Recheck trigger:** `FR-29` lands. **This must never be
+  recorded as a pass, and the live battery's composition row stays a parked row, not a green one.**
+
+### PARKED-WITH-TRIGGER `2026-12-22` — two live rows for the live-markdown unit are **structurally non-exercisable from a page session**, and one product inconsistency is deferred to v2
+
+**The two exceptions** (`app/SPEC-markdown-live-syntax.md` §10.6; RCA-11's carve-out — each carries its park reason AND its recheck trigger,
+and **neither may ever be recorded as a pass**):
+
+| parked row | park reason | recheck trigger |
+|---|---|---|
+| the **true `text/html` paste** (DR-6's future feature) | CDP has no paste; `document.execCommand('paste')` is untrusted and needs a clipboard grant; the repo's "paste path" (`w2TypeSource`, `app/scripts/verify-rich-caret.mjs:1972-1986`) is a selection replace and carries no flavour — measured by the `batteries` brief, which found **no** `ClipboardEvent` and **no** drag event anywhere | `Browser.grantPermissions('clipboardReadWrite')` + `navigator.clipboard.write` of a `text/html` item + a real `Ctrl+V` is proven to deliver a `paste` event in this Electron build |
+| the **real OS IME** composition gate | no input method is drivable from a page session; `Input.imeSetComposition` exists in this Chromium's protocol but has **never been invoked in this repo**, so a synthetic proxy is itself unproven — and the rich leg's client swallows protocol errors (**D-123**), so a refusal would read as the row's own claim | a host-side input-method driver lands, **or** `imeSetComposition` is probed and `compositionstart`/`compositionend` are observed |
+
+**The deferred product inconsistency** (`MDL-T4`): a markdown document opened in the **rich** arm shows the marker as **plain** `# ` (the stage
+up-converts through `textToHtml`, `app/modules/provident-stage/index.ts:210`), while the markdown arm fades it. Consistent with the model,
+inconsistent with the ask. **Trigger:** v2 (when the marker becomes a *rendered* construct outside the markdown arm) or the first operator
+report — whichever comes first. **Not a v1 obligation.**
+
 ### PARKED `2026-12-22` (the `0.4.3` adoption) — the credential's SOURCE lives in the DEPLOYMENT, not in the module manifest, until the TEST-ONLY dev bridge retires (`D-116`)
 
 **The fact (`file:line`, installed `provident-electron@0.4.3`).** A service that declares `capture` in its MANIFEST cannot be redirected by the
