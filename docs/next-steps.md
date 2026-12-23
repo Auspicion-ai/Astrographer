@@ -23,15 +23,30 @@
 
 **THE TWO FILED FINDINGS.** **`D-130`** (`P30-C2c`, **OPEN / TRIAGE**): its own payload shows a settled baseline of **22** and metrics/clear/synthetic all **22** — no advance — while `P30-C2` advanced the same receipt **18 → 19 → 20 → 21** in both boots, so the receipt works and only the VIEWPORT trigger is flat; two hypotheses (the receipt's advance semantics moved in `0.5.0`, vs the row/instrument is stale) and the separating reading is `D-119`'s own control — the SAME app carrying `0.4.3`'s renderer beside the installed `0.5.0`, one probe, one settled baseline ⟨**AMENDED `2026-12-23` (`R-3`)**: that renderer A/B is **H2 by construction** — the renderer delta is 66 lines of capability panel and the `data-tile-layout` write is byte-identical in both bundles — so `D-130` now names the **whole-`dist`** A/B and the `main.mjs` layout-path diff (which answers **ZERO** `resize`/`deviceMetrics`/`tile-layout` matches and already argues H1 down), and states that `widened:1000` is the OVERRIDE width read past the clear, not a restored window⟩. **`D-131`** (`auth`, **OPEN / UNEXPLAINED — LOAD-OR-FLAKE** ⟨**CORRECTED `2026-12-23` (`R-2`)**: this read *"OPEN / ORDER-DEPENDENT"*; refuted by `gate.sh:118-123` + `verify-auth-surface.mjs:51`, see the row above⟩): both readings (15 fresh / 22 keep-profile), run 1's failing row **LOST**, and the owed reading is ⟨**REPLACED `2026-12-23`**⟩ the leg **run twice alone on the same box**, **its per-boot log preserved**, the **per-boot profile root's timestamp printed** to prove the wipe, and the **boot's timeout / realm-timeout lines kept** — `D-131` carries the full form.
 
-**THE DECISION (recorded `2026-12-23`, ARCHITECT — not implemented).** The app will build a **PRODUCTION BRIDGE** on the capability model — declaring `auth:'host-capability'` (audience/scope/keyIdRef + a control key) between the host and the engine, **retiring the direct spawn's credential path by the capability model** and making **FR-27's `capture` arm vestigial**. It is a NEW unit and it is **blocked on its spec** (the ACTIVE row below). `D-116` stays **OPEN** until it lands.
+**THE DECISION (recorded `2026-12-23`, ARCHITECT — not implemented).** The app will build a **PRODUCTION BRIDGE** on the capability model — declaring `auth:'host-capability'` (audience/scope/keyIdRef + a control key) between the host and the engine, **retiring the direct spawn's credential path by the capability model** and making **FR-27's `capture` arm vestigial**. It is a NEW unit and it is **blocked on its spec** (the ACTIVE row below). `D-116` stays **OPEN** until it lands. ⟨**SUPERSEDED `2026-12-23`** by the ACTIVE row below: the spec now EXISTS (`docs/specs/unit-service-bridge-capability.md`, committed `ab53d7f`) and the unit is **`BLOCKED-ON-UPSTREAM (FR-30)`** — "blocked on its spec" is the DECISION DAY's reading, kept as filed.⟩
 
 **TRACKERS THIS PASS CLOSED:** `app/FOUNDATION-UPDATE.md` (HUNDRED-AND-SIXTIETH), `app/FEATURE-MATRIX.md` (§2a(ix) + the release banner), `app/DEFECTS.md` (`D-130`, `D-131`), `app/README.md` (the deployed-release line + the gate reading), `app/foundation-requests/README.md` (the FR-26/FR-27 note), this row, `docs/HANDOFF.md` (the top section). **No module, no test and no script was authored by this pass** — the only writes it made to the tree are the dependency line (`app/package.json:44`, `^0.5.0`), the lock file (`package-lock.json`), and Unit 0's leg entry above. ⟨**CORRECTED `2026-12-23` (`R-6`)**: this read *"No code, no test, no script and no `package.json` was written"* — the bump **is** a `package.json` + lock write, so the sentence was false as written.⟩
 
-### ⟶ ACTIVE `2026-12-23` — **PRODUCTION BRIDGE** on `0.5.0`'s capability model: the architect decided it, the spec does NOT exist — **BLOCKED ON ITS SPEC** (no design, no code, no test; not started)
+### ⟶ ACTIVE `2026-12-23` — **PRODUCTION BRIDGE** on `0.5.0`'s capability model: the SPEC EXISTS (`docs/specs/unit-service-bridge-capability.md`, committed `ab53d7f`) and the questions it could not settle by reading are now **`BLOCKED-ON-UPSTREAM (FR-30)`** — no code, no test, not started
+
+**STATUS `2026-12-23` — `BLOCKED-ON-UPSTREAM (FR-30)`.** **What is DONE:** the spec —
+`docs/specs/unit-service-bridge-capability.md`, **committed `ab53d7f`**, its Status now `BLOCKED-ON-UPSTREAM (FR-30)`. It records the
+architect's five rulings (§0), the topology and process model (§2), the declaration plus both digests (§3), the verification contract
+the bridge must implement (§4), the engine leg and its custody rule (§5), the refusal table (§6), the rows and their layer (§8), the
+retirement/rollback (§10) and the five `PAD`s (§11). It settles everything the eight questions below could be settled **by reading**.
+**What UNBLOCKS it:** `app/foundation-requests/FR-30-capability-control-contract.md` (**P1**) — the upstream ask that the foundation
+*publish* (a) the capability encoding, (b) the control-frame grammar, (c) the key-distribution and rotation story, (d) the complete
+capability refusal-name set, (e) the bridge-is-a-script-or-module answer, and (f) the `mode:'remote'` answer. **The three facts it
+asks for exist today only in `dist/main/main.mjs`** (the encoding at `:37532-37575`, the snapshot frames at `:40282-40316`, the ack
+shape at `:39939-39955`), so a bridge written from the guides alone is impossible. **Until FR-30 lands the DIRECT SPAWN STAYS** —
+`capture` unchanged in `app/profile-engine/provident-services.json:3-19`, the engine's lifecycle unchanged in
+`app/modules/astrographer-gnosis/index.ts:3132-3157` — and **`D-116` remains live** on our path. The eight questions below are KEPT as
+the row's own list; the spec answered them where it could, and every residue is inside FR-30.
 
 **What is decided (and all that is decided).** The app will build a **production bridge** that declares `auth:'host-capability'` — the audience/scope/keyIdRef request plus a control key — between the host and the engine, so the direct spawn's credential path is retired **by the capability model** and FR-27's `capture` arm becomes vestigial. **Nothing else is decided:** this row is a placeholder so the next pass does not re-derive the decision or start coding against it.
 
-**What its spec MUST settle before a line exists** (each is an open contract question, not a task list):
+**What its spec MUST settle before a line exists** (each is an open contract question, not a task list — ⟨all eight are answered by
+`docs/specs/unit-service-bridge-capability.md` where reading can answer them; the residue is FR-30⟩):
 1. **The bridge's own declaration and what it proxies** — which of the engine routes this app reaches today (`/engine/status`, `/rag/query`, the wiki/document reads, the batch routes) are proxied, whether the bridge terminates or holds the engine's own transport credential, and where its endpoint/port come from.
 2. **The key material** — the operator-provisioned **control key** (public half in `provident-services.json`, private half sealed in the vault as `control:<kid>`) versus the **capability ring** (`keyIdRef` stable, kids rotated over the live control channel); who provisions, who approves, and exactly what the policy digest covers.
 3. **The failure modes, by name** — `approval-required` with its reasons (`policy-missing`, `policy-digest`, `module-not-allowed`, `policy-mismatch`, `control-key`, `control-endpoint`), `service-invocation-required`, the bridge's `401`, the control-channel handshake's failures, restart (new pipes, new nonce, new `controlAuth`, fresh snapshot), reference counting (first release up, last down), and the existing `service-not-ready`/`service-unreachable`.
@@ -41,7 +56,9 @@
 7. **Its rows and its gate** — red-first, its own leg(s), the layer each row claims (`RCA-12`), and the standing rule that a package defect is a `DEFECTS`/`HANDOFF` item, never a patch.
 8. **Process** — it changes this app's contract, so `AGENTS.md` item 8's three-agent proposal gate runs before code; if it spans components, per-component briefs per item 9 / §2.4.
 
-**No design is written here and none may be inferred from this row.**
+**No design is written here and none may be inferred from this row** — the design is the spec
+(`docs/specs/unit-service-bridge-capability.md`, committed `ab53d7f`); this row is the queue's pointer to it and to FR-30, and neither
+authorises a line of code.
 
 ### ⟶ DONE `2026-12-23` — **UNIT 0**: the three host defects the live-syntax corpus owed are FIXED in `provident-editor-markdown` (`D-117`, `D-127`, `D-128`'s markdown half), the fix's own premise was CORRECTED mid-unit by measurement, and ONE new defect was filed (`D-129`) — **ENVELOPE-CLASS ONLY, no live row**
 

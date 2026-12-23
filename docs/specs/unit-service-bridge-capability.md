@@ -1,8 +1,10 @@
 # Spec — Unit SB: the PRODUCTION SERVICE BRIDGE on `provident-electron@0.5.0`'s host-capability model
 
-- **Status:** **SPEC ONLY — design-phase artifact.** Nothing is implemented, no test is written, no script is run, no tracker is
-  edited by this pass. It is the spec the queue's ACTIVE row is blocked on (`docs/next-steps.md:30-44`), and it settles only what
-  that row's eight questions can be settled by reading.
+- **Status:** **`BLOCKED-ON-UPSTREAM (FR-30)`** — **SPEC ONLY, design-phase artifact.** Nothing is implemented, no test is written,
+  no script is run, no tracker is edited by this pass. It is the spec the queue's ACTIVE row was blocked on (`docs/next-steps.md`), and
+  it settles only what that row's eight questions can be settled by reading. **The questions reading cannot settle are FILED
+  upstream as `app/foundation-requests/FR-30-capability-control-contract.md` (`2026-12-23`, P1); the bridge is not implemented until
+  that contract lands. Until it does, the direct spawn (and `capture`) STAYS, so `D-116` remains live on our path.**
 - **Scope:** ONE new process — the bridge the host spawns for the `gnosis` service — plus the exact edits its arrival forces in
   this app's two service declarations, the operator's `provident-services.json`, the deployment helper (`scripts/lib.mjs`), and
   the two batteries whose transport it replaces. It authors no engine route, no framework feature and no package change.
@@ -607,6 +609,13 @@ client, and a module with no declaration has no `ctx.service('gnosis')` (`module
 > Each one is a question **the readings cannot answer**, with the exact place the answer would have to be. None of them is
 > answered by this spec, and none is answered by inventing a shape.
 
+> **⟨`2026-12-23` — THE RULING ON THIS SECTION.⟩** The questions below that the bundle-reading route cannot answer are no longer held
+> open here: they are **FILED upstream** as `app/foundation-requests/FR-30-capability-control-contract.md` (P1), which asks for six
+> publications — the capability encoding, the control-frame grammar, the key-distribution/rotation story, the complete refusal set,
+> the bridge-is-a-script-or-module answer and the `mode:'remote'` answer. **OQ-1, OQ-2, OQ-3, OQ-4, OQ-5 and OQ-6 are carried there in
+> full.** OQ-7 and OQ-8 stay local (they are consumer/operator-path questions, not contract publications). **The bridge is not
+> implemented until FR-30's contract lands.**
+
 **OQ-1 — How does a bridge learn the host's CONTROL verifying key(s), and how is a rotation of *that* key supposed to reach it?**
 The guide puts `controlPublicKeys[]` in the operator's file and calls them "the host control keys the bridge verifies"
 (`services.md:154-160`; the same reading in `types.d.ts:311-313`, "the host's control public key for the bridge to verify"), and
@@ -619,12 +628,16 @@ copy out of band, or (iii) the local arm is *intended* not to verify `controlAut
 **We cannot tell which.** (Note the asymmetry: the external arm's direction is documented — the host verifies the bridge's
 `bridgePublicKeys[]` identity, `:40341-40358` — and nothing says the reverse is required.)
 
+> **RULED `2026-12-23`:** not answered by the bundle-reading route — **filed as FR-30**; the bridge is not implemented until it lands.
+
 **OQ-2 — What is the control channel's frame grammar?** The guide names `controlHello`, `controlAuth`, "the full policy/key/
 revocation snapshot", `seq`-ordered acks, the nonce-binding string and its base64url-no-pad signature (`services.md:179-186`). It
 does **not** name the snapshot's ops (`policyUpdate`, `provisionKey`, `overlapKey`, `retireKey`, `revoke`), their fields
 (`policyDigest/audience/scope/allowedModules/keyIdRef`; `kid/alg/publicKey/notBefore/notAfter`; `subject/at/retainUntil/reason`),
 the ack shape `{seq, applied, error?}`, or the 65 536-byte frame bound (`main.mjs:40282-40316`, `:39939-39955`, `:37525`). **A
 bridge cannot be written from the guide alone.**
+
+> **RULED `2026-12-23`:** not answered by the bundle-reading route — **filed as FR-30**; the bridge is not implemented until it lands.
 
 **OQ-3 — What is the canonical capability encoding, and where is it published?** The guide says only that the host "signs a
 short-lived Ed25519 capability per service request from the live invocation, and the bridge verifies it" (`services.md:130-132`).
@@ -633,6 +646,8 @@ with base64url-no-pad (`main.mjs:37532-37575`), the header is `{alg:'Ed25519', k
 (twelve when the optional `sessionId` is absent), and the TTL/skew/size bounds are `300000`/`30000`/`8192` (`:37522-37523`). **Nothing in `docs/guides/*` states any of it.** For a bridge
 author this is the unit's single hardest blocker: the encoding we would verify against is an implementation detail of the release,
 not a published contract, and §9 forbids us from inventing one. → **PAD-2.**
+
+> **RULED `2026-12-23`:** not answered by the bundle-reading route — **filed as FR-30**; the bridge is not implemented until it lands.
 
 **OQ-4 — Is the guide's six-reason list of capability refusals complete?** `services.md:167-169` names `policy-missing`,
 `policy-digest`, `module-not-allowed`, `policy-mismatch`, `control-key`, `control-endpoint`. The bundle also yields

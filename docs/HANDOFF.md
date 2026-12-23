@@ -1,6 +1,46 @@
 # Astrographer → Provident Development Agent — Feature-Request Handoff
 
-## `2026-12-23` — `provident-electron@0.5.0` ADOPTED; the authenticated service handle is **available and unconsumed**, and TWO readings are **UNEXPLAINED** (this section asks the foundation for NOTHING)
+## `2026-12-23` — NEW ASK: `FR-30` — a host-capability BRIDGE cannot be written from the published documentation (the encoding, the key channel and the control-frame grammar are bundle-only)
+
+**To the foundation:** the capability mode's verifier **is** a bridge (`docs/guides/services.md:130-132`), and the guides publish
+**none** of what that verifier must do. Three facts exist only in `app/node_modules/provident-electron/dist/main/main.mjs` — marked
+**`BUNDLE-READ — not the contract`** in the request, because a `dist/` artefact is not a contract:
+
+1. **The encoding.** The guide says *"the host signs a short-lived Ed25519 capability per service request from the live invocation,
+   and the bridge verifies it"* and nothing else. The signing input, the canonical-JSON rules, the base64url-no-pad convention, the
+   token's `{alg, kid}` header, the thirteen claims and the `300000`/`30000`/`8192` bounds live at `main.mjs:37532-37575` and
+   `:39803-39836` — and **no receiving-side rule exists anywhere**: nothing in the bundle verifies a capability at all (its one
+   `verify()` checks the *bridge's* hello signature on the external arm, `main.mjs:40338-40355`), because the verifier it is written
+   for is the bridge that does not exist in the bundle. **A bridge written from the guides alone is impossible.**
+2. **The key channel.** The operator's file carries `capabilityPolicies._control.<service>.controlPublicKeys[]` and the request names
+   `keyIdRef` (`services.md:172-193`), but **no channel is documented** by which the verifying key reaches a bridge at spawn: the env
+   is `RESERVED_ENV` + `lifecycle.env` + `PORT` (`main.mjs:40437-40446`) and carries none, argv carries none, and the snapshot that
+   could carry one arrives only **after** the `controlAuth` it would authenticate (`:40282-40316`). Three candidate answers — the
+   bridge reads the operator's file itself, the operator provisions a second copy out of band, or the fd3 pipe *is* the
+   authentication — and **none of them is stated**.
+3. **The frame grammar.** The guide names `controlHello`, `controlAuth`, "the full policy/key/revocation snapshot", `seq`-ordered
+   acks and the nonce signature (`services.md:179-186`) — and **not** `policyUpdate` / `provisionKey` / `overlapKey` / `retireKey` /
+   `revoke`, not their fields, not the `{seq, applied, error?}` ack, and not the 65 536-byte frame bound, all of which are bundle-only
+   (`main.mjs:40282-40316`, `:39939-39955`, `:37525`).
+
+**Six deliverables:** (a) the published capability encoding — exact signed bytes, claim set and bounds, a worked example and a
+verification recipe; (b) the published control-frame grammar — every op, field, ack, bound and ordering rule; (c) a documented
+key-distribution and rotation story for a bridge; (d) the complete capability refusal-name set (the guide's six plus the bundle's
+`policy-request`, `policy-malformed`, `capability-service-conflict`, `capability-control-unavailable`, `service-capability-refused`);
+(e) whether a bridge must be a host-spawned script; (f) whether `mode:'remote'` + `host-capability` without `capture` is admissible.
+**Acceptance:** a consumer can write a bridge that verifies a capability **from the guides alone**, and a rotation and a revocation
+each take effect on the **next** request — both testable without reading the bundle.
+
+**The bridge is ON HOLD for it.** `docs/specs/unit-service-bridge-capability.md` is **`BLOCKED-ON-UPSTREAM (FR-30)`** (committed
+`ab53d7f`), and `docs/next-steps.md`'s ACTIVE row says the same. **This app keeps the DIRECT SPAWN until then** — `capture`
+unchanged (`app/profile-engine/provident-services.json:3-19`), the engine's lifecycle unchanged
+(`app/modules/astrographer-gnosis/index.ts:3132-3157`) — so **`D-116` remains live** on our path. **Nothing of the bridge is
+implemented.**
+
+**Full ask:** `app/foundation-requests/FR-30-capability-control-contract.md` (**P1**; **no defect** — a capability/documentation gap,
+recorded so the next agent does not read the silence as a green light).
+
+## `2026-12-23` — `provident-electron@0.5.0` ADOPTED; the authenticated service handle is **available and unconsumed**, and TWO readings are **UNEXPLAINED** (**this** section asks the foundation for NOTHING — the ask is the `FR-30` section above)
 
 **`0.5.0` (FR-FOUNDATION-01) was adopted without a consumer change** (`^0.5.0`, `npm i`, `npm run deploy` from the published package;
 `runtime/main/main.mjs` carries `version: "0.5.0"` at `:34270`). **Provenance:** published tarball
@@ -31,11 +71,14 @@ carrying `0.4.3`'s renderer beside the installed `0.5.0`, one probe, one settled
 display-2`; `… — verify display-1 display-2`); **`rich` (225) and `template` (15) are green on both** — the two legs `0.4.3`'s last
 gate lost.
 
-**THE BRIDGE IS OURS AND IN PROGRESS.** The architect decided (`2026-12-23`) that this app will build a **production bridge** on the
+**THE BRIDGE IS OURS AND ON HOLD.** The architect decided (`2026-12-23`) that this app will build a **production bridge** on the
 capability model — declaring `auth:'host-capability'` between the host and the engine — retiring the direct spawn's credential path
-and making FR-27's `capture` arm vestigial. It is a **new unit, blocked on its spec** (`docs/next-steps.md`'s ACTIVE row lists what
-that spec must settle: the proxied contract, the key material, the failure modes by name, what it retires, the operator approval path
-on this host, and the threat model). **No design, no code and no test exists for it**, and it is not an upstream ask.
+and making FR-27's `capture` arm vestigial. ⟨**CORRECTED `2026-12-23` (this pass's FR-30 filing)**: this paragraph read *"blocked on
+its spec … No design, no code and no test exists for it, and it is not an upstream ask."* All three halves moved the same day — the
+spec **exists** (`docs/specs/unit-service-bridge-capability.md`, committed `ab53d7f`) and it **is** an upstream ask now
+(**FR-30**, the section above): every question the spec could not settle by reading is a publication the foundation owes.⟩ **Still
+true, and the operative fact:** no design has been *implemented*, no code and no test exist, the unit is
+**`BLOCKED-ON-UPSTREAM (FR-30)`**, and the **direct spawn stays** until that contract lands (`D-116` live).
 
 ## `2026-12-22` — NEW ASK: `FR-29` / `D-126` — an authored handler def cannot see its DOM event (no key, no `isComposing`, no `preventDefault`, no predicate slot)
 
