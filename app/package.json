@@ -38,6 +38,7 @@
     "preflight:static": "provident-preflight --static-only",
     "verify:paths": "node scripts/verify-repo-paths.mjs",
     "verify:battery-exit": "node scripts/verify-battery-exit-unit.mjs",
+    "verify:bridge-capability-unit": "node scripts/verify-bridge-capability-unit.mjs",
     "verify:acceptance-060": "node scripts/verify-acceptance-060.mjs",
     "verify:live-syntax-gate": "node scripts/verify-live-syntax-gate.mjs",
     "gate": "bash scripts/gate.sh"

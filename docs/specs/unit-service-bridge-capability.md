@@ -461,7 +461,8 @@ The bridge answers **before** it forwards. Ordered so that no unverified value i
 3. **Header shape** — exactly one `Authorization`, scheme `Bearer` (case-insensitive), token 1..8 192 bytes, base64url-only
    (`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`; no padding — the host's encoder emits none, `main.mjs:37551-37568`).
    Else `401 bridge_capability_refused {reason:'malformed'}`.
-4. **Decode** header and claims as canonical JSON from the two base64url segments. Else `401 … {reason:'malformed'}`.
+4. **Decode** header and claims as canonical JSON from the two base64url segments (§4.6 says exactly what is *not* re-derived:
+   the base64url spelling of the bytes). Else `401 … {reason:'malformed'}`.
 5. **Header claims** — `alg === 'Ed25519'`, `kid` a non-empty string (`:39816`). Else `401 … {reason:'malformed'}`.
 6. **`kid` known** — the kid must be in the key set the control channel most recently provisioned. Else
    `401 … {reason:'unknown-kid'}`. *(Before the signature: you cannot verify against a key you do not hold.)*
@@ -536,6 +537,31 @@ correlation id is **not** trusted for identity, and its absence is not a refusal
   supervisor's `pushLog2` is the one that splits on `record2.token` (`:41004`) — and in capability mode there is no capture and
   therefore no token to split on. **Whatever the bridge prints, the operator reads.** That is a bridge obligation, and it is a row
   (§8, SB-U-12).
+
+### 4.6 Non-canonical trailing pad bits: **ACCEPTED, deliberately** — the one documented divergence (`2026-12-24`, ruling)
+
+Base64url spends six bits per character, so a segment whose last group is short carries unused **pad bits**: the published
+86-character signature segment encodes 64 bytes, which leaves its final character with two significant bits and four pad bits —
+**sixteen spellings decode to the same 64 signature bytes**, and only one of them is what the canonical encoder emits. The
+verifier **accepts such a variant instead of policing the spelling**, and it does so on purpose, for three reasons:
+
+- **The host's own shape check admits it.** The installed package's base64url admission is an *alphabet* test — `/^[A-Za-z0-9_-]*$/`
+  (`main.mjs:12604`), applied through `isValidBase64URL` (`:13616-13622`) — never a re-encode. A token presenting a pad-bit
+  variant is therefore a token the host could legitimately issue, and §4.2 step 3's family regex admits it for the same reason.
+- **Nothing about it differs in meaning.** The decoded signature bytes are identical and every claim — `v`, `aud`, `scope`,
+  `sub`, `module`, `roles`, `kind`, `transport`, `sessionId`, `iat`, `exp`, `jti`, `kid` — is identical, because the variant is a
+  different *spelling* of the same bytes. It authorises exactly what the canonical spelling authorises; it is not a second token.
+- **A verifier stricter than the issuer would be the defect.** Refusing it would reject a host-minted capability for a reason the
+  host would never learn, and every rejection would surface as a bare `401` with no cause (guide `:336-337`). Step 4 therefore
+  refuses a segment only when it is not the canonical JSON **text** of what it decodes to — never because its base64url
+  *spelling* is non-canonical. What stays refused is unchanged: `=`/padding and any non-alphabet character (step 3, `:30-32`),
+  because those are spellings the host's encoder never emits at all.
+
+**Pinned, not accidental:** row **SB-CAP-20** (`app/scripts/verify-bridge-capability-unit.mjs`) constructs the variant — the
+published vector's signature segment with only its pad nibble moved — and asserts all three halves of the choice: it is a
+**different 541-byte token whose signature segment decodes to the same 64 bytes**, it **verifies** (`ok`), and it yields the
+**same claims object** byte for byte. The module carries the same rule as a documented divergence in its header
+(`scripts/bridge-capability.mjs`, "NOT the trailing PAD BITS"), so a reader of the code meets the reason where the choice is.
 
 ---
 
@@ -771,6 +797,12 @@ starts nothing.)
 | **@host leg** | the app booted over stdio, no renderer: the host's door + supervisor + the bridge + a real engine (the shape `verify:engine-lifecycle` already has) | not a window, not a panel, not the renderer |
 | **ASSEMBLED-HOST** | the app plus the operator acts (panel IPC) and two admitted modules, still no renderer assertions | not a rendered/live reading |
 | **APP/LIVE** | the deployed app with a live window, driven over CDP, through the MCP surface | the only class that sees what a user's call actually does |
+
+**And one rule about the declaration itself (`2026-12-24`, the unit's first leg): a leg with no transport declares `none` — never
+a false `stdio`.** The batteries state their capability in `scripts/lib.mjs`'s `BATTERY_CAPABILITIES`, and `stdio` there means *a
+host was booted and its pipes carried the measurement*. A leg that boots nothing (Unit 1's own node leg, `bridge-capability-unit`,
+which drives the verifier as a pure function against the published vector) declares `transport:'none'`; `none` is a member of the
+vocabulary precisely so the honest word exists, and so a leg that quietly grew a transport would have to change this table first.
 
 ### 8.2 BRIDGE-NODE rows (the bridge's own answers)
 

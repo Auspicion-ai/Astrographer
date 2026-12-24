@@ -416,9 +416,18 @@ export const BATTERY_CAPABILITIES = Object.freeze({
   // and the composition gate — driven by REAL CDP presses on the authored `editor-md-surface`, with the model read back over HTTP.
   // APP-level (`RCA-12`): it measures the assembled app, never the envelope.
   'verify-live-syntax-gate': { transport: 'http', dom: 'cdp', guard: 'child' },
+  // **A NODE-ONLY LEG HAS NO TRANSPORT AT ALL** (`2026-12-24`, the service bridge's Unit 1): the capability verifier is a PURE
+  // function driven against the published worked vector — no app, no engine, no socket, no child. **THE RULE: a leg with no
+  // transport declares `none`; it must never declare `stdio` to mean "nothing".** `stdio` is a claim that a host was booted and
+  // its pipes carried the measurement (every `verify-*` node leg above stands on exactly that), so borrowing it for a leg that
+  // boots nothing would be a false claim in the one table the harness trusts — and `none` is the vocabulary's word for it (added
+  // to `CAPABILITY_VOCABULARY.transport` below in the same change, so the declaration is validated, not merely tolerated).
+  'bridge-capability-unit': { transport: 'none', dom: 'none', guard: 'none' },
 })
 const CAPABILITY_VOCABULARY = {
-  transport: new Set(['stdio', 'http']),
+  // `none` is a TRANSPORT value on purpose: a leg that boots nothing declares `none`, never a false `stdio` (see the table's
+  // `bridge-capability-unit` row). `dom`/`guard` already had `none`; the transport axis lacked the same word for the same fact.
+  transport: new Set(['stdio', 'http', 'none']),
   dom: new Set(['none', 'cdp']),
   guard: new Set(['none', 'child']),
 }
