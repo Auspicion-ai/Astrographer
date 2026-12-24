@@ -38,7 +38,7 @@
 
 | Surface | Why it is not exercisable | Recheck trigger |
 |---|---|---|
-| the **composition gate** (`compositionstart`…`compositionend`) | `DR-8` is blocked on `FR-29`; no authored handler can see `isComposing`, and no input method is drivable from a page session | `FR-29` lands, **or** `Input.imeSetComposition` is probed and the two events are observed |
+| the **composition gate** (`compositionstart`…`compositionend`) | ⟨**UNBLOCKED `2026-12-24`**: the RULE is now SHIPPED (`editor-md-composition`, plus the paint-path guard) and is rowed at APP layer `R2` by a **synthetic `CompositionEvent` pair**; **the REAL-OS-IME limb stays parked** — no input method is drivable from a page session, so a proxy is never a pass for it | `Input.imeSetComposition` is probed and the two events are observed (a host-side IME driver) |
 | the **true `text/html` paste** | `DR-6` has no paste path in v1; CDP has no paste, and the repo's "paste" is a selection replace carrying no flavour | a proven `text/html` clipboard item delivered as a real `paste` event in this Electron build |
 
 Both are the SPEC's §10.6 exceptions; this page repeats them because **a vector table that omitted them would read as coverage of the two attack classes they name.**

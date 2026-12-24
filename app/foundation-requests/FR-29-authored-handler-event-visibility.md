@@ -139,6 +139,11 @@ from `type` `:8652` — no dedicated composition class was added.
 (`app/scripts/verify-acceptance-060.mjs`) — §8.6 carries its reading. **A1 and A5 are still unrun**, and the measured reason they
 cannot be driven yet is that this app authors **no** `keydown` def (and no authored body the operator surface can make throw) —
 **a park with its trigger, never a pass.** A2 remains unrun.⟩
+⟨**DISCHARGED `2026-12-24` (the DR-8 unit, same day, later)**: **A1 and A5 ARE RUN — GREEN** on the assembled app
+(`app/scripts/verify-live-syntax-gate.mjs`: `A1.1` the def receives `event.key` with only the key differing, `A1.2` its
+`preventDefault()` cancels Chromium's block merge, `A5` a REAL throw inside the authored body with a second press still firing). The
+trigger named above LANDED: this app now authors the `keydown` def on the stage's `editor-md-surface`. **A2 remains unrun**, and the
+real-OS-IME composition row stays PARKED with its own trigger. The paragraph above is kept as filed.⟩
 
 - **A1 — an authored `keydown` def whose body reads `event.key` dispatches on `Enter` and not on `Escape`, and `preventDefault()` stops
   the default — **SATISFIABLE, by reading.** The body's last argument is the frozen view with `key` `:8653` and a live-cancelling

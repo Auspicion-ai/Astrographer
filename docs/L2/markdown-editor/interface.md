@@ -1,7 +1,7 @@
 # L2 — `markdown-editor`: the surface contract the stage, the sibling editor and the batteries read
 
 **Layer:** L2 · **Date:** `2026-12-22` · **Ceiling:** **250** lines ⟨raised from 245 (`2026-12-23`, Unit 0's item-10d documentation review): P3 and P6 now state the **shipped** predicate, before-arm, repaint call and log key set, with the as-authored premise kept visible (`RCA-8(c)`) — the file reads **249** lines after the pass, so the ceiling follows the amendment rather than the amendment being trimmed to fit⟩ ⟨raised from 215 (`2026-12-22` review pass): §11.11 rewrites `MDL-INV-5` as save → surgery → restore, moves `live-disabled` out of P3's closed set, and adds `MDL-N21`; the amendment is not optional prose, so the ceiling follows it⟩ ⟨raised from the `record-engine` 120-line precedent: this component carries §11.1–§11.11 plus `P1`–`P7`, and a contract a downstream wave reads cannot be truncated to fit a figure borrowed from a smaller unit⟩ (amended `2026-12-22` for `DR-15`/§11.8 and the stage's `DR-14`/§11.7; **AMENDED `2026-12-22` (review pass)** for **SPEC §11.11** — (a) the retag's caret is a **save → surgery → restore**, not moved-node identity, (b) interior space folding is a **fourth** named normalisation class, (c) the trigger condition is **tag divergence**) · **Module:** `provident-editor-markdown`
-(`app/modules/provident-editor-markdown/index.ts`, version `1.1.1`, `panes: []`, `tools: ['editor_set','editor_read']`, one sheet
+(`app/modules/provident-editor-markdown/index.ts`, version `1.1.1` ⟨**`1.2.0` SHIPPED `2026-12-24`** (the two DR-8 rule actions `editor-md-marker-backspace` / `editor-md-composition`, additive: the `input` def, its gate and every refusal word unchanged; the as-filed version is kept)⟩, `panes: []`, `tools: ['editor_set','editor_read']`, one sheet
 `provident-editor-markdown-sheet`). **Authority:** `app/SPEC-markdown-live-syntax.md` §9 + §11 (the rulings) under
 `docs/L1/component-roster-markdown-live-syntax.md` (the boundary and the `MDL-` index). **This document cites the rulings; it never
 re-derives them and never reopens one.**
@@ -69,7 +69,10 @@ proof that `editor-md-set` reaches only one of the five.
 
 The module answers `{status, reason?}` with `status ∈ {applied, unchanged, refused, ignored}` (`:914`, `:119`, `:962`) and the
 refusal words in this closed set — **no word below is new except the one marked, and that one is adopted by name from the sibling
-arm**:
+arm**: ⟨**RECONCILED `2026-12-24` (the DR-8 unit's documentation review): the set is now FIVE members — `editor-md-set` answers
+`{status:'deferred', reason:'composing'}` while a composition is open (`app/modules/provident-editor-markdown/index.ts:1122`), which is
+the `input` gate, not a refusal (nothing is dropped: the `compositionend` def lands the transform). The as-filed four-member sentence is
+kept above verbatim (`RCA-8(c)`); the word is ADDITIVE and no existing member moved.⟩
 
 | Word | Site today | Why it exists | Ruling / source |
 |---|---|---|---|
@@ -197,7 +200,7 @@ status line** — those are `STG-`'s (`docs/L2/stage-surface/`).
 | `MDL-BOUND-1` | **at most one `.md-mark` span per block** — by construction (the renderer emits ≤1; the paint's **residue pre-step** and the retag's own step 1 drop empty/extra spans — §11.11 review `MDL-AV-R4`) | envelope |
 | `MDL-BOUND-2` | the retag touches **≤1 block per paint** — direct children only, no recursion, and the **plan stops at the first divergent candidate** (a second candidate is a second paint's work; `retagBlocks` must not plan over the whole list — §11.11 review `MDL-AV-R8`) | pure |
 | `MDL-BOUND-3` | the live ceiling `LIVE_MAX_DOCUMENT_UNITS = 262144` code units (L3 §5) | pure |
-| `MDL-BOUND-4` | the listener set is **unchanged**: `keydown` (`bindShortcuts:826-851`), `editor-set` (`:928`), the mirror (`:934`). DR-8 is **blocked on the foundation** (§11.3) and this unit adds **no** key or composition listener | envelope (a census) |
+| `MDL-BOUND-4` | ⟨**UNBLOCKED `2026-12-24`**: the rule pair lands as ACTIONS the stage's authored defs call (`editor-md-marker-backspace`, `editor-md-composition`) — **no raw listener is added**, and `bindShortcuts` is untouched. As filed:** the listener set is unchanged (`keydown` `bindShortcuts:826-851`, `editor-set` `:928`, the mirror `:934`); DR-8 was blocked on the foundation (§11.3) | envelope (a census) + APP rows (`verify-live-syntax-gate`) |
 
 **What is assembled-app only, and must never be quoted as node-green:** the caret staying where it was put (`MDL-IT-4`), the fade
 being perceptible, the retag's **save → restore** across a live caret (`MDL-IT-6`'s `L` half — *not* a node-identity claim, §11.11(a)),
@@ -208,7 +211,7 @@ layout-less shim (`MDL-UT-31`).
 ## 6. What this component does NOT own
 
 - **No key or composition rule** — Backspace-at-marker and the composition gate are **out of v1** by ruling (§11.3) and wait on
-  `FR-29`; the composition hazard is an accepted hazard with a trigger, never a pass.
+  `FR-29`. ⟨**UNBLOCKED `2026-12-24`**: both rules are OWNED here now as actions, rowed at APP layer; the **real-OS-IME** hazard stays a park with its trigger, never a pass.⟩
 - **No paste path** (DR-6): a pasted marker lands as text and the next paint's retag/refresh removes it.
 - **No v2 construct**: lists, blockquotes, fences and inline markers are out (DR-4), and the veto is what keeps the retag away
   from them.

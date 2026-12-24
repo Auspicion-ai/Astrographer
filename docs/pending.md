@@ -20,7 +20,7 @@ two independent design passes). So every component's vectors are **local** ids (
 `UNMAPPED — GAP`. **Owner:** the L1 coordinator (this roster's own layer) — a registry is a corpus artifact, not a component's. **Trigger:** the second
 component that needs to ask "which global vector does this belong to", which is now.
 
-### BLOCKED-ON-UPSTREAM `2026-12-22` — `LIVE-SYNTAX-COMPOSITION-GATE-BLOCKED-ON-FR-29`: the live syntax's **Backspace-at-marker** and **composition gate** wait for `FR-29` (D-126), and the composition one is an ACCEPTED HAZARD until then ⟨**TRIGGER MET `2026-12-24` — `FR-29` is ADDRESSED in `provident-electron@0.6.0`; the row becomes WORK OWED, not a pass**⟩
+### SHIPPED `2026-12-22`/`2026-12-24` — `LIVE-SYNTAX-COMPOSITION-GATE-BLOCKED-ON-FR-29`: the live syntax's **Backspace-at-marker** and **composition gate** waited for `FR-29` (D-126); it is ADDRESSED in `provident-electron@0.6.0` and **both rules now ship as authored defs, with their live rows green three times** — the **real-OS-IME limb stays PARKED on its own trigger** ⟨**STATUS `2026-12-24`: BLOCKED-ON-UPSTREAM → TRIGGER MET, WORK OWED → SHIPPED (one park left). This entry is still NOT a pass for the IME hazard, and never becomes one without the park's own trigger.**⟩
 
 **The ruling:** `app/SPEC-markdown-live-syntax.md` §11.3 — the two rules are *not* implemented in v1, and the editor gains **no** new
 key/composition listener. Reason: an authored handler def receives `(ctx)` only (no key, no `isComposing`, no `preventDefault`, no
@@ -33,7 +33,7 @@ predicate slot), and the alternative — hand-binding listeners at paint — is 
   disturb it. No mitigation is available without a key/composition channel. **Recheck trigger:** `FR-29` lands. **This must never be
   recorded as a pass, and the live battery's composition row stays a parked row, not a green one.**
 
-**⟨RE-STATUS `2026-12-24` — THE TRIGGER IS MET, AND NOTHING ELSE HAS CHANGED. This entry is now *trigger met, work owed*, and it is NOT a pass.⟩**
+**⟨RE-STATUS `2026-12-24` — THE TRIGGER IS MET, AND NOTHING ELSE HAS CHANGED. This entry is now *trigger met, work owed*, and it is NOT a pass. ⟨SUPERSEDED IN PART the same day by the DISCHARGED block at the end of this entry: the work LANDED; the park it names did not.⟩⟩**
 `FR-29` is **ADDRESSED in `provident-electron@0.6.0`** (`app/foundation-requests/FR-29-authored-handler-event-visibility.md` §8), in the
 **R1 append form**: `docs/guides/modules.md:667-670` publishes *"a value-bearing control still receives its value as `args[0]`; the
 renderer appends a frozen event view (`type`, `key`, `code`, `isComposing`, modifiers, `preventDefault()`, …) as the **last**
@@ -49,6 +49,15 @@ argument"*, and `dist/renderer/renderer.js:8648-8667` implements it (value first
   own separate trigger** (no OS IME is drivable from a page session; see the PARKED-WITH-TRIGGER entry below) and **must never be recorded
   as a pass**; (c) the `0.6.0` adoption itself, which has **not happened** — the deployed package is still `0.5.1`, so **no code in this
   tree can use the view today even if it were written**: the seam exists in a release that is published and uninstalled.
+  ⟨**DISCHARGED `2026-12-24` — (a) AND (b) HAVE LANDED; THE ENTRY MOVES FROM *WORK OWED* TO *SHIPPED, ONE PARK LEFT*.** (a) the two rules
+  are **authored defs on the stage's `editor-md-surface`** (`app/modules/provident-stage/index.ts:658-676`: `editor-md-set`/input,
+  `editor-md-marker-backspace`/keydown, `editor-md-composition`/compositionstart+compositionend) whose bodies are two named actions in
+  `provident-editor-markdown` (`editor-md-marker-backspace`, `editor-md-composition`) — **no raw listener is added** and `bindShortcuts` is
+  untouched. (b) the live rows are `app/scripts/verify-live-syntax-gate.mjs` (APP/assembled, own profile, `stopApp` in `finally`, verdict
+  `ALL CHECKS PASSED`): **red first — 6 rows red** (`A1.1`, `R1a`, `R1b`, `A1.2`, `A5`, `R2`, exit 1) — then **green three times** (`A1.1`,
+  `A1.2`, `A5`, `R1a`, `R1b`, `R2`, exit 0 in all three). (c) was already discharged by the adoption. **STILL PARKED, UNCHANGED: the REAL-OS-IME
+  limb** (the PARKED-WITH-TRIGGER entry below) — `R2` drives a **synthetic `CompositionEvent` pair**, which is a PROXY and never a pass for
+  the IME hazard; and the **faded marker span** it does not touch is the marker-renderer unit's, not this entry's.⟩
   ⟨**RE-READ `2026-12-24` — (c) IS DISCHARGED, AND THE SEAM IS NOW INSIDE THE INSTALLED RELEASE THIS TREE DEPLOYS.** `0.6.0` is **ADOPTED** (installed
   `0.6.0`, deployed from the published package — pack sha256 `92f65a68…d2b57933`, 27 entries, 1,795,588 B, `gitHead` `e13be2f0` —
   composed `0.6.0` at **`app/runtime/main/main.mjs:34272`**; `typecheck` clean; profile reset; double
@@ -59,6 +68,14 @@ argument"*, and `dist/renderer/renderer.js:8648-8667` implements it (value first
 - **The ACCEPTED HAZARD stands, unchanged.** `FR-29` landing does not by itself mitigate a mid-composition transform; it makes a
   mitigation **writable**. Until the def pair ships and a live row reads it, `input`-during-composition still reaches a transform, and this
   entry's rule (*"this must never be recorded as a pass"*) governs.
+  ⟨**RE-READ `2026-12-24` (the SHIPPED state) — the mitigation is now WRITABLE AND WRITTEN, and the hazard it closes is the app's own, not
+  the IME's.** The gate is three lines of rule: `editor-md-set` **defers** an `input` inside the pair (`{status:'deferred',
+  reason:'composing'}`), `paintAll` **skips the paint** inside it (the host re-delivers the model on every render turn, and measured
+  `2026-12-24` a paint there wrote the pre-composition model over the IME's own text), and `editor-md-composition`'s `compositionend`
+  **flushes** the DOM into the model — so nothing is transformed mid-flight and nothing composed is lost. `setComposing`'s named 8 000 ms
+  bound re-opens the gate when no `compositionend` ever arrives (a crashed IME must not cost the operator the editor; it logs
+  `composition-stale`). **The sentence above is kept as filed and still governs the PARK below**: `R2`'s synthetic pair is a proxy, the
+  REAL-OS-IME row stays parked with its trigger, and neither may be written as a pass.⟩
 - **`app/SPEC-markdown-live-syntax.md` §11.3 is the ruling that must be amended** before the rules are authored — that amendment is a spec
   edit, owed with the work, and is **not** made by this docs-only pass.
 

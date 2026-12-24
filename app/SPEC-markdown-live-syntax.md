@@ -350,7 +350,41 @@ marker as a header marker until it is followed by text to include as the header 
   a marker run is empty and may not overwrite a standing model), while *serialization* preserves the run. The predicate is about
   persisting; the serializer is about not losing keystrokes.
 
-### 11.3 DR-8 RULED — **blocked on the foundation**; no raw listener is added
+### 11.3 DR-8 RULED — **blocked on the foundation**; no raw listener is added ⟨**UNBLOCKED `2026-12-24` — `FR-29` ADDRESSED (`0.6.0`): the two rules are IMPLEMENTABLE as authored defs; the ruled text below stands as the record**⟩
+
+> **⟨UNBLOCKED `2026-12-24` — `FR-29` IS ADDRESSED (`provident-electron@0.6.0`, ADOPTED in this tree). THE TWO RULES ARE NOW
+> IMPLEMENTABLE AS AUTHORED DEFS, AND THIS SECTION'S "NOT IN v1" IS SUPERSEDED FOR THEM ALONE. THE TEXT BELOW IS KEPT AS RULED
+> (`RCA-8(c)`): it is the reason the rules are authored rather than hand-bound, and it is the record of what v1 did without them.⟩**
+>
+> `FR-29-authored-handler-event-visibility.md` §8 (`0.6.0`) ships the **R1 append form**: a value-bearing control keeps its value at
+> `args[0]` and the renderer appends a **frozen event view** as the **last** argument (`domEventView`,
+> `node_modules/provident-electron/dist/renderer/renderer.js:8648-8667`; value-first/view-last at `:8943-8945`; `isComposing` `:8655`;
+> `preventDefault` `:8665`). `docs/guides/modules.md:667-670` publishes it. So the two things this section said were unreachable are
+> reachable **from an authored def** — which is the home DR-8 already ruled:
+>
+> - **Backspace-at-marker IS implementable** — `{name, event:'keydown'}` on the stage's `editor-md-surface`: the body reads `view.key`
+>   and calls `view.preventDefault()` to cancel the browser default. **`R2` (`when`) did NOT land**, so the def still cannot inspect the
+>   caret's offset through the view; the rule therefore reads the caret from **the module's own surface** (the node the module paints),
+>   exactly as `bindShortcuts` did. The ruled observable is unchanged and is what the row asserts: *one Backspace with the caret at a
+>   block's text start removes the whole marker run and reverts the block*.
+> - **The composition gate IS implementable, and it is no longer only an accepted hazard** — `view.isComposing` plus a `compositionstart`/
+>   `compositionend` pair authored as defs on the same surface: *no transform fires between `compositionstart` and `compositionend`*.
+>   **The real-OS-IME limb stays PARKED with its own trigger** (`docs/pending.md`'s PARKED-WITH-TRIGGER row; §10.6): a **synthetic
+>   `CompositionEvent`** drives the rule at APP layer, and a synthetic proxy is **never** a pass for the IME hazard itself.
+> - **No raw `addEventListener` is added by this work.** The pre-existing `bindShortcuts` binding is unchanged by it (D-127's defect
+>   fix is its own unit) and the two rules do **not** join it: the surface node is re-minted on every apply (D-63/D-60), so the ruled
+>   home is the authored handler array — data, re-authored every paint — not a listener that must be re-attached.
+>
+> **⟨SHIPPED `2026-12-24` — both rules are AUTHORED and GREEN, run THREE times on the assembled app.** The defs live on the stage's
+> `editor-md-surface` (`app/modules/provident-stage/index.ts:658-676`) and their bodies are two actions in `provident-editor-markdown`
+> (`editor-md-marker-backspace`, which reads `view.key`, cancels the default and deletes the run where it lives; `editor-md-composition`,
+> which gates the transform and flushes it at `compositionend`); the leg is `app/scripts/verify-live-syntax-gate.mjs` — **6 rows red
+> first, then 6 green three times** (`A1.1`, `A1.2`, `A5`, `R1a`, `R1b`, `R2`; `67.1 s`, `81.4 s`, `65.6 s`). **The real-OS-IME limb remains PARKED with its trigger**, and
+> `R2`'s synthetic `CompositionEvent` pair is a proxy, never a pass for it.⟩**
+>
+> **What is unchanged by the unblocking:** `surfaceMode`, the arms, the payload members, the ceiling, the paste park, the retag's site
+> (`§11.1`: the DR-2 trigger stays on the **paint path** — a keydown def may not drive it), and the scope (**only these two rules**:
+> no renderer/serializer, no marker span, no `live` member, no bridge).
 
 `FR-29` is filed and the two rules **wait for it**. The editor gains **no** new `keydown`/composition listener in v1: the existing
 `ctrl+b`/`ctrl+i` binding (`bindShortcuts`) is the pre-existing mechanism and stays (its defect **D-127** is a defect fix, not a new

@@ -412,6 +412,10 @@ export const BATTERY_CAPABILITIES = Object.freeze({
   // ASSEMBLED app — an HTTP transport, a real CDP gesture on the authored textarea (and a call-frame read in the renderer),
   // and an app this battery owns (it spawns, and `stopApp` proves it gone). APP-level (`RCA-12`), never envelope.
   'verify-acceptance-060': { transport: 'http', dom: 'cdp', guard: 'child' },
+  // **THE DR-8 RULE-PAIR LEG** (`2026-12-24`): the two authored defs the `0.6.0` event view unblocked — the Backspace-at-marker rule
+  // and the composition gate — driven by REAL CDP presses on the authored `editor-md-surface`, with the model read back over HTTP.
+  // APP-level (`RCA-12`): it measures the assembled app, never the envelope.
+  'verify-live-syntax-gate': { transport: 'http', dom: 'cdp', guard: 'child' },
 })
 const CAPABILITY_VOCABULARY = {
   transport: new Set(['stdio', 'http']),

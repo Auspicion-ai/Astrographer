@@ -18,7 +18,7 @@ only** (a real contenteditable, a real selection, a real paint) — those rows r
 node row may be quoted for them**.
 **Wording rule (DR-12, §11.4):** a caret row claims *"the caret stayed where it was put"*, never *"where the operator typed"*. A
 harness-placed selection is an admissible **precondition**; a caret-survival row still needs a **real keystroke** after the
-placement. The Backspace-at-marker row is **not writable** until `FR-29` lands and is therefore **absent** (§11.3), not skipped.
+placement. The Backspace-at-marker row was **not writable** until `FR-29` landed; ⟨**UNBLOCKED `2026-12-24`** it IS writable and IS written (`R1a`/`R1b`/`A1.1`/`A1.2` in `app/scripts/verify-live-syntax-gate.mjs`, APP layer, real CDP presses, harness-placed caret as the precondition).⟩
 
 ## 1. What a row must state
 
@@ -258,7 +258,7 @@ and the event count), `L` for (2)/(3) (a real caret and a real listener on a rea
 | the **real OS IME** composition gate | no input method is drivable from a page session; `Input.imeSetComposition` exists in the protocol and **has never been invoked in this repo** (§10.6) | a host-side input-method driver lands, **or** `imeSetComposition` is probed and `compositionstart`/`compositionend` are observed |
 
 **Both rows are the batteries'** (`BAT-`), and neither may ever be recorded as green. The v1 surface ships **without** the
-composition gate by ruling (§11.3) — the hazard is recorded in `docs/pending.md`
+composition gate by ruling (§11.3). ⟨**UNBLOCKED `2026-12-24`** THE GATE SHIPS (the `editor-md-composition` pair + the paint-path guard) and its row `R2` is written with a SYNTHETIC pair, a proxy that is never a pass for the real IME.⟩ The as-filed hazard is recorded in `docs/pending.md`
 (`LIVE-SYNTAX-COMPOSITION-GATE-BLOCKED-ON-FR-29`), which is the trackers' entry and outside this component's write scope.
 
 ## 4. Findings this layer routes up

@@ -3,6 +3,55 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ DONE `2026-12-24` — **THE TWO DR-8 RULES SHIP AS AUTHORED DEFS** (`SPEC` §11.3 UNBLOCKED by `FR-29` in `provident-electron@0.6.0`): **Backspace-at-marker** and the **composition gate** on the stage's `editor-md-surface`, **red first (6 rows), then green three times (6 rows)**, plus `FR-29`'s own unrun acceptance rows **A1 and A5 — now RUN on the assembled app**
+
+**STATUS `2026-12-24` — `SHIPPED · APP-ROWS GREEN ×3 · ONE PARK LEFT (the real OS IME)`.** The ruled scope was exactly these two
+rules: **no** marker renderer/serializer, **no** `live` member, **no** bridge, **no** `app/foundation-requests/**` edit beyond §8's
+records, and **no raw listener** — the rules are `handlers[]` defs, i.e. data, re-authored on every paint (DR-8's own reasoning:
+the surface node is re-minted, so a hand-bound listener cannot be assumed to survive).
+
+| what | where |
+| --- | --- |
+| the authored defs | `provident-stage` `editor-md-surface` (`:658-676`): `editor-md-set`/input, **`editor-md-marker-backspace`/keydown**, **`editor-md-composition`/compositionstart + /compositionend** (one action, two defs — a def binds ONE event name; the DOM delivers a composition as a PAIR) |
+| the bodies | `provident-editor-markdown`'s two new actions (`editor-md-marker-backspace`, `editor-md-composition`) + the `input` gate + the paint-path guard; manifest `1.1.1` → **`1.2.0`**, stage `1.4.0` → **`1.5.0`** (additive: no tool, no event, no payload member) |
+| the leg | `app/scripts/verify-live-syntax-gate.mjs` (`npm run verify:live-syntax-gate`), capability row `{transport:'http', dom:'cdp', guard:'child'}` in `lib.mjs`, `stopApp` in `finally`, `exitWithVerdict`, verdict vocabulary from `battery-run.mjs` |
+
+**RED FIRST — `2026-12-24`, 6 rows red, `FAILED: 6 check(s)`, exit 1, `BATTERY-EXIT … verdict=fail exit=1` (67.0 s).**
+`A1.1` (`afterEscape:"# Title"`, `afterBackspace:"# Title"` — no def to fire), `R1a` (model/DOM both still `# Title`), `R1b` (model
+`Intro\n\n# Title` → **`IntroTitle`**, blocks collapse to **1** — Chromium's own merge), `A1.2` (the merge happened: `blocks:[{P,"IntroTitle"}]`),
+`A5` (`reached:0` — no authored body to make throw), `R2` (`during:"OneX"` — the `input` reached the model inside the composition).
+
+**GREEN — run THREE times, `ALL CHECKS PASSED`, exit 0 (67.1 s / 81.4 s / 65.6 s, `BATTERY-EXIT … verdict=pass exit=0`).** `A1.1` (`Escape` → `# Title`,
+then `Backspace` at the SAME caret → `Title`: only the key differs), `R1a` (`# Title` → `Title` in the DOM **and** the model, ONE press),
+`R1b` (`Intro` + `# Title` → `Intro` + `Title`, block `H1` → **`P`**), `A1.2` (the rule fired **and** no merge: still two blocks, first still
+`Intro`), `A5` (`getSelection` injected to throw, **`reached:1`** inside the body, renderer alive, second real press fires the rule),
+`R2` (`immediate:"<p>OneX</p>"`, **`during:"One"`**, `after:"OneX"` — nothing between the pair, the flush at `compositionend`).
+**Two measured corrections the red/green cycle forced, both real:** (i) the **serializer joins blocks with TWO newlines** (`Intro\n\n# Title`,
+not `\n`) — the row's expectation was corrected against the measured model; (ii) the **paint path needed the gate too** — a deferred
+`input` alone let the host's re-delivery write the pre-composition model over the IME's text (observed `immediate:"<p>OneX</p>"` →
+`dom:"<p>One</p>"`), which is why `paintAll` returns early while composing.
+
+**THE ROWS' LAYER, stated per row (`RCA-12`):** every row above is **APP / assembled** (the app this leg spawns, a real CDP press, the
+model read back over HTTP). **Nothing here is envelope-green and no envelope claim is made.** The **real-OS-IME** limb remains
+**PARKED with its trigger** (`docs/pending.md` PARKED-WITH-TRIGGER): `R2`'s `CompositionEvent` pair is a **proxy** and is never a pass
+for it.
+
+**GATES:** `typecheck` clean · `modules` built · `deploy` composed (9 app modules) · **Unit 0 `42/42`, `ALL CHECKS PASSED`** (hermetic,
+envelope-class) · **`verify:rich` `ALL CHECKS PASSED`, exit 0, `639.1 s`** (APP/assembled — the leg that owns both editor arms' paint
+path, run because this unit touches `paintAll` and the input door).
+⟨**REVIEW RE-RUNS `2026-12-24` — an independent review of this unit (not its author), recorded beside the readings above and rewriting
+none of them.** RE-TAKEN HERE: `typecheck` **clean**, `modules` **9 written**, Unit 0 **`42/42`, `ALL CHECKS PASSED`, exit 0**
+(envelope-class), and `verify:live-syntax-gate` through `battery-run.mjs` — **`ALL CHECKS PASSED`, exit 0, `151.8 s`
+(`verdict=pass exit=0`)**, six rows green, the park printed and never counted. ONE REVIEW RUN READ A DROPPED INSTRUMENT: the page
+never took the `Input.insertText` that types `# `, and **`R1a` printed PASS anyway** (its condition omitted the typed precondition) —
+the row could be satisfied by a press that removed nothing. **FIXED by GATING `R1a` on that precondition (a strengthening; no row was
+weakened).** **`verify:rich` WAS ALSO RE-RUN AND READ THE `D-133` FIVE** (`221 PASS · 5 FAIL`, the same five labels at the same lines
+185–195, `{"body":242,"baseline":242,"model":243}`) at **`1059.9 s`** — over the `≥845 s` red threshold that leg's own record names, on
+a box whose syntax-gate runs take `151.8 s` against this row's `65.6–81.4 s`; and the diff cannot reach that path (the `composing`
+guard needs a `compositionstart` the rich leg never dispatches, and the new defs bind `editor-md-surface` only). **So the `639.1 s`
+green above is QUOTED, not re-verified here, and the five reds are `D-133`'s third reading, not this unit's** — recorded in
+`app/DEFECTS.md` with its trigger.⟩
+
 ### ⟶ DONE `2026-12-24` — **`provident-electron@0.6.0` ADOPTED AND GATED** (commit `2548c8d`), then the ACCEPTANCE RUN this queue owed: **FR-29 A4 GREEN on the assembled app**, **A1/A5 PARKED with their trigger**, **FR-31's trigger DRIVEN and refused** with **B1–B3 PARKED** — no module changed
 
 **STATUS `2026-12-24` — `ADOPTED · GATED · ACCEPTANCE RUN WHERE DRIVABLE`.** The adoption: installed and deployed from the

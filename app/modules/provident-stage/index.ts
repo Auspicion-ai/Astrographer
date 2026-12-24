@@ -655,12 +655,23 @@ const client = `function (ctx) {
       // **THE RENDERED DOCUMENT (W1)**: the surface IS the document. Its authored content is EMPTY on purpose — the markdown
       // module paints the rendered markdown into it (and repaints it after every apply, because this authored node replaces
       // the old one). A contenteditable gets NO value argument from the host bridge, so the handler reads the DOM.
+      // **DR-8's TWO RULES ARE AUTHORED HERE** (\`SPEC\` §11.3, UNBLOCKED \`2026-12-24\` by \`FR-29\` in
+      // \`provident-electron@0.6.0\`): the Backspace-at-marker rule and the composition gate are DEFS on this array — data,
+      // re-authored on every paint, so the node's re-mint (D-63/D-60) re-binds them by construction and no listener has to be
+      // re-attached (which is why DR-8 ruled this home and not a raw \`addEventListener\`). The def NAMES are the editor module's
+      // actions; the stage still selects, authors, strips and styles nothing (N1/N2), and the composition pair is TWO defs
+      // because a def binds ONE event name.
       {
         type: 'div',
         css: { id: ID_MD_SURFACE, classes: ['md-doc', 'stage-body'], style: { display: renderedShown ? 'block' : 'none' } },
         props: { id: ID_MD_SURFACE, contenteditable: 'true' },
         content: '',
-        handlers: [{ name: 'editor-md-set', event: 'input' }],
+        handlers: [
+          { name: 'editor-md-set', event: 'input' },
+          { name: 'editor-md-marker-backspace', event: 'keydown' },
+          { name: 'editor-md-composition', event: 'compositionstart' },
+          { name: 'editor-md-composition', event: 'compositionend' },
+        ],
       },
       // **THE SOURCE ARM (W1)**: the raw markdown, a real textarea (so the host bridge passes its value), kept in sync by the
       // markdown module. It is authored on EVERY page — the display is what decides, never the presence of the node.
@@ -1234,7 +1245,10 @@ const manifest: AppModuleManifest = {
   // `textToHtml(doc.text)`, never the record's empty html) and `lines` counts the delivered document; the page is MEASURED
   // after every settle (`pageStanding`) and re-shown, bounded and named, when its forest landed outside it (D-60's class —
   // `foundation-requests/FR-25`). No tool, no event and no answer member changed.
-  version: '1.4.0',
+  // 1.5.0 — DR-8's two authored defs (2026-12-24, `SPEC` §11.3 UNBLOCKED by FR-29 in `provident-electron@0.6.0`): the
+  // `editor-md-surface` handler array gains the Backspace-at-marker def and the composition pair. Additive only: no tool, no
+  // event, no payload member, no route, and the stage still authors no document byte (N1/N2) and drives no retag (N3).
+  version: '1.5.0',
   // THE DEPENDENCY EDGE, AND WHY: an 'editor-set' emitted before the editors' subscription stands is a lost wire, and the
   // resolver orders a dependency BEFORE its dependent — so the two editors activate first. Admission also refuses the
   // stage when the mode routing has no target. '>=1' (not caret) keeps a major bump from refusing the WHOLE module.

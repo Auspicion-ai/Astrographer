@@ -83,7 +83,7 @@ defect, not a debug aid.
 | the **true `text/html` paste** (`MDL-AV-1`'s most direct route) | CDP has no paste; `execCommand('paste')` is untrusted and needs a clipboard grant; the repo's "paste path" is a selection replace carrying no flavour (SPEC §10.6) | `Browser.grantPermissions('clipboardReadWrite')` + `navigator.clipboard.write` of a `text/html` item + a real `Ctrl+V` proven to deliver a `paste` event in this Electron build |
 | the **real OS IME** composition gate (the mid-composition transform, `MDL-AV-2`'s cousin) | no input method is drivable from a page session; `Input.imeSetComposition` has **never** been invoked in this repo (§10.6) | a host-side input-method driver lands, **or** `imeSetComposition` is probed and `compositionstart`/`compositionend` are observed |
 
-**The IME hazard is v1's**: §11.3 rules the gate out, `input` fires during a composition, and a transform may run mid-composition. It
+**The IME hazard was v1's**: §11.3 ruled the gate out; ⟨**UNBLOCKED `2026-12-24`** the gate SHIPS (the two authored defs plus the paint-path guard) and `R2` drives it with a synthetic pair — **the real-OS-IME limb remains an accepted hazard with its trigger and is never a pass**.⟩ `input` fires during a composition, and a transform may run mid-composition. It
 is recorded as a hazard **with a trigger** (`docs/pending.md`, `LIVE-SYNTAX-COMPOSITION-GATE-BLOCKED-ON-FR-29`) and must never be
 written as a pass. Both exceptions belong to `BAT-`'s rows; this document only names them.
 
@@ -94,5 +94,4 @@ written as a pass. Both exceptions belong to `BAT-`'s rows; this document only n
   than the one it states.
 - **It cannot bound the browser's own editing.** A paste, a devtools mutation, or an extension can produce any DOM; the contract's
   answer is that **the DOM is never the truth** (`MDL-INV-4`) — it is a view that the next paint replaces from the model.
-- **It cannot see the event** (DR-8, `FR-29`): the two rules that would need it are out of v1 by ruling, so this surface has **no**
-  key-dependent behaviour to attack and **no** composition gate to bypass — that is a v1 property, not a hardening claim.
+- **It could not see the event** (DR-8, `FR-29`) ⟨**UNBLOCKED `2026-12-24`**: **it can now** (`domEventView`, appended last), so the surface HAS key-dependent behaviour and a composition gate to attack — `R2` rows the gate, `A5` rows the containment, and the residual attacks (a forged synthetic pair, a `preventDefault` on a hostile view) are the harness's own doors, not reachable from a page session.⟩

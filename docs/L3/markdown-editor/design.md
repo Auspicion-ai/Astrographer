@@ -373,6 +373,8 @@ structured record, so this component's contract is the **message's grammar**:
 | `paintRendered` / `retagBlocks` | `retag decl=declined block=<i> reason=<no-candidate\|unsafe\|caret\|count\|not-exact>` · `retag done blocks=<n>` ⟨`caret` added `2026-12-22` review pass: §4.4's inexpressible-caret decline, §11.11(a)⟩ | never per keystroke: a decline is logged **once** per `(block index, reason)` latch, so a steady-state surface cannot storm |
 | `announce` (both halves) | `live-disabled measured=<units> ceiling=<units> documentId=…` | on a transition into `'disabled'` only (`lastLive`). ⟨`2026-12-22` review pass, `XC-AV-1`⟩ This word is a **log token and nothing else** — never a `status`, never a `reason`, never the `live` member's value (that is `'disabled'`): the ceiling crossing is not a refusal, so no answer carries it (`interface.md` P3's note) |
 | `bindShortcuts` (D-127) | `chord-noop key=<b\|i>` | `execCommand` returned `false` — the **named** no-op (§6.2) |
+| ⟨**RECONCILED `2026-12-24`** (the DR-8 unit's documentation review; the two rows above are the as-filed census and are kept)⟩ `editor-md-marker-backspace` (`:1186`) and `editor-md-composition` (`:1211`) | `blank-over-content door=marker-backspace refusal=blank-over-content documentId=…` · `blank-over-content door=composition-end refusal=blank-over-content documentId=…` | the SAME artefact refusal as the surface door (`DR-15`/`D-117`), reached from the two new rule actions when their read would empty a document over a live model; the standing model is painted back. The `door=` token is a **field**, not `applyTo`'s argument (that set is unmoved) |
+| ⟨**RECONCILED `2026-12-24`**⟩ `setComposing` (`:936`) | `composition-stale: no compositionend arrived inside 8000 ms of a compositionstart; the transform gate re-opens` | the gate's ONE bound (§11.3): a `compositionstart` that never ends must not gate the operator's editor for ever. No `door=`, no document text, no run content |
 
 **Never logged:** the document text; any substring of it; the marker run's content (its **length** only); a link's `href`; the
 selection's or caret's surrounding characters; a stack trace; the whole payload. A refusal's answer body carries no such content
@@ -465,7 +467,7 @@ full vector table is `docs/L3/markdown-editor/attack-surface.md`. The rows are `
 
 - **`MDL-N21` — the undo stack across a surgical swap is UNVERIFIED, and the measurement is owed** ⟨`2026-12-22` review pass,
   §11.11(a)⟩. `interface.md` §7 carries the finding; this page states its design consequences: **no code is added for it** (no
-  `beforeinput` listener, no restoration shortcut — DR-8/§11.3 forbids the listener anyway), **no row claims it either way**, and
+  `beforeinput` listener, no restoration shortcut — ⟨**UNBLOCKED `2026-12-24`**: the `keydown` def now exists, but it is the marker rule only, so the undo measurement still owes its own row⟩), **no row claims it either way**, and
   `MDL-IT-6`'s `L` half asserts only the caret restore. When the measurement lands, its result may add a row and a sentence here; it may
   **not** be discharged by reading the browser's spec.
 - **`MDL-N8` — the ceiling is measured in code units, not bytes** (§5). Named, derived, and reported rather than silently restated

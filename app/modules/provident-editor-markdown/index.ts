@@ -906,6 +906,113 @@ const client = `function (ctx) {
       if (applied.status === 'applied') paintNow(surfaceOf(surfaces, current), caret);
     });
   }
+  // ═══ THE TWO DR-8 RULES (SPEC §11.3 — **UNBLOCKED \`2026-12-24\`**: \`FR-29\` is ADDRESSED in \`provident-electron@0.6.0\`, which
+  // this tree has ADOPTED) ═══════════════════════════════════════════════════════════════════════════════════════════════════
+  // **WHY THEY ARE ACTIONS AND NOT RAW LISTENERS.** DR-8's ruled home is an AUTHORED handler def on the stage's
+  // \`editor-md-surface\` (\`handlers: [{name, event}]\`): the def is DATA, so the surface's re-mint on every apply (D-63/D-60)
+  // re-binds it by construction — which is exactly what a hand-bound listener cannot promise (and why the pre-existing
+  // \`bindShortcuts\` has to re-attach and carry a re-entry marker). \`0.6.0\` is what makes that home able to SEE the event: the
+  // renderer appends a FROZEN VIEW as the LAST dispatch argument (\`domEventView\`, \`dist/renderer/renderer.js:8648-8667\`;
+  // value-first/view-last \`:8943-8945\`), carrying \`key\` \`:8653\`, \`isComposing\` \`:8655\` and a live \`preventDefault\` \`:8665\`.
+  // **The predicate slot (\`when\`, R2) did NOT land**, so a def still cannot inspect the caret through the view: the caret is read
+  // from THIS module's own surface — the node it paints — which is the same authority \`bindShortcuts\` already had.
+  var composing = false;
+  var composingTimer = null;
+  // **THE GATE'S ONE BOUND**: a \`compositionstart\` with no \`compositionend\` is a stale pair (a crashed IME, or a synthetic
+  // probe whose end never came), and it must not gate the operator's editor for ever. The bound is named, it logs, it re-opens.
+  var COMPOSING_BOUND_MS = 8000;
+  function setComposing(on) {
+    composing = on === true;
+    if (composingTimer !== null) {
+      try { clearTimeout(composingTimer); } catch (error) { /* no timer */ }
+      composingTimer = null;
+    }
+    if (composing !== true) return;
+    try {
+      composingTimer = setTimeout(function () {
+        composingTimer = null;
+        if (composing !== true) return;
+        composing = false;
+        ctx.log('composition-stale', 'composition-stale: no compositionend arrived inside ' + String(COMPOSING_BOUND_MS) + ' ms of a compositionstart; the transform gate re-opens');
+      }, COMPOSING_BOUND_MS);
+    } catch (error) { /* no timer: the next compositionend clears the flag */ }
+  }
+  // THE LAST ARGUMENT IS THE VIEW (R1's append form): a value-bearing control keeps its value at index 0, so the view is taken
+  // from the END and recognised by its own \`type\` member — never by position alone.
+  function viewOf(args) {
+    if (!args || args.length < 2) return null;
+    var last = args[args.length - 1];
+    if (last === null || typeof last !== 'object') return null;
+    if (typeof last.type !== 'string') return null;
+    return last;
+  }
+  // **THE INPUT GATE**: an \`input\` that arrives inside a composition must NOT transform the model. **THE FLAG DOMINATES** — that is
+  // the ruled window (\`compositionstart\`..\`compositionend\`), and it is why the browser's own \`isComposing\` cannot be the release
+  // here: an \`input\` mid-pair may report \`false\` (the synthetic pair below does exactly that), and \`Enter\` that COMMITS a
+  // composition fires its \`keydown\` BEFORE \`compositionend\` (DR-2's own note). \`isComposing === true\` is belt-and-braces for an
+  // IME whose \`compositionstart\` never reached us; the ONE release is \`compositionend\` (or \`setComposing\`'s named bound).
+  function gatedInput(view) {
+    if (view !== null && view.isComposing === true) return true;
+    return composing === true;
+  }
+  // **THE KEY GATE (DR-2's own note, SPEC §10.2)**: \`Enter\` that COMMITS a composition fires its \`keydown\` BEFORE
+  // \`compositionend\`, so the flag alone is not enough on the key path — the view's own member is read beside it.
+  function gatedKey(view) {
+    return composing === true || (view !== null && view.isComposing === true);
+  }
+  // THE BLOCK THE COLLAPSED CARET SITS IN — and only when it is a DIRECT child of the surface: §11.1's ancestry veto (a line
+  // inside PRE/LI/BLOCKQUOTE/UL/OL never retags in v1) is what keeps this rule off those lines too.
+  function blockAtCaret(node) {
+    if (typeof document === 'undefined' || typeof window === 'undefined' || !node) return null;
+    if (typeof window.getSelection !== 'function') return null;
+    var selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed !== true) return null;
+    var range = selection.getRangeAt(0);
+    if (!node.contains(range.startContainer)) return null;
+    var block = range.startContainer;
+    while (block && block.parentNode !== node) block = block.parentNode;
+    if (!block) return null;
+    // **THE CARET MUST BE AT THE BLOCK'S TEXT START**: nothing of the block precedes it. Measured over the block's own text, so a
+    // run the browser split across nodes still reads as one prefix.
+    var pre = document.createRange();
+    pre.selectNodeContents(block);
+    pre.setEnd(range.startContainer, range.startOffset);
+    if (pre.toString() !== '') return null;
+    return block;
+  }
+  // THE MARKER RUN OF A BLOCK'S TEXT — the FROZEN predicate (\`MARKER_RUN\`, SPEC §11.12: one to six '#' plus separator spaces),
+  // so blankness, the heading transform (§11.2) and this rule read the run the same way.
+  function markerRunOf(text) {
+    var matched = MARKER_RUN.exec(String(text === null || text === undefined ? '' : text));
+    return matched === null ? '' : matched[0];
+  }
+  // THE BLOCK'S TEXT START AS A SURFACE OFFSET (the caret lands where the run was taken from).
+  function blockStartOffset(node, block) {
+    var pre = document.createRange();
+    pre.selectNodeContents(node);
+    pre.setEndBefore(block);
+    return pre.toString().length;
+  }
+  // DELETE n CHARACTERS FROM THE START OF A BLOCK'S TEXT, across text nodes: a run the browser split is still removed WHOLE.
+  // (When the marker span of DR-1 ships, this is the same single rule — the run is text, so deleting it IS the operator's edit.)
+  function dropLeadingText(block, count) {
+    var remaining = count;
+    var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
+    var text;
+    while (remaining > 0 && (text = walker.nextNode())) {
+      var take = Math.min(remaining, text.length);
+      text.deleteData(0, take);
+      remaining = remaining - take;
+    }
+    return remaining === 0;
+  }
+  // THE MODEL CARET AT A BLOCK START: the surface offset maps into the model marker-blind (\`modelCaretOf\`), then the block
+  // SEPARATORS are skipped — the serializer joins blocks with TWO newlines, and the caret belongs at the start of the TEXT.
+  function modelCaretAtBlockStart(text, domOffset) {
+    var caret = modelCaretOf(text, domOffset);
+    while (caret < text.length && text.charAt(caret) === NL) caret = caret + 1;
+    return caret;
+  }
   // A PAINT IS MEASURED AGAINST THE DOM, NOT THE MODEL (the html editor's rule): an apply that changes nothing still has to
   // put the document back when the page's own apply has just replaced the node with an empty one. Under a LIVE CARET the
   // operator's DOM is already the model (it is where the model came from), so a focused surface whose html serializes back to
@@ -934,6 +1041,10 @@ const client = `function (ctx) {
   // alternative is a blank document, which is the failure this unit exists to remove.
   function paintAll(held, prefer) {
     if (typeof document === 'undefined') return 'missing';
+    // **NO PAINT INSIDE A COMPOSITION EITHER** (SPEC §11.3's window, and §4's rule: *a transform must never fire mid-composition*):
+    // the host re-delivers the model on every render turn, so a paint here would write the PRE-composition model over the text the
+    // IME is still composing. The DOM is the IME's until \`compositionend\`, and the composition action flushes it then.
+    if (composing === true) return 'clean';
     var rendered = renderedNode();
     var source = sourceNode();
     if (!rendered && !source) return 'missing';
@@ -1005,6 +1116,10 @@ const client = `function (ctx) {
   // synthetic \`provident.dispatch\` passes the html directly (the shell's own rich surface takes the same arm). Either way the
   // html is SERIALIZED to markdown, so the model never holds anything but the source of truth.
   ctx.action('editor-md-set', function (context, value) {
+    // **NO TRANSFORM INSIDE A COMPOSITION** (SPEC §11.3's second observable, now IMPLEMENTABLE: \`FR-29\` ADDRESSED in \`0.6.0\`):
+    // the gate is read from the event view the host appends (\`isComposing\`) and from the def-set flag, and the DOM is left to
+    // the IME until \`compositionend\` flushes it — so a composed run is never transformed mid-flight AND never lost.
+    if (gatedInput(viewOf(arguments)) === true) return { status: 'deferred', reason: 'composing' };
     var html = null;
     if (typeof value === 'string') html = value;
     else {
@@ -1033,6 +1148,73 @@ const client = `function (ctx) {
     // scroll — read here, from the node this module owns, and reported on 'editor-changed'.
     return apply({ documentId: current, text: text, caret: liveCaret('rendered'), scroll: liveScroll() });
   });
+  // **THE BACKSPACE-AT-MARKER RULE** (SPEC §11.3's first observable, verbatim: *one Backspace with the caret at a block's text
+  // start removes the whole marker run and reverts the block*). Authored def: \`{name:'editor-md-marker-backspace', event:'keydown'}\`
+  // on the stage's \`editor-md-surface\`. The run is deleted WHERE IT LIVES — as DOM text (the operator typed \`# \`) the deletion is
+  // the operator's own edit; as a heading (\`flushHeading\` derives \`# \` from the ELEMENT, DR-1's shipped rule) the revert to \`<p>\`
+  // IS the deletion. \`preventDefault\` is called ONLY when the rule acts, so every ordinary Backspace keeps the browser's default;
+  // and the model write goes through the SAME \`apply\` every door uses, so **the paint path derives the block tag — this rule never
+  // drives the retag** (DR-2's trigger stays where §11.1 put it).
+  ctx.action('editor-md-marker-backspace', function (context) {
+    var view = viewOf(arguments);
+    if (view === null || view.key !== 'Backspace') return { status: 'ignored', reason: 'not-backspace' };
+    if (gatedKey(view) === true) return { status: 'ignored', reason: 'composing' };
+    if (current === '') return { status: 'refused', reason: 'no-document' };
+    var node = renderedNode();
+    if (!node) return { status: 'refused', reason: 'surface-unavailable' };
+    var block = blockAtCaret(node);
+    if (!block) return { status: 'ignored', reason: 'not-at-block-start' };
+    var run = markerRunOf(block.textContent);
+    var tag = String(block.tagName === undefined || block.tagName === null ? '' : block.tagName).toUpperCase();
+    if (run === '' && HEADING_TAGS[tag] !== 1) return { status: 'ignored', reason: 'no-marker-run' };
+    // THE RULE ACTS, so the browser's own Backspace is CANCELLED: at a block's text start that default is a MERGE into the
+    // previous block, which would take the line with it.
+    if (typeof view.preventDefault === 'function') view.preventDefault();
+    var held = surfaceOf(surfaces, current);
+    var start = blockStartOffset(node, block);
+    if (run !== '') dropLeadingText(block, run.length);
+    else {
+      // THE RUN IS THE TAG: a heading's own \`# \` is what the serializer derives, so reverting the block removes it.
+      var paragraph = document.createElement('p');
+      while (block.firstChild) paragraph.appendChild(block.firstChild);
+      node.replaceChild(paragraph, block);
+    }
+    var text = serializeHtml(String(node.innerHTML));
+    // THE SAME ARTEFACT REFUSAL AS THE RENDERED DOOR (DR-15/D-117): this rule is a rendered-surface read, so it may not empty a
+    // document over a live model — the standing model is painted back instead.
+    if (isBlankDocument(text) && isBlankDocument(held.text) === false) {
+      ctx.log('blank-over-content', 'blank-over-content door=marker-backspace refusal=blank-over-content documentId=' + current + ': the marker run was the whole document over ' + String(held.text.length) + ' characters of model; the standing model is painted back');
+      paintNow(held, held.caret);
+      return { status: 'refused', reason: 'blank-over-content', documentId: current };
+    }
+    if (document.activeElement === node) setRichCaret(node, start);
+    var applied = apply({ documentId: current, text: text, caret: modelCaretAtBlockStart(text, start), scroll: liveScroll() });
+    return { status: applied.status, reason: 'marker-run-removed', documentId: current };
+  });
+  // **THE COMPOSITION GATE** (SPEC §11.3's second observable: *no transform runs between \`compositionstart\` and
+  // \`compositionend\`*). ONE action, TWO authored defs: the DOM delivers a composition as a PAIR and a def binds ONE event name, so
+  // \`{name:'editor-md-composition', event:'compositionstart'}\` sets the flag and \`… event:'compositionend'\` clears it AND lands the
+  // DEFERRED transform — which is why a composed run is neither transformed mid-flight nor dropped. **The real OS IME is a separate
+  // PARKED row** (\`docs/pending.md\`): a synthetic \`CompositionEvent\` pair drives this rule, and a proxy is never a pass for it.
+  ctx.action('editor-md-composition', function (context) {
+    var view = viewOf(arguments);
+    if (view === null) return { status: 'refused', reason: 'view-required' };
+    if (view.type === 'compositionstart') { setComposing(true); return { status: 'applied', composing: true }; }
+    if (view.type !== 'compositionend') return { status: 'ignored', reason: 'not-a-composition' };
+    setComposing(false);
+    if (current === '') return { status: 'refused', reason: 'no-document' };
+    var node = renderedNode();
+    if (!node) return { status: 'refused', reason: 'surface-unavailable' };
+    var text = serializeHtml(String(node.innerHTML));
+    var held = surfaceOf(surfaces, current);
+    if (isBlankDocument(text) && isBlankDocument(held.text) === false) {
+      ctx.log('blank-over-content', 'blank-over-content door=composition-end refusal=blank-over-content documentId=' + current + ': the composition ended on a blank read over ' + String(held.text.length) + ' characters of model; the standing model is painted back');
+      paintNow(held, held.caret);
+      return { status: 'refused', reason: 'blank-over-content', documentId: current };
+    }
+    var applied = apply({ documentId: current, text: text, caret: liveCaret('rendered'), scroll: liveScroll() });
+    return { status: applied.status, composing: false, documentId: current };
+  });
   // **THE SOURCE ARM'S ACTION** (\`editor-md-source-set\`): a textarea DOES pass its value (the host bridge's rule), and the
   // value is already markdown — applied as-is, then painted into both arms so a toggle back shows the edits rendered.
   ctx.action('editor-md-source-set', function (context, value) {
@@ -1049,7 +1231,11 @@ const client = `function (ctx) {
 
 const manifest: AppModuleManifest = {
   name: 'provident-editor-markdown',
-  version: '1.1.1',
+  // 1.2.0 — the two DR-8 rules as ACTIONS (2026-12-24, `SPEC` §11.3 UNBLOCKED by FR-29 in `provident-electron@0.6.0`):
+  // `editor-md-marker-backspace` (the keydown def's body — reads `view.key`, cancels the default, deletes the run where it lives)
+  // and `editor-md-composition` (the compositionstart/end pair's body — gates the transform and lands it at the end). Additive:
+  // the `input` def, its gate and every refusal word are unchanged (`editor-md-set` gains one deferred answer, `composing`).
+  version: '1.2.0',
   capabilities: {
     // THE VIEW MODULE'S WHOLE DECLARATION SET: a panes-less surface (the stage hosts it from U2 on), its two tools and
     // their public aliases. \`panes: []\` is declared rather than implied, so the census row says "no chrome" out loud.
