@@ -286,6 +286,19 @@ hits for `rotate-capability-key` — so every `0.6.0` citation below is a readin
 `/tmp/opencode/pack060/package/`** (sha256 `92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, 27 entries, `gitHead`
 `e13be2f0`, published `2026-12-24T01:17:19Z`), never of the installed tree. **Nothing here is a run** (§8.4).
 
+> **⟨RE-READ `2026-12-24` — THE INSTALLED PACKAGE IS NOW `0.6.0`; the provenance clause above is the closing's and is kept as filed.⟩**
+> `0.6.0` is **ADOPTED** from the **published package** (pack sha256 `92f65a68…d2b57933`, **27 entries, 1,795,588 B**, `gitHead`
+> `e13be2f0`; the tree at that commit packs to **9 entries** only because `dist/` is gitignored — **structural**, and the only text
+> delta is the post-publish pointer commit **CH-362 `cd0a4177`**, README only). `app/package.json` `^0.6.0`, installed `0.6.0`,
+> `npm run deploy` from the published package, the composed bundle reporting `0.6.0` at `app/runtime/main/main.mjs:34272`
+> (byte-identical to the installed `dist/main/main.mjs`, sha256 `9b945068…62df4`), `typecheck` clean, profile reset, and the
+> **double gate twice**: `1923 s` / `1650 s`, **18 legs, 17 green both** — `verify` **893/893**, `auth` **22/22**, `template`
+> **15/15**, `display-1`/`display-2` **30/30**, `check` **1158 exit 0**, Unit 0 **42/42**, `rich` **226/226 twice** after the
+> one-field settle fix (`777 s` / `511 s`, `GATE: EVERY SELECTED LEG PASSED`, zero `FAIL`, `did not settle` **0** per log). **So
+> `rotate-capability-key` now HITS in the installed tree**, the addresses in §8.2 are the installed tree's own, and the five
+> `main.mjs` shifts remain **non-uniform** (`+476`/`+528`/`+533`/`+493`/`+481`) — **no constant.** §8.4's rows were then DRIVEN as
+> far as this app allows: see the annotation there.
+
 ### 8.1 The published answer — §3(a), one operator action, named
 
 `node_modules/provident-electron/docs/guides/services.md:195-197`, in full:
@@ -337,6 +350,9 @@ published) and **not** (c) (the frames are not reserved).
 **No row below was executed, and none may be reported as a pass on the strength of this section.** What changed is precisely and only
 that the rows are **reachable**: before `0.6.0` they were unmeetable by any harness (§2.1's dead end), and now the trigger exists.
 
+> **⟨RE-READ `2026-12-24` — THE TRIGGER HAS NOW BEEN DRIVEN ON THE ASSEMBLED APP, AND B1–B3 ARE PARKED WITH THE REASON MEASURED.
+> See §8.7.⟩** Nothing in this section's rows is weakened by that: **B1/B2/B3 are still UNRUN and are NOT passes.**
+
 - **B1 — a consumer can rotate a ring and see the NEXT request verify under the NEW kid — DRIVABLE.** Drive the panel member
   (`renderer.js:22472`) or the IPC (`main.mjs:57650`); the bridge's frame log then receives `provisionKey` for a kid it has not seen
   (`:41334-41341`), and the next capability carries it (`ring.issue` `:40285-40286`).
@@ -372,8 +388,44 @@ by hand.
 **`D-132` is FIXED UPSTREAM (`0.6.0`, FR-31)** — `app/DEFECTS.md` carries the re-take, and its status is no longer `OPEN / UPSTREAM`.
 **The bridge unit's rotation half is UNBLOCKED** (`docs/specs/unit-service-bridge-capability.md`, whose Status carried `BLOCKED ON
 D-132`), with the caveat §8.4 states plainly: **unblocked is not verified** — B1–B3 remain ours to run, and this filing ran none of them.
+⟨**RE-READ `2026-12-24`**: §8.7 is the run — **the trigger was driven and B1–B3 are PARKED with the reason measured**, so the caveat
+stands with a reading behind it: `unblocked` here is `unblocked IN THIS APP'S STRUCTURE` (no capability-mode service to rotate), not
+`verified`.⟩
 FR-30's acceptance row **A2** (*"a rotation takes effect on the NEXT request"*) moves from **NO** to **drivable**, and stays a reading
 until the bridge exists to measure it.
 
 **Nothing in `node_modules/provident-electron/` and nothing in `../Provident-Electron/` was touched.** No module, test or script was
 edited by this closing; the installed package remains **`0.5.1`**.
+⟨**RE-READ `2026-12-24`**: the installed package is **`0.6.0`** — adopted from the published pack and gated twice (`1923 s`/`1650 s`,
+18 legs, 17 green both). **This closing still touched nothing in `node_modules/` and nothing upstream**; only the ADOPTION did, and it
+installed from the published package.⟩
+
+### 8.7 THE TRIGGER WAS DRIVEN ON THE ASSEMBLED APP — `2026-12-24` (B1–B3 PARKED, with the reason measured)
+
+**Written after the adoption, by a pass that is not the closing's.** `app/scripts/verify-acceptance-060.mjs` boots the deployed app
+(disposable profile, per-run bearer, CDP + the app's HTTP MCP) and drives the trigger the way the panel member's body does.
+**Layer: APP / assembled. Exit code: 0** (the driven rows passed; the five undrivable rows printed PARK — **a park is never a pass**).
+
+| reading | value |
+| --- | --- |
+| `window.provident.services.status()` | **two** rows: `astrographer-gnosis.gnosis` (`mode:"local"`, `state:"stopped"`, `approval:"disabled"`, direct spawn) and `astrographer-retrieval.gnosis` (`mode:"remote"`, `state:"ready"`, `approval:"approved"`) |
+| **rows carrying a `capability` record** | **0** — so the panel's capability block (and its Rotate control) is **not authored at all**: `...row.capability === void 0 ? [] : [...]`, `renderer.js:22437` |
+| the panel, opened by `window.provident.auth.openAdmin()` | `#auth-admin-host` present, `data-open:"true"`, **`auth-admin-cap-rotate-*` controls 0**, `auth-admin-cap-provision-*` controls 0 — the section the release adds renders for a service with an approved policy, and none of ours has one |
+| **the trigger, driven** (`window.provident.services.capability({service:'gnosis', action:'rotate-capability-key'})` — the exact call at `renderer.js:22323`) | **`{"status":"refused","reason":"capability-control-unavailable","message":"runtime-unavailable"}`** |
+| why (the code path, re-read on the installed `0.6.0`) | `rotateCapabilityKey` returns `runtime-unavailable` when `RUNTIMES.get(service)` misses (`main.mjs:41375-41379`); `RUNTIMES` is populated only for `auth:'host-capability'` clients (`:41171-41186`); **no service of this app declares that mode** — the gnosis declaration is a DIRECT SPAWN with a `capture` credential (`app/modules/astrographer-gnosis/index.ts:3132-3170`) |
+
+**So: the trigger EXISTS and ANSWERS (the release's new member is present and refused, not missing) — and this app has nothing for it
+to rotate.** B1's measurement is *this bridge's* frame log; there is no bridge, no ring, and **no kid on any request's path** (the
+engine door is authenticated by the captured transport token). Recorded as:
+
+- **B1 — PARKED.** Trigger: the production bridge unit (`docs/specs/unit-service-bridge-capability.md`) declares capability mode +
+  a control channel; B1 is then the first two kid readings of that bridge's log.
+- **B2 — PARKED, on two counts.** The same one as B1, **plus** the row's own timing fact: the retire is host-scheduled at
+  `REVOCATION_RETENTION_MS` = **330 000 ms** (`main.mjs:41349-41355`), so a driven B2 needs a bound **above 330 s** plus the retire
+  ack. This leg's whole bound is 420 s and it would be spent on one row — **the window outlasted the bound is stated, not assumed
+  away**.
+- **B3 — PARKED.** There is no kid to census: the app's engine path carries the captured transport token, not a ring-signed
+  capability, so *"the kid in every token is constant"* has no token to read.
+
+**Reproduce:** `node app/scripts/verify-acceptance-060.mjs`. **Run twice on this commit: the same two `services.status()` rows, the same
+**0** capability rows, the same **0** `auth-admin-cap-rotate-*` controls, and the same refusal verbatim — exit 0 both.**

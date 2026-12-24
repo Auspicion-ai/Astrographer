@@ -1,4 +1,21 @@
-## HUNDRED-AND-SIXTY-SECOND UPDATE — **`provident-electron@0.6.0` is PUBLISHED and NOT YET ADOPTED: a feature minor (`GET /mcp/stream` + `provident.stream` + the adjacent-FR batch) whose tarball CLOSES FR-29 (authored handlers see their DOM event, form R1) and FR-31 (the rotation trigger, operator path), leaves FR-30 at 5 of 6 + PARTIAL, FR-26 at PARTIAL and FR-25 at PARTIAL — over-claimed by the shipped guide and corrected one commit later; every `main.mjs` citation moved by a DIFFERENT amount (+476 / +528 / +533 / +493 / +481), so no constant; and `D-130`/`D-133` are untouched, so the instrument unit still stands** (2026-12-24)
+## HUNDRED-AND-SIXTY-SECOND UPDATE ⟨**kept as filed — the release was ADOPTED later the same day; the RE-HEADLINE below carries the readings**⟩ — **`provident-electron@0.6.0` is PUBLISHED and NOT YET ADOPTED: a feature minor (`GET /mcp/stream` + `provident.stream` + the adjacent-FR batch) whose tarball CLOSES FR-29 (authored handlers see their DOM event, form R1) and FR-31 (the rotation trigger, operator path), leaves FR-30 at 5 of 6 + PARTIAL, FR-26 at PARTIAL and FR-25 at PARTIAL — over-claimed by the shipped guide and corrected one commit later; every `main.mjs` citation moved by a DIFFERENT amount (+476 / +528 / +533 / +493 / +481), so no constant; and `D-130`/`D-133` are untouched, so the instrument unit still stands** (2026-12-24)
+
+> **⟨RE-HEADLINE `2026-12-24` — THE ADOPTION LANDED; THE TITLE ABOVE IS THIS ENTRY'S, AND IT IS KEPT AS FILED (`RCA-8(c)`).⟩**
+> **`provident-electron@0.6.0` is now ADOPTED AND GATED**, so *"NOT YET ADOPTED"* and *"the instrument unit still stands"* are this
+> entry's state on the day it was written, not today's. The readings, verbatim: **the pack** sha256
+> `92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, **27 entries**, **1,795,588 B**, `gitHead` `e13be2f0`;
+> **the tree at that commit packs to 9 entries because `dist/` is gitignored** — **STRUCTURAL**, not a delta — and the only text delta
+> is the post-publish pointer commit **CH-362 `cd0a4177`** (README only); `app/package.json` bumped **`^0.6.0`**, **installed `0.6.0`**,
+> **`npm run deploy` ran from the published package**, the composed bundle reports **`0.6.0` at `app/runtime/main/main.mjs:34272`**,
+> **`npm run typecheck` clean**, profile **reset**; the **double gate** ran twice — **`1923 s`** / **`1650 s`**, **18 legs, 17 green in
+> BOTH** (`verify` **893/893**, `auth` **22/22**, `template` **15/15**, `display-1`/`display-2` **30/30** each, `check` **1158 exit 0**,
+> Unit 0 **42/42**, and **`rich` 226/226 twice** after the one-field settle fix — **`777 s`** / **`511 s`**, `GATE: EVERY SELECTED LEG
+> PASSED`, zero `FAIL`, `did not settle` **0** per log); and **the citations still moved NON-UNIFORMLY** —
+> `+476`/`+528`/`+533`/`+493`/`+481`, **no constant**, every address re-read (all five re-read against the installed tree for this
+> pass and unchanged). **`D-133`'s five `rich` rows are GREEN twice under the instrument fix**, so the instrument unit this title
+> says "still stands" is the unit that LANDED. **`FR-29` A4 was then RUN** on the assembled app (green, both halves); **`FR-31`'s
+> trigger was driven** (refused `capability-control-unavailable` — no capability-mode service here), and **B1–B3 are PARKED with
+> their trigger**, never passed.
 
 **THE PASS — READ THIS FIRST, IT IS A READING AND NOT AN ADOPTION.** This entry records a **published release** read from its tarball. **The
 installed package is still `provident-electron@0.5.1`** (`app/node_modules/provident-electron/package.json:3`, and it answers **zero**
@@ -7,6 +24,13 @@ built or run:** no `npm i`, no `npm run deploy`, no `npm run typecheck`, no rese
 only writes this pass makes to the tree are the ten documents listed at the end. **So every figure below is a reading of an artefact
 that is not the deployed one, and no APP/assembled claim is made anywhere in this entry** (`RCA-12`: this is
 **`[PACK-READ]`** — a published artefact's text and bytes, not a running app).
+
+> **⟨RE-READ `2026-12-24` — EVERY CLAUSE OF THE PARAGRAPH ABOVE IS THE NOT-ADOPTED PASS'S, AND EACH ONE HAS SINCE MOVED (`RCA-8(c)`
+> keeps them visible).⟩** The installed package **is** `0.6.0` and **both** strings hit (`domEventView` `dist/renderer/renderer.js:8648`;
+> `rotate-capability-key` `dist/main/main.mjs:57650`); `npm run deploy`, `npm run typecheck` and the **double gate** all ran; the
+> composed bundle reports `0.6.0` at `app/runtime/main/main.mjs:34272`; and **one battery leg WAS run** —
+> `app/scripts/verify-acceptance-060.mjs` (FR-29 A4 green on the assembled app; FR-31's trigger driven and refused). **What does NOT
+> move: this ENTRY is still a `[PACK-READ]` of the publication, and its FR verdicts stand on the citations they carry.**
 
 **THE PROVENANCE, and where each figure was read.**
 
@@ -161,6 +185,11 @@ reachable (the client handle's `revoke: (subject, reason) => revokeRuntime(servi
 revokes an ended session's subject), published at `:310-313`. The two separating readings are in the entry: **(i)** a caller
 of `rotateRuntime` anywhere in `dist/`; **(ii)** a panel/IPC member that provisions a **ring kid**. **This app does not patch it** — it is
 upstream's, and the bridge unit's rotation half is now `BLOCKED ON D-132` while the rest of the unit is `READY TO DESIGN`.
+⟨**RE-READ `2026-12-24`**: the rotation half is **`FIXED UPSTREAM (0.6.0, FR-31) — acceptance B1–B3 OURS`**; `D-132` is no longer
+`OPEN / UPSTREAM`, `0.6.0` is **ADOPTED** (installed `0.6.0`, composed at `app/runtime/main/main.mjs:34272`, double gate twice —
+`1923 s`/`1650 s`, 18 legs, 17 green both), and the trigger was **driven** on the assembled app (refused
+`capability-control-unavailable`: no capability-mode service here), so **B1–B3 are PARKED with their trigger, never passed**
+(`app/foundation-requests/FR-31-capability-rotation-trigger.md` §8.7).⟩
 
 **THE SHIPPED README WAS STALE AT PUBLISH TIME — `0.5.0`'s class, one release on.** The tarball's `README.md` reads *"the current release
 is **`0.5.0`** (published `2026-12-23T07:49:19Z`)"* (`:61`) and *"**The tree carries `0.5.1` (prepared, unpublished)**"* (`:127`), both

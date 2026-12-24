@@ -10,6 +10,15 @@ this filing's source — and **every** consumer of the `auth:'host-capability'` 
 **Priority:** **P1** — the model publishes a request side (a closed `capability:{audience,scope,keyIdRef}` request, an operator
 snapshot, a per-call token) whose **only** consumer is a verifier nobody can write from the documentation. Until this lands the mode
 is declarable and un-consumable, and this app's bridge unit is **BLOCKED-ON-UPSTREAM**.
+⟨**RE-READ `2026-12-24` — THIS FILING'S ASKS LANDED AND THE INSTALLED PACKAGE IS NOW `0.6.0`.** `BLOCKED-ON-UPSTREAM` is the
+FILING's state, not today's: (a)–(f) are answered from the published guides (five of six ADDRESSED in `0.5.1`, the sixth — rotation —
+ADDRESSED as a runtime in `0.6.0`, PARTIAL only in that the trigger is published on `services.md:195-197` and not on
+`capability-bridge.md` §6.3). `0.6.0` was ADOPTED from the published pack (sha256
+`92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, 27 entries, 1,795,588 B, `gitHead` `e13be2f0`; installed
+`0.6.0`; composed at `app/runtime/main/main.mjs:34272`; double gate `1923 s`/`1650 s`, 18 legs, 17 green both), so the guide
+citations in this file are the installed tree's too. **What is NOT closed here: the CONSUMER — the bridge unit is still not built,
+`D-116` still live on our path, and its rotation half's acceptance rows B1–B3 are OURS and UNRUN** (driven as far as this app allows
+`2026-12-24`: the trigger answers `capability-control-unavailable` because no service here declares capability mode — FR-31 §8.7).⟩
 
 ## Citation convention (read this before the tables)
 
@@ -255,6 +264,9 @@ Rows A1–A3 are the architect's, and each is **testable without reading the bun
   declaration changes, and **`D-116` remains live** on this path (a manifest `capture` the operator cannot redirect). The unit's spec
   is `docs/specs/unit-service-bridge-capability.md` (**Status: `BLOCKED-ON-UPSTREAM (FR-30)`**); its rows (`SB-U-*`, `SB-A-*`,
   `SB-L-*`) are authored and unrun.
+  ⟨**RE-READ `2026-12-24`**: that Status is the filing's; the spec now reads **`UNBLOCKED`** on both halves, with the rotation half
+  annotated **`FIXED UPSTREAM (0.6.0, FR-31) — acceptance B1–B3 OURS`**. Its rows are still **authored and unrun**, and the
+  `0.6.0` acceptance leg ran only what this app can reach (FR-29 A4 green; B1–B3 parked — FR-31 §8.7).⟩
 - **A version-pinned bundle reading is NOT the alternative.** `docs/specs/unit-service-bridge-capability.md` §9.1/§11 PAD-2 records
   the option and refuses it without an explicit architect ruling: implementing an unpublished format means every patch release can
   break the bridge silently, and the consumer would hold a second authority over a value the host owns.

@@ -408,6 +408,10 @@ export const BATTERY_CAPABILITIES = Object.freeze({
   'verify-display': { transport: 'http', dom: 'cdp', guard: 'child' },
   'verify-rich': { transport: 'http', dom: 'cdp', guard: 'child' },
   'verify-boot-open': { transport: 'http', dom: 'cdp', guard: 'child' },
+  // **THE 0.6.0 ACCEPTANCE LEGS** (`2026-12-24`): the rows FR-29 §8.3 / FR-31 §8.4 filed as READINGS are driven on the
+  // ASSEMBLED app — an HTTP transport, a real CDP gesture on the authored textarea (and a call-frame read in the renderer),
+  // and an app this battery owns (it spawns, and `stopApp` proves it gone). APP-level (`RCA-12`), never envelope.
+  'verify-acceptance-060': { transport: 'http', dom: 'cdp', guard: 'child' },
 })
 const CAPABILITY_VOCABULARY = {
   transport: new Set(['stdio', 'http']),

@@ -92,6 +92,18 @@ citation in this section is a reading of the **published tarball's extraction at
 tree. The publication record is `../Provident-Electron/strata/records/foundation-060-publication.md` (27 files / 1,795,588 packed /
 `gitHead` `e13be2f0`, published `2026-12-24T01:17:19Z`). **Nothing in this section is a run** — see §8.3.
 
+> **⟨RE-READ `2026-12-24` — THE INSTALLED PACKAGE IS NOW `0.6.0`, AND §8.3 IS NO LONGER ALL-UNRUN.⟩** The paragraph above is the
+> closing's own provenance and is kept as filed (`RCA-8(c)`); **it is no longer true of `node_modules`.** `0.6.0` is **ADOPTED**:
+> installed `0.6.0` (`app/package.json` `^0.6.0`), deployed from the **published package** (same pack sha256
+> `92f65a68…d2b57933`, 27 entries, 1,795,588 B, `gitHead` `e13be2f0`), the composed bundle reporting `0.6.0` at
+> `app/runtime/main/main.mjs:34272`, `typecheck` clean, profile reset, and the **double gate** run twice (`1923 s` / `1650 s`, 18 legs,
+> 17 green both — `verify` **893/893**, `auth` **22/22**, `template` **15/15**, `display-1`/`display-2` **30/30**, `check` **1158 exit 0**,
+> Unit 0 **42/42**, `rich` **226/226 twice** after the one-field settle fix, `777 s` / `511 s`, `GATE: EVERY SELECTED LEG PASSED`, zero
+> `FAIL`, `did not settle` **0** per log). **So the two strings this paragraph names now HIT** — `domEventView` at
+> `node_modules/provident-electron/dist/renderer/renderer.js:8648` and the dispatch pair at `:8943-8945`, character-identical to the
+> tarball's. **The sections below are unchanged and every address in them is `0.6.0`'s either way** (the tarball and the installed
+> `dist/` agree); **what changed is that §8.3's rows are now runnable, and one of them WAS run — see §8.6.**
+
 ### 8.1 What the release publishes
 
 `node_modules/provident-electron/docs/guides/modules.md:667-670` — the module author's guide, under §5, in full:
@@ -123,6 +135,10 @@ from `type` `:8652` — no dedicated composition class was added.
 ### 8.3 The acceptance rows — a READING of the shipped code, not a run
 
 **No row below was executed.** Each says what the code does; the run is ours and is owed.
+⟨**RE-READ `2026-12-24`**: true of this closing; **A4 was executed afterwards** on the assembled app
+(`app/scripts/verify-acceptance-060.mjs`) — §8.6 carries its reading. **A1 and A5 are still unrun**, and the measured reason they
+cannot be driven yet is that this app authors **no** `keydown` def (and no authored body the operator surface can make throw) —
+**a park with its trigger, never a pass.** A2 remains unrun.⟩
 
 - **A1 — an authored `keydown` def whose body reads `event.key` dispatches on `Enter` and not on `Escape`, and `preventDefault()` stops
   the default — **SATISFIABLE, by reading.** The body's last argument is the frozen view with `key` `:8653` and a live-cancelling
@@ -158,3 +174,37 @@ plus the live rows behind them — is **owed, not done** (this pass writes no mo
 
 **Nothing in `node_modules/provident-electron/` and nothing in `../Provident-Electron/` was touched.** The package is **not** installed at
 `0.6.0` — this closing is a reading of the published tarball, and the addresses above are `0.6.0`'s, not the installed tree's.
+⟨**RE-READ `2026-12-24`**: the package **IS** installed at `0.6.0` now (adopted from the published pack, same sha256; deployed,
+typechecked, profiled-reset and gated twice — the readings are in the head of §8). **The addresses above need no repoint**: the
+installed `dist/renderer/renderer.js` carries `domEventView` at `:8648` and the value-first/view-last pair at `:8943-8945`,
+character-identical to the tarball's. The `../Provident-Electron/` half stands — nothing upstream was touched.⟩
+
+### 8.6 A4 WAS RUN — `2026-12-24`, on the ASSEMBLED app (`RCA-12`: APP, not envelope)
+
+**Written after the adoption, by a pass that is not the closing's.** `app/scripts/verify-acceptance-060.mjs` boots the deployed app
+(its own disposable profile under `/tmp/opencode`, a per-run bearer, CDP + the app's HTTP MCP), opens a markdown document on the
+stage with a **real press** on the Documents pane row, presses the **authored** `stage-surface-toggle` to reach the source arm, and
+types into the authored `editor-md-source` textarea with a real CDP input. **Layer: APP / assembled. Exit code: 0.**
+
+| reading | value |
+| --- | --- |
+| the arm the def is authored on | `editor-md-source`, a real `<textarea>` (`app/modules/provident-stage/index.ts:663-676`), def `{name:'editor-md-source-set', event:'input'}`, body `function (context, value)` (`provident-editor-markdown/index.ts:1038`) |
+| the gesture | a real press at `(505,466)` in a `708×160` box, `hit:"editor-md-source"`, `onTarget:true`, then `Input.insertText("A4-VALUE-OK")` |
+| the host's own dispatch, read AT THE CALL FRAME (CDP breakpoint on `runtime/renderer/renderer.js:8945`, 1-based; frames `["handleDomEvent","handler"]`) | `eventName:"input"`, **`argCount:2`** |
+| **A4.1 — the value at `args[0]`** | `args[0]` = the textarea's own value, **253 characters** = the standing **242** + the **11** typed, ending `…open document.A4-VALUE-OK`; and the MARKDOWN MODEL is **exactly** that value (`editor_read` 253 = textarea 253), the corpus record's body 253 with the typed run in it. **A host that had shifted the view into index 0 would have taken the body's non-string branch and applied the rendered innerHTML instead — the model would not be the textarea.** |
+| **A4.2 — the last argument carried `type`** | the last of `extra` is the frozen view: `{type:"input", isComposing:false, isTrusted:true, preventDefault: a function, value:<the same 253>, keys:["defaultPrevented","isComposing","isTrusted","preventDefault","type","value"]}` — **`type` is `"input"`, `preventDefault` is present, and there is NO `target` key** (§5's snapshot rule) |
+| teardown | `{"quit":"sent","closed":true,"browserGone":true,"exited":true}` — the app is gone before the verdict (`D-111`) |
+
+**A4 is therefore GREEN, both halves, as a run** — and the row is the *append* form: value first, view last, nothing shifted. **A1
+and A5 are PARKED, with the measured reason and a trigger** (never a pass): this app authors **no** `keydown` def (the two
+`keydown` sites are raw `addEventListener` calls — `provident-editor-markdown/index.ts:870`, the workaround §6 records, and
+`provident-graph-view/index.ts:1294`), and no authored body the operator surface can make **throw** (`editor-md-source-set`'s only
+failure arm is the named refusal `value-required`, `index.ts:1039`). Authoring either is a module change, and this pass changes no
+module. **Trigger: the owed DR-8 authored def pair (`docs/pending.md`'s `LIVE-SYNTAX-COMPOSITION-GATE`, trigger MET) lands on the
+stage surface** — an authored `{event:'keydown', body:(ctx, value, view)=>…view.key…}` def, which then makes A1 a press and A5 a
+second press away on the same page this leg already stands on. **A2 remains unrun** (it needs an author→apply round trip of the
+same def, which the same owed work supplies).
+
+**Reproduce:** `node app/scripts/verify-acceptance-060.mjs` (it owns its app; ~90 s; `stopApp` in its `finally`). **Run TWICE on this
+commit — identical readings both times (`before 242` → `after 253`, `model 253`, `recordBody 253`, the press at `(505,466)`), `ALL DRIVEN
+ROWS PASSED`, exit 0 both.**

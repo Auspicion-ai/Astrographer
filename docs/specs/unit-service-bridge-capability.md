@@ -6,12 +6,26 @@
   ROTATION half is BLOCKED ON `D-132` (filed as `FR-31`)** — the guide publishes the rotation contract (`:302-317`) and `0.5.1` never initiates a
   rotation (`rotateRuntime` at `main.mjs:40852` has no caller; the panel's capability write accepts `approve`/
   `provision-control-key` only, `:57104`/`:57122`/`:57140`), so `overlapKey`/`retireKey` cannot be exercised. **The DIRECT SPAWN
-  still STAYS** until the unit is built, so `D-116` remains live on our path. ⟨**SUPERSEDED `2026-12-23` (kept as filed):
+  still STAYS** until the unit is built, so `D-116` remains live on our path.
+  ⟨**RE-STATUS `2026-12-24` — THE ROTATION HALF IS `FIXED UPSTREAM (0.6.0, FR-31) — acceptance B1–B3 OURS`.** The clause above is kept
+  as filed (`RCA-8(c)`) and is **no longer this spec's state**: `provident-electron@0.6.0` ships the trigger — the panel's
+  **Rotate capability key** (`services.md:195-197`), the admin-gated IPC action (`main.mjs:57650-57654`), `rotateRuntime`
+  (`:41328-41357`) with provision + overlap + a **host-scheduled** `retireKey` at `REVOCATION_RETENTION_MS` (`:41349-41355`), and
+  `ring.issue` minting the newest active kid (`:40285-40286`). **So the ROTATION RECEIVING HALF now has a sender, and the unit's
+  Status is `UNBLOCKED` on BOTH halves.** What is *not* done, and the reason this line does not say "verified": **B1–B3 are OURS and
+  UNRUN** — and on this app they are unreachable until this unit exists, which was MEASURED `2026-12-24` on the assembled app
+  (`app/scripts/verify-acceptance-060.mjs`): `capability({service:'gnosis', action:'rotate-capability-key'})` answers
+  `{"status":"refused","reason":"capability-control-unavailable","message":"runtime-unavailable"}` — no service of this app declares `auth:'host-capability'`, so main
+  has no capability runtime (`RUNTIMES` is populated only for capability-mode clients, `main.mjs:41171-41186`), no ring exists, and
+  **no request of this app's engine path carries a kid at all**. B1's measurement is *this bridge's* frame log; the bridge is what
+  this spec specifies.⟩
+  ⟨**SUPERSEDED `2026-12-23` (kept as filed):
   `BLOCKED-ON-UPSTREAM (FR-30)` — SPEC ONLY, design-phase artifact: nothing implemented, no test written, no script run. It was the
   spec the queue's ACTIVE row was blocked on, and it settled only what that row's eight questions can be settled by reading; the
   questions reading could not settle were FILED upstream as `FR-30` (`2026-12-23`, P1). **FR-30 is now ADDRESSED** — five of its six
   deliverables from the published guide, the rotation half as `D-132` (filed as `FR-31`); see `app/foundation-requests/FR-30-capability-control-contract.md`
-  §8.⟩
+  §8.⟩ ⟨**AND `D-132` CLOSED UPSTREAM `2026-12-24`** — `0.6.0` ships the trigger (`FR-31` §8); the Status annotation above is the
+  reading this line now rests on.⟩
 - **Scope:** ONE new process — the bridge the host spawns for the `gnosis` service — plus the exact edits its arrival forces in
   this app's two service declarations, the operator's `provident-services.json`, the deployment helper (`scripts/lib.mjs`), and
   the two batteries whose transport it replaces. It authors no engine route, no framework feature and no package change.
@@ -21,8 +35,20 @@
   booted over stdio: host + supervisor + bridge + engine, no renderer), and **APP/LIVE** (the deployed app with its window, session
   and panel). §8.4 says exactly what each class can and cannot prove.
 - **Citations.** `main.mjs` = `app/node_modules/provident-electron/dist/main/main.mjs` on the **installed** `0.5.0`
-  (`sha256 bffc19652a29cf449e469987f5bbab4f4c96a9f0e62000cbe85263ff7b487b01`, re-taken this pass; the same hash is recorded at
-  `app/DEFECTS.md:251`). `types.d.ts` = `app/node_modules/provident-electron/dist/types/types.d.ts`. `services.md` /
+  (`sha256 bffc19652a29cf449e469987f5bbab4f4c96a9f0e62000cbe85263ff7b487b01`, re-taken this pass; the same hash is recorded in
+  `app/DEFECTS.md`, `D-116`'s `RE-TAKEN 2026-12-23` annotation — THE ID IS THE AUTHORITY, the `:<line>` would drift with every insertion).
+  ⟨**RE-READ `2026-12-24` — THE INSTALLED PACKAGE IS NOW `0.6.0`, AND EVERY `file:line` ABOVE IS A `0.5.x` ADDRESS.** `0.6.0` was
+  ADOPTED from the published package (pack sha256 `92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, 27 entries,
+  1,795,588 B, `gitHead` `e13be2f0`; `app/package.json` `^0.6.0`; installed `package.json` `0.6.0`; `npm run deploy` ran from the
+  published package and the composed bundle reports `0.6.0` at `app/runtime/main/main.mjs:34272`, which is byte-identical to the
+  installed `dist/main/main.mjs`, `sha256 9b9450687c4fb5a50550f6bc3aded71f7e7675acfcbb20aabd64137fc6062df4`). The `main.mjs`
+  citations in THIS file were not re-taken in this pass and **none of them may be carried forward by arithmetic**: the release
+  moved five cited addresses by five different amounts (**`+476`** `capture.mode` `:39426/:39427` → `:39902/:39903`; **`+528`**
+  `IPC_SERVICE_STATUS` `:57068` → `:57596`; **`+533`** `stopServicesThenExit` `:57403/:57408` → `:57936/:57941`; **`+493`**
+  `createStopThenExit` `:41571` → `:42064`; **`+481`** `stopAllServices` `:40926` → `:41407`) — so each address here is re-read
+  against the installed `0.6.0` when this unit is designed, never shifted. **The guide citations are unaffected** (`docs/guides/`
+  is published text; `capability-bridge.md` is byte-identical in `0.6.0`, and `services.md` gains the Rotate sentence at
+  `:195-197`).⟩ `types.d.ts` = `app/node_modules/provident-electron/dist/types/types.d.ts`. `services.md` /
   `modules.md` = `app/node_modules/provident-electron/docs/guides/{services,modules}.md`. **A guide citation is the contract; a
   `main.mjs` citation is a reading of the shipped implementation and is labelled as such every time it is the only source.**
 - **What may not be inferred from this file.** No design row here authorises code. Several questions this spec raises (§7) are
@@ -44,7 +70,7 @@ removes the D-116 trap for us.**
 
 - Applied in §2 (topology), §3 (the manifest), §5 (the credential), §10 (retirement).
 - The trap removal is a reading, not a hope: the refusal is exactly `mode !== 'local' && (declaration.capture !== void 0 ||
-  override?.capture !== void 0)` → `` `${name}:capture.mode` `` (`main.mjs:39426-39427`; as filed at `DEFECTS.md:245-251`), and with
+  override?.capture !== void 0)` → `` `${name}:capture.mode` `` (`main.mjs:39426-39427`; as filed in `app/DEFECTS.md`, `D-116`), and with
   no `capture` on either side that condition cannot be satisfied. **`D-116`'s premise disappears on this declaration.**
 
 **D-2 — RULED (recommended arm, and it follows from D-1): the fd3/fd4 CONTROL CHANNEL the host owns on a spawned service.**
@@ -633,6 +659,9 @@ client, and a module with no declaration has no `ctx.service('gnosis')` (`module
 > implemented until FR-30's contract lands.** ⟨**ANSWERED `2026-12-23` (`0.5.1`) — the contract HAS landed.** `OQ-1`..`OQ-6` are answered by
 > `node_modules/provident-electron/docs/guides/capability-bridge.md`; `OQ-7`/`OQ-8` remain local; and the **rotation half** of `OQ-1` is
 > `D-132` (published, no trigger; **filed as `FR-31`**). The questions below are kept as filed, with their answers annotated in place.⟩
+> ⟨**RE-STATUS `2026-12-24`**: the rotation half is **FIXED UPSTREAM (0.6.0, FR-31)** — the trigger is published and shipped
+> (`services.md:195-197`; `main.mjs:57650-57654`, `:41328-41357`), so nothing in this section is held open on the foundation any
+> more. **Acceptance B1–B3 are OURS and UNRUN.**⟩
 
 **OQ-1 — How does a bridge learn the host's CONTROL verifying key(s), and how is a rotation of *that* key supposed to reach it?**
 The guide puts `controlPublicKeys[]` in the operator's file and calls them "the host control keys the bridge verifies"
@@ -712,7 +741,10 @@ starts nothing.)
 > created by the host and are OS-private; **the pipe is the authentication** … a local bridge may verify it if it chooses, but it is not
 > required to"* (`:284-289`); the external arm **must**, against operator-provisioned control public keys (`:290-293`). No key is passed
 > by env/argv/`<userData>` (`:284-286`) — candidate (iii) of the question is the published answer for the local arm. **The rotation half
-> is `D-132` (filed as `FR-31`).**
+> is `D-132` (filed as `FR-31`).** ⟨**RE-ANSWERED `2026-12-24` (`0.6.0`)**: the rotation half is **FIXED UPSTREAM (FR-31)** — the
+> receiving half has a SENDER (the admin-gated **Rotate capability key** act, `services.md:195-197`), so the answer this OQ needed is
+> complete; **B1–B3 are ours and unrun**, and the Status annotation at the head of this file records the measured reason they are
+> unreachable here until this unit exists.⟩
 > **OQ-2 — the frame grammar:** `:184-278` in full (transports `:188-194`, handshake `:196-241`, the five ops `:248-254`, the ack `:245-246`,
 > resync `:256-258`, failure vocabulary `:266-278`).
 > **OQ-3 — the canonical encoding:** `:20-77` (canonical JSON, base64url-no-pad, the closed claim set, the contract bounds), the strict order

@@ -1,4 +1,17 @@
-> **⟶ RELEASE NOTE `2026-12-24`: `provident-electron@0.6.0` is PUBLISHED and NOT YET ADOPTED — the DEPLOYED release stays `0.5.1`.**
+> **⟶ RELEASE NOTE `2026-12-24` (kept as filed): `provident-electron@0.6.0` is PUBLISHED and NOT YET ADOPTED — the DEPLOYED release stays `0.5.1`.**
+> **⟨RELEASE NOTE `2026-12-24` (LATER THE SAME DAY) — `0.6.0` IS ADOPTED AND GATED; THE LINE ABOVE IS THE NOT-ADOPTED READING AND IS KEPT (`RCA-8(c)`).⟩**
+> Installed `0.6.0` (pack sha256 `92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, **27 entries**, **1,795,588 B**,
+> `gitHead` `e13be2f0`; the tree at that commit packs to **9 entries** only because `dist/` is gitignored — **structural** — with one
+> text delta, the post-publish pointer commit **CH-362 `cd0a4177`**, README only), `app/package.json` **`^0.6.0`**, **deployed from the
+> published package**, composed **`0.6.0` at `app/runtime/main/main.mjs:34272`**, **`typecheck` clean**, profile **reset**; **double gate
+> twice** — **`1923 s`** / **`1650 s`**, **18 legs, 17 green both** (`verify` **893/893**, `auth` **22/22**, `template` **15/15**,
+> `display-1`/`display-2` **30/30**, `check` **1158 exit 0**, Unit 0 **42/42**, `rich` **226/226 twice** after the one-field settle fix —
+> `777 s` / `511 s`, `GATE: EVERY SELECTED LEG PASSED`, zero `FAIL`, `did not settle` **0** per log). **So §2a(x)'s rows below are
+> rulings over the INSTALLED release, and the five `main.mjs` shifts stay non-uniform (`+476`/`+528`/`+533`/`+493`/`+481`) — no
+> constant.** The acceptance rows the not-adopted note left owed are now: **FR-29 A4 RUN and GREEN** (`app/scripts/verify-acceptance-060.mjs`,
+> assembled app: value at `args[0]`, view LAST with `type:"input"`); **A1/A5 PARKED with their trigger** (no authored `keydown` def
+> and no makeable-to-throw authored body in this app); **FR-31's trigger DRIVEN and refused** (`capability-control-unavailable` — no
+> capability-mode service), **B1–B3 PARKED with their trigger**.
 > `0.6.0` is a **feature minor** in its own words — *"additive"*, no wire/API break — and its new surface is read from the **tarball's
 > extraction** (`/tmp/opencode/pack060/package/`, sha256 `92f65a68…d2b57933`, 27 entries, `gitHead` `e13be2f0`): an authenticated
 > **`GET /mcp/stream`** SSE arm beside the unchanged stateless POST path plus the **`provident.stream`** tool, and the adjacent-FR batch
@@ -1566,6 +1579,11 @@ exist so a later pass cannot add one without a ruling.**
 **The consumer's answer is a UNIT, not a row set.** The architect decided (`2026-12-23`) that this app will build a
 **production bridge** on this model — declaring the mode between the host and the engine and retiring the direct spawn's
 credential path, so FR-27's `capture` arm becomes vestigial. That unit is **`READY TO DESIGN (contract published)` — its rotation half `BLOCKED ON D-132`**
+⟨**RE-READ `2026-12-24`**: the rotation half is now **`FIXED UPSTREAM (0.6.0, FR-31) — acceptance B1–B3 OURS`**; the unit stays
+`READY TO DESIGN` (nothing is implemented), and **nothing in this section is consumed** — measured: `services.status()` carries **no**
+row with a `capability` record, the panel authors **no** `auth-admin-cap-rotate-*`, and `rotate-capability-key` answers
+`{"status":"refused","reason":"capability-control-unavailable","message":"runtime-unavailable"}` on the assembled `0.6.0` app
+(`app/scripts/verify-acceptance-060.mjs`; FR-31 §8.7).⟩
 (⟨**ANNOTATED `2026-12-23`**: this sentence read *"blocked on its spec (`docs/next-steps.md`'s ACTIVE row)"*; the spec exists and FR-30 is
 **ADDRESSED** in `0.5.1`, so the queue row is now `READY TO DESIGN` with the rotation half still blocked — kept as filed⟩ `docs/next-steps.md`): until it lands, **nothing in this section is consumed**, `D-116` stays OPEN, and this app's service surface is
 exactly §2a(iv)/§2a(vii)'s.

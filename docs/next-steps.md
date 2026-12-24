@@ -3,7 +3,35 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
-### ⟶ ACTIVE `2026-12-24` — **`provident-electron@0.6.0` is PUBLISHED and NOT ADOPTED: the adoption waits on the INSTRUMENT unit (`D-133`), and the release unblocks the live-markdown's two authored rules (`FR-29`) and the bridge's rotation half (`FR-31`)** — no bump, no deploy, no gate, no code this pass
+### ⟶ DONE `2026-12-24` — **`provident-electron@0.6.0` ADOPTED AND GATED** (commit `2548c8d`), then the ACCEPTANCE RUN this queue owed: **FR-29 A4 GREEN on the assembled app**, **A1/A5 PARKED with their trigger**, **FR-31's trigger DRIVEN and refused** with **B1–B3 PARKED** — no module changed
+
+**STATUS `2026-12-24` — `ADOPTED · GATED · ACCEPTANCE RUN WHERE DRIVABLE`.** The adoption: installed and deployed from the
+**published package** — pack sha256 `92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, **27 entries, 1,795,588 B**,
+`gitHead` `e13be2f0`; **the tree at that commit packs to 9 entries because `dist/` is gitignored** (**structural**, not a delta), and
+the only text delta is the post-publish pointer commit **CH-362 `cd0a4177`** (README only); `app/package.json` **`^0.6.0`**, installed
+`0.6.0`, **deployed from the published package**, composed **`0.6.0` at `app/runtime/main/main.mjs:34272`**, `typecheck` **clean**,
+profile **reset**; **the double gate ran twice** — **`1923 s`** / **`1650 s`**, **18 legs, 17 green in BOTH**, `verify` **893/893**,
+`auth` **22/22**, `template` **15/15**, `display-1`/`display-2` **30/30** each, `check` **1158 exit 0**, Unit 0 **42/42**, and **`rich`
+226/226 twice** after the one-field settle fix (`777 s` / `511 s`, `GATE: EVERY SELECTED LEG PASSED`, zero `FAIL`, `did not settle`
+**0** per log — **the count is 226: the pre-fix double gate read `225 PASS + 1 FAIL` in both runs, and the post-fix selected-leg runs
+read `226 PASS / 0 FAIL`, leg totals `776.3 s` / `510.7 s`**). **The five `main.mjs` citations moved non-uniformly** —
+`+476`/`+528`/`+533`/`+493`/`+481`, **no constant**.
+
+**The acceptance run (`app/scripts/verify-acceptance-060.mjs`; APP/assembled layer; own disposable profile; `stopApp` in the
+`finally`; verdict `ALL DRIVEN ROWS PASSED`; exit 0 — **run TWICE on this commit with identical readings**):**
+
+| row | verdict | reading |
+| --- | --- | --- |
+| **FR-29 A4** | **GREEN (both halves)** | a real CDP input into the authored `editor-md-source` textarea; the dispatch read **at the call frame** (CDP breakpoint on `runtime/renderer/renderer.js:8945`) gives `eventName:"input"`, `argCount:2`, `args[0]` = the textarea's value (**253** = 242 + 11 typed), last argument the frozen view with **`type:"input"`** and a `preventDefault` member and **no `target`**; the markdown model equals the textarea (253) |
+| **FR-29 A1** | **PARKED** | no authored `keydown` def exists in this app (two raw `addEventListener` sites only) — trigger: the owed DR-8 authored def pair |
+| **FR-29 A5** | **PARKED** | no authored body the operator surface can make throw — same trigger |
+| **FR-31 B0 (the trigger)** | **GREEN** | `capability({service:'gnosis', action:'rotate-capability-key'})` answers **`{"status":"refused","reason":"capability-control-unavailable","message":"runtime-unavailable"}`**; `services.status()` carries **0** rows with a `capability` record; the admin panel authors **0** `auth-admin-cap-rotate-*` |
+| **FR-31 B1/B2/B3** | **PARKED** | no service of this app declares `auth:'host-capability'` → `RUNTIMES` empty → no ring, **no kid on any request's path**; trigger: the production bridge unit; B2 additionally needs a bound **> 330 s** (`REVOCATION_RETENTION_MS`) + the retire ack |
+
+**Layer (`RCA-12`), stated per row:** the gate legs are envelope/assembled; **`rich` and this acceptance leg are APP/assembled**.
+**Nothing was weakened**: a park carries its trigger and is never counted as a pass.
+
+### ⟶ SUPERSEDED `2026-12-24` (kept as filed) — **`provident-electron@0.6.0` is PUBLISHED and NOT ADOPTED: the adoption waits on the INSTRUMENT unit (`D-133`), and the release unblocks the live-markdown's two authored rules (`FR-29`) and the bridge's rotation half (`FR-31`)** — no bump, no deploy, no gate, no code this pass
 
 **STATUS `2026-12-24` — `PUBLISHED · NOT INSTALLED · ADOPTION QUEUED BEHIND THE INSTRUMENT UNIT`.** Everything below is a **reading of the
 tarball's extraction at `/tmp/opencode/pack060/package/`** (`provident-electron-0.6.0.tgz`, sha256
@@ -11,6 +39,10 @@ tarball's extraction at `/tmp/opencode/pack060/package/`** (`provident-electron-
 `2026-12-24T01:17:19Z`). **The installed package is still `0.5.1`** — verified this pass, twice: `app/node_modules/provident-electron/
 package.json:3` reads `0.5.1`, and the installed bundles answer **zero** hits for `domEventView` and `rotate-capability-key`, the two strings
 `0.6.0` adds. **This pass bumped nothing, deployed nothing, installed nothing, ran no gate and wrote no code.**
+⟨**RE-READ `2026-12-24` (the very next pass) — ALL OF THAT MOVED.** The installed package is **`0.6.0`** and both strings **hit**
+(`domEventView` at `dist/renderer/renderer.js:8648`, `rotate-capability-key` at `dist/main/main.mjs:57650`); the bump, the deploy, the
+`typecheck`, the reset and **two full gates** all ran (`1923 s` / `1650 s`, 18 legs, 17 green both — the figures are in the DONE row
+above). **This paragraph is the NOT-ADOPTED pass's own record and is kept as filed (`RCA-8(c)`).**⟩
 
 **WHY THE ADOPTION IS QUEUED AND NOT STARTED.** `D-133` — the five `rich`/`D-95 live` record-save rows red on **both** `0.5.1` gate runs —
 is an **instrument-or-host-module** question that `0.6.0` does not touch (`renderer.js` delta 37/1; no editor code in the release). Spending a
@@ -46,6 +78,10 @@ carries the re-takes beside the old values.
 `:635`/`:715`). **As of `0.6.0` that clause is stale** (`D-132` is FIXED UPSTREAM, FR-31 §8), but this pass is a **docs-only** pass with a
 named write list and **does not edit the spec** — **the next pass that touches the bridge unit repoints those five lines in the same
 commit** as its Status change.⟩
+⟨**DISCHARGED `2026-12-24` (the adoption pass).** The spec WAS edited in that pass's commit line: its Status bullet now carries a
+**`RE-STATUS`** annotation — **`FIXED UPSTREAM (0.6.0, FR-31) — acceptance B1–B3 OURS`** — beside the as-filed *"ROTATION half is
+BLOCKED ON `D-132`"* (`:6`), and the two later annotations (`:660`, `:740`) carry the same re-status; the "installed `0.5.0`"
+**Citations** bullet gained a `RE-READ` naming the installed `0.6.0` and the no-arithmetic rule. **This is the pass that was owed.**⟩
 
 **TRACKERS THIS PASS WROTE (docs only):** `app/foundation-requests/FR-29…md` §8 · `FR-31…md` §8 · `FR-30…md` §9 ·
 `app/foundation-requests/README.md` · `app/DEFECTS.md` (`D-126`/`D-132` → FIXED UPSTREAM with rows unrun; `D-116`/`D-113`/`D-104`
@@ -92,9 +128,11 @@ or script was edited.**
 
 **TRACKERS THIS PASS CLOSED:** `app/FOUNDATION-UPDATE.md` (HUNDRED-AND-SIXTY-FIRST), `app/FEATURE-MATRIX.md` (the `0.5.1` release note + §2a(ix)'s row-by-row documented/unexercised block), `app/DEFECTS.md` (**`D-132`** the upstream rotation gap, **`D-133`** the `rich` red this gate found — our side), `app/README.md` (the deployed-release line + the `0.5.1` gate paragraph), `app/foundation-requests/FR-30-capability-control-contract.md` (§8, the closing), `app/foundation-requests/README.md` (FR-30's row status), `docs/specs/unit-service-bridge-capability.md` (Status → `UNBLOCKED`), this row, `docs/HANDOFF.md` (the top section).
 
-### ⟶ READY TO DESIGN `2026-12-23` — **PRODUCTION BRIDGE** on the capability model: the CONTRACT IS PUBLISHED (`0.5.1`, `docs/guides/capability-bridge.md`) — **`UNBLOCKED`**, with the **ROTATION HALF BLOCKED ON `D-132`** (filed as **`FR-31`**); no code, no test, not started
+### ⟶ READY TO DESIGN `2026-12-23` — **PRODUCTION BRIDGE** on the capability model: the CONTRACT IS PUBLISHED (`0.5.1`, `docs/guides/capability-bridge.md`) — **`UNBLOCKED`**, with the **ROTATION HALF BLOCKED ON `D-132`** (filed as **`FR-31`**); no code, no test, not started ⟨**RE-READ `2026-12-24`: the ROTATION HALF is `FIXED UPSTREAM (0.6.0, FR-31) — acceptance B1–B3 OURS`; the row is otherwise unchanged (no code, no test, not started)**⟩
 
-**STATUS `2026-12-23` — `READY TO DESIGN (contract published) — ROTATION HALF BLOCKED ON D-132`** (the rotation half is now blocked on **`FR-31`**, the filed ask; `D-132` keeps its `OPEN / UPSTREAM` status until the foundation answers). ⟨**SUPERSEDED `2026-12-23` (kept as filed): `BLOCKED-ON-UPSTREAM (FR-30)` — *"no code, no test, not started"*, with the spec (`docs/specs/unit-service-bridge-capability.md`, committed `ab53d7f`) settling what reading could settle and FR-30 carrying the residue. **FR-30 is now ADDRESSED in `0.5.1`**: `OQ-1`..`OQ-6` are answered by `docs/guides/capability-bridge.md` (`OQ-7`/`OQ-8` remain local), `mode:'remote'` is **admissible** so `D-2`'s fd3/fd4 arm is the **chosen** arm rather than the only one (the ruling stands pending the architect), and the spec's Status is `UNBLOCKED`.**⟩
+**STATUS `2026-12-23` — `READY TO DESIGN (contract published) — ROTATION HALF BLOCKED ON D-132`** (the rotation half is now blocked on **`FR-31`**, the filed ask; `D-132` keeps its `OPEN / UPSTREAM` status until the foundation answers).
+⟨**RE-STATUS `2026-12-24` — `READY TO DESIGN (contract published) — ROTATION HALF FIXED UPSTREAM (0.6.0, FR-31) — acceptance B1–B3 OURS`.** `D-132` is no longer `OPEN / UPSTREAM` (`app/DEFECTS.md` carries the re-take), the trigger is **ADOPTED** (installed `0.6.0`, composed at `app/runtime/main/main.mjs:34272`), and the rows are **still owed**: the `0.6.0` acceptance leg drove the trigger on this app and it answers
+`{"status":"refused","reason":"capability-control-unavailable","message":"runtime-unavailable"}` — **no service here declares capability mode, so B1–B3 are PARKED with that trigger, never passed** (FR-31 §8.7). **No code, no test, not started** is unchanged.⟩ ⟨**SUPERSEDED `2026-12-23` (kept as filed): `BLOCKED-ON-UPSTREAM (FR-30)` — *"no code, no test, not started"*, with the spec (`docs/specs/unit-service-bridge-capability.md`, committed `ab53d7f`) settling what reading could settle and FR-30 carrying the residue. **FR-30 is now ADDRESSED in `0.5.1`**: `OQ-1`..`OQ-6` are answered by `docs/guides/capability-bridge.md` (`OQ-7`/`OQ-8` remain local), `mode:'remote'` is **admissible** so `D-2`'s fd3/fd4 arm is the **chosen** arm rather than the only one (the ruling stands pending the architect), and the spec's Status is `UNBLOCKED`.**⟩
 
 **What changed and what did not.** **Changed:** every contract question the unit was waiting on has a published answer — the encoding with a worked vector and recipe (`capability-bridge.md:108-182`), the control grammar (`:184-278`), the key/rotation contract (`:280-317`), the **layered refusal set** — eleven approval/start names, thirteen door names, §5.4's control vocabulary, the `401` (`:319-337`), script-not-module (`:341-345`) and `mode:'remote'` (`:347-352`) — so **the design may now proceed against a published contract**, and `PAD-2` ("may we implement against an unpublished bundle detail?") is **moot for (a)–(f)**: there is no bundle detail left to authorise. **Did not change:** this app still declares nothing (`FEATURE-MATRIX` §2a(ix) stays **available-and-unconsumed**), the **direct spawn stays** until the bridge lands, `D-116` stays open on our path, and **`PAD-1`/`PAD-3`/`PAD-4`/`PAD-5` are still the architect's** — the publication answers questions about *the host*, not about where our bridge lives or how an unattended leg approves a policy.
 

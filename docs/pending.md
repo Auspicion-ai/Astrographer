@@ -49,6 +49,13 @@ argument"*, and `dist/renderer/renderer.js:8648-8667` implements it (value first
   own separate trigger** (no OS IME is drivable from a page session; see the PARKED-WITH-TRIGGER entry below) and **must never be recorded
   as a pass**; (c) the `0.6.0` adoption itself, which has **not happened** — the deployed package is still `0.5.1`, so **no code in this
   tree can use the view today even if it were written**: the seam exists in a release that is published and uninstalled.
+  ⟨**RE-READ `2026-12-24` — (c) IS DISCHARGED, AND THE SEAM IS NOW INSIDE THE INSTALLED RELEASE THIS TREE DEPLOYS.** `0.6.0` is **ADOPTED** (installed
+  `0.6.0`, deployed from the published package — pack sha256 `92f65a68…d2b57933`, 27 entries, 1,795,588 B, `gitHead` `e13be2f0` —
+  composed `0.6.0` at **`app/runtime/main/main.mjs:34272`**; `typecheck` clean; profile reset; double
+  gate `1923 s`/`1650 s`, 18 legs, 17 green both), so **a def authored HERE would now receive the frozen view**: that was
+  MEASURED on the assembled app (`app/scripts/verify-acceptance-060.mjs`, FR-29 A4 — the value at `args[0]`, the view LAST with
+  `type:"input"` and a `preventDefault` member). **(a) and (b) remain OWED** — no def pair, no live rows; **A1/A5 are parked on
+  exactly this work** (this app authors no `keydown` def and no body it can make throw).⟩
 - **The ACCEPTED HAZARD stands, unchanged.** `FR-29` landing does not by itself mitigate a mid-composition transform; it makes a
   mitigation **writable**. Until the def pair ships and a live row reads it, `input`-during-composition still reaches a transform, and this
   entry's rule (*"this must never be recorded as a pass"*) governs.

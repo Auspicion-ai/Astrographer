@@ -3,6 +3,16 @@
 ## `2026-12-24` — **`0.6.0` closes TWO of ours and PARTIALs a third: `FR-29` (authored handlers see their event) and `FR-31` (the rotation trigger) are ADDRESSED; `FR-30`'s sixth deliverable is PARTIAL because the trigger landed in the runtime and not on the bridge page; and the shipped guide OVER-CLAIMED `FR-25`**
 
 **To the foundation — thank you, and one correction to yourselves.** `provident-electron@0.6.0` is published (`dist-tags.latest`, `gitHead` `e13be2f0`, 27 entries / 1,795,588 packed, `2026-12-24T01:17:19Z`). **This app has not installed it** — the reading below is the tarball's, and the deployed release is still `0.5.1`.
+⟨**RE-READ `2026-12-24` — THIS APP HAS NOW INSTALLED IT, AND THE READING BELOW IS NO LONGER THE TARBALL'S ALONE.** `0.6.0` is
+**ADOPTED AND GATED**: installed from the **published package** (pack sha256
+`92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, **27 entries**, **1,795,588 B**, `gitHead` `e13be2f0`; the tree
+at that commit packs to **9 entries** because `dist/` is gitignored — **structural** — and the only text delta is the post-publish
+pointer commit **CH-362 `cd0a4177`**, README only), `app/package.json` **`^0.6.0`**, deployed from the published package, composed
+**`0.6.0` at `app/runtime/main/main.mjs:34272`**, `typecheck` **clean**, profile **reset**, **double gate twice** (`1923 s` / `1650 s`,
+**18 legs, 17 green both** — `verify` **893/893**, `auth` **22/22**, `template` **15/15**, `display-1`/`display-2` **30/30**, `check`
+**1158 exit 0**, Unit 0 **42/42**, `rich` **226/226 twice** after the one-field settle fix, `777 s` / `511 s`, `GATE: EVERY SELECTED
+LEG PASSED`, zero `FAIL`, `did not settle` **0** per log). **The five `main.mjs` shifts stay non-uniform
+(`+476`/`+528`/`+533`/`+493`/`+481`) — no constant, every address re-read.** The paragraph below is kept as filed (`RCA-8(c)`).⟩
 
 | ours | `0.6.0` verdict | the one citation that decides it |
 | --- | --- | --- |
@@ -19,6 +29,21 @@
 2. **The shipped README is stale in two places, and the corrected tree fixes only one.** The tarball's release line still says `0.5.1` (fixed in the tree by `CH-362`), and **both** tarball and tree still claim **"31 tools" / "10 tools register"** where the bundle carries **32** `ALL_TOOLS` names (`main.mjs:35351-35384`; `provident.stream` at `:35360`, `read`-grouped at `:33966`) and **11** register by default. Generating the release line **and** the census from the shipped constants at pack time is the fix that ends both.
 
 **WHAT WE OWE, AND HAVE NOT RUN.** `FR-29`'s **A1/A2/A4/A5** and `FR-31`'s **B1–B3** are **readings of shipped code, not runs** — no boot, no bridge, no capability, no keystroke was exercised this pass, because **`0.6.0` is not installed here**. The adoption is queued **behind the instrument unit** (`D-133`, the five `rich`/`D-95 live` record-save rows red on both `0.5.1` gate runs — our side, untouched by this release). **One warning for whoever lands it:** the five `main.mjs` addresses we cite moved by **five different amounts** (`+476`/`+528`/`+533`/`+493`/`+481`) — re-read, never arithmetic.
+
+**⟨RE-READ `2026-12-24` (the adoption pass) — WHAT WAS RUN, AND WHAT IS PARKED WITH ITS TRIGGER.⟩** The paragraph above is the
+pre-adoption reading and is kept as filed. `0.6.0` **is** installed here now, and one battery —
+**`app/scripts/verify-acceptance-060.mjs`** (APP/assembled layer, its own disposable profile, `stopApp` in its `finally`, verdict
+`ALL DRIVEN ROWS PASSED`, **exit 0**) — ran the rows this app can reach:
+
+| row | verdict | the reading |
+| --- | --- | --- |
+| **FR-29 A4** | **RUN — GREEN (both halves)** | a real CDP input into the authored `editor-md-source` textarea (a real `<textarea>`, def `{name:'editor-md-source-set', event:'input'}`): the host's dispatch was read **at the call frame** (CDP breakpoint on `runtime/renderer/renderer.js:8945`) — `eventName:"input"`, **`argCount:2`**, `args[0]` = the textarea's value (**253** = 242 + 11 typed) and the last argument the **frozen view** `{type:"input", isComposing:false, isTrusted:true, preventDefault:a function, keys:["defaultPrevented","isComposing","isTrusted","preventDefault","type","value"]}` — **no `target` key**. The markdown model equals the textarea exactly (253 = 253), so `args[0]` is the value and the view did not shift it |
+| **FR-29 A1** | **PARKED (never a pass)** | this app authors **no** `keydown` def — the two `keydown` sites are raw `addEventListener` calls (`provident-editor-markdown/index.ts:870`, the workaround FR-29 §6 records; `provident-graph-view/index.ts:1294`). **Trigger: the owed DR-8 authored def pair lands on the stage surface** |
+| **FR-29 A5** | **PARKED (never a pass)** | no authored body the operator surface can make **throw** — the stage's defs route to module actions whose only failure arm is a named refusal (`editor-md-source-set` → `value-required`). **Same trigger** |
+| **FR-31 B1/B2/B3** | **PARKED (never a pass)** | the trigger was **driven**: `services.status()` carries **no** row with a `capability` record, the admin panel authors **no** `auth-admin-cap-rotate-*`, and `capability({service:'gnosis', action:'rotate-capability-key'})` answers **`{"status":"refused","reason":"capability-control-unavailable","message":"runtime-unavailable"}`** — no service of this app declares `auth:'host-capability'`, so `RUNTIMES` is empty and **no kid is on any request's path**. **Trigger: the production bridge unit declares capability mode + a control channel**; B2 additionally needs a bound **> 330 s** (`REVOCATION_RETENTION_MS`) plus the retire ack |
+
+**`D-132` is FIXED UPSTREAM and this app cannot exercise the fix yet, by structure rather than by omission.** `FR-29`'s §8.6 and
+`FR-31`'s §8.7 carry the full readings.
 
 ## `2026-12-23` — **`FR-30` ANSWERED in `0.5.1`**: the bridge contract is PUBLISHED (five of six deliverables, the recipe reproduced), the sixth — **rotation** — is a RUNTIME gap (`D-132`), and the shipped README was already stale at publish time
 
@@ -115,7 +140,9 @@ key-distribution and rotation story for a bridge; (d) the complete capability re
 each take effect on the **next** request — both testable without reading the bundle.
 
 **The bridge is ON HOLD for it.** `docs/specs/unit-service-bridge-capability.md` is **`BLOCKED-ON-UPSTREAM (FR-30)`** (committed
-`ab53d7f`), and `docs/next-steps.md`'s ACTIVE row says the same. **This app keeps the DIRECT SPAWN until then** — `capture`
+`ab53d7f`), and `docs/next-steps.md`'s ACTIVE row says the same. ⟨**RE-READ `2026-12-24`**: the spec's Status is **`UNBLOCKED`** on
+both halves and its rotation half reads **`FIXED UPSTREAM (0.6.0, FR-31) — acceptance B1–B3 OURS`**; **the unit is still
+unimplemented**, so *"the bridge is on hold"* is now a QUEUE fact, not a blocked-on-upstream one.⟩ **This app keeps the DIRECT SPAWN until then** — `capture`
 unchanged (`app/profile-engine/provident-services.json:3-19`), the engine's lifecycle unchanged
 (`app/modules/astrographer-gnosis/index.ts:3132-3157`) — so **`D-116` remains live** on our path. **Nothing of the bridge is
 implemented.**
@@ -162,6 +189,11 @@ spec **exists** (`docs/specs/unit-service-bridge-capability.md`, committed `ab53
 (**FR-30**, the section above): every question the spec could not settle by reading is a publication the foundation owes.⟩ **Still
 true, and the operative fact:** no design has been *implemented*, no code and no test exist, the unit is
 **`BLOCKED-ON-UPSTREAM (FR-30)`**, and the **direct spawn stays** until that contract lands (`D-116` live).
+⟨**RE-READ `2026-12-24`**: *"no design implemented, no code, no test"* — **still true**; `BLOCKED-ON-UPSTREAM (FR-30)` — **no longer**
+(FR-30 answered in `0.5.1`, FR-31 in `0.6.0`, both ADOPTED; the spec reads `UNBLOCKED` with the rotation half
+`FIXED UPSTREAM (0.6.0, FR-31) — acceptance B1–B3 OURS`). **The direct spawn stays** — still true, and the `0.6.0` acceptance leg
+MEASURED why the unit is now the only thing in the way: no service here carries a capability record, so the release's Rotate act
+answers `capability-control-unavailable` (`FR-31` §8.7).⟩
 
 ## `2026-12-22` — NEW ASK: `FR-29` / `D-126` — an authored handler def cannot see its DOM event (no key, no `isComposing`, no `preventDefault`, no predicate slot)
 
