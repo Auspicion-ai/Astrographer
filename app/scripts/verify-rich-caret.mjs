@@ -30,14 +30,147 @@ const pass = (label, extra = '') => console.log(`  PASS  ${label}${extra === '' 
 const fail = (label, extra = '') => { failures.push(label); console.log(`  FAIL  ${label}${extra === '' ? '' : ` — ${extra}`}`) }
 const check = (label, ok, extra = '') => (ok ? pass(label, extra) : fail(label, extra))
 
-rmSync(PROFILE, { recursive: true, force: true })
-mkdirSync(PROFILE, { recursive: true })
+// ══ THE LEG'S OWN CLOCK, THE BOUND, AND THE TYPING INSTRUMENT ═══════════════════════════════════════════════════════
+// **D-133 (RE-OPENED) — THE RECORD-SAVE ROWS WERE BOUNDED ON THE WALL CLOCK, NOT ON THE CHAIN (our side).** Five rows that
+// guard the record-save path were RED on every leg that took ≥845 s and GREEN on every leg that took ≤723 s, on IDENTICAL
+// app bytes (`app/DEFECTS.md` D-133's table). Each row took its snapshot at a FIXED 15 s bound over an ASYNCHRONOUS chain —
+// `editor-changed` → the shell's `noteContent` → the 250 ms trailing `scheduleContentSave` → `requestSave` → the corpus write
+// → `corpus-changed` — so the same save lands INSIDE the bound on a fast host and OUTSIDE it on a slow one: the instrument
+// measured the box, not the app. **A bigger fixed number only moves the cliff and hides it**, so the bound is a function of
+// the leg's OWN elapsed time: the old fixed figure stays the FLOOR (no row's claim is weakened — a fresh leg waits exactly
+// what it always waited), a tenth of the leg's clock is the allowance, and a cap keeps a genuinely never-settling chain from
+// eating the harness budget. The figure is PRINTED for every wait, so a slow leg's longer window is a READING.
+// **F-2 (the DR-8 review, `archive/reviews/2026-12-24-dr8-review-and-doc-review.md`) — THE TYPING INSTRUMENT DROPS AN
+// `Input.insertText` on roughly one run in three.** A lost instrument event fails the row LOUDLY, and the honest repair is the
+// one the key instrument already uses (`scripts/verify-live-syntax-gate.mjs:164-184`: a press the page never saw is
+// RE-DISPATCHED ONCE and said out loud) — never a sleep and never a weakened predicate. The instrument returns what the PAGE
+// saw, so a row can print "the page saw 0 characters" instead of passing on an event that never arrived.
+const LEG_T0 = Date.now()
+const RICH_FLOOR_MS = 15_000
+const RICH_CAP_MS = 90_000
+const RICH_SCALE = 0.1
+/** **`--units-only`: THE INSTRUMENT ROWS WITHOUT THE APP.** A change to the instrument must be red→green at the fake-clock
+ *  grain in SECONDS, and it must drive THESE functions — not a copy of them in a scratch file. This flag skips the profile
+ *  wipe and the boot, runs the unit blocks below (which need no app: they inject the clock and the sequence), prints the
+ *  verdict and exits. The gate never passes it, so the assembled leg's shape is untouched. */
+const UNITS_ONLY = process.argv.includes('--units-only')
+/** **THE BOUND IS A FUNCTION OF THE LEG'S OWN CLOCK.** The old fixed figure is the FLOOR (a fresh leg waits exactly what it
+ *  always waited, so no row's claim is weakened), a tenth of the leg's elapsed time is the allowance (a slow host earns a
+ *  longer window over the SAME chain), and the CAP stops a genuinely never-settling save from eating the harness budget. */
+const richBound = (legElapsedMs, { floorMs = RICH_FLOOR_MS, capMs = RICH_CAP_MS, scale = RICH_SCALE } = {}) => {
+  const elapsed = Number.isFinite(legElapsedMs) && legElapsedMs > 0 ? legElapsedMs : 0
+  return Math.min(capMs, Math.max(floorMs, Math.round(elapsed * scale)))
+}
+/** A bounded wait whose clock and reader are INJECTED — so the unit rows above drive a HELD sequence at a FAKE clock grain
+ *  (late / never), and every live wait drives it with `Date.now` and the app's own state. */
+async function richWait({ label, floorMs = RICH_FLOOR_MS, legElapsedMs = 0, now = () => Date.now(), read, predicate, sleepFn = sleep, capMs = RICH_CAP_MS, scale = RICH_SCALE }) {
+  const boundMs = richBound(legElapsedMs, { floorMs, capMs, scale })
+  const started = now()
+  let last = await read()
+  while (now() < started + boundMs && !predicate(last)) { await sleepFn(250); last = await read() }
+  const elapsed = now() - started
+  return { label, last, settled: predicate(last) === true, elapsed, boundMs }
+}
+/** **A READ MUST BE ABLE TO SAY "I COULD NOT SEE THE SURFACE" — `0 CHARACTERS` AND `NO READING` ARE DIFFERENT ANSWERS**
+ *  (F-2's second finding, the 2026-12-24 double gate). The shipped read coerced a missing node to `''` and a mid-repaint
+ *  snapshot to the pre-type text, then read BOTH as "the page saw 0 characters" and typed a SECOND character (`body 242 →
+ *  244`). A reader may answer a string, `{ readable, text }`, or nothing at all; only a `readable:true` answer carrying text
+ *  is a READING, and everything else is `{ readable:false, reason }` — never a zero, so no row can conclude from it. */
+async function richReadOnce(read) {
+  let raw
+  try {
+    raw = await read()
+  } catch (error) {
+    return { readable: false, text: null, reason: `the read threw (${String(error && error.message ? error.message : error).slice(0, 120)})` }
+  }
+  if (raw === null || raw === undefined) return { readable: false, text: null, reason: 'no surface at the sampling instant' }
+  if (typeof raw === 'string') return { readable: true, text: raw }
+  if (typeof raw === 'object') {
+    if (raw.readable === false) return { readable: false, text: null, reason: String(raw.reason ?? 'the reader could not see the surface') }
+    if (raw.text === null || raw.text === undefined) return { readable: false, text: null, reason: 'the read carried no text' }
+    return { readable: true, text: String(raw.text) }
+  }
+  return { readable: false, text: null, reason: `the read answered a ${typeof raw}, which is not text` }
+}
+/** **SAMPLE TO A SETTLE, THEN RE-READ ONCE.** A reading is two CONSECUTIVE readable reads that AGREE, separated by the
+ *  quiet window the leg's own clock earns — so a snapshot taken while the apply/repaint is mid-flight is a SAMPLE, never a
+ *  conclusion. An affirmative zero (the settled text is the text the wait opened on) is therefore a zero the DOM held still
+ *  for a whole window, not one bad read. */
+const RICH_SETTLE_FLOOR_MS = 600
+const RICH_SETTLE_CAP_MS = 3_000
+const RICH_SETTLE_BUDGET_MS = 12_000
+const RICH_SETTLE_MAX_READS = 24
+async function richSettle({ read, prev = null, quietMs = RICH_SETTLE_FLOOR_MS, budgetMs = RICH_SETTLE_BUDGET_MS, maxReads = RICH_SETTLE_MAX_READS, now = () => Date.now(), sleepFn = sleep }) {
+  const started = now()
+  let last = prev === null ? await richReadOnce(read) : prev
+  let reads = prev === null ? 1 : 0
+  while (reads < maxReads && now() - started < budgetMs) {
+    await sleepFn(quietMs)
+    const next = await richReadOnce(read)
+    reads += 1
+    if (last.readable === true && next.readable === true && last.text === next.text) {
+      return { ...next, settled: true, reads, elapsedMs: now() - started }
+    }
+    last = next
+  }
+  return { ...last, settled: false, reads, elapsedMs: now() - started }
+}
+/** **THE TYPING INSTRUMENT: ONE DISPATCH, A SETTLED READ, AND THE ONE RE-DISPATCH THE KEY INSTRUMENT ALREADY USES**
+ *  (`verify-live-syntax-gate.mjs:164-184`). It re-dispatches ONCE and SAYS SO — but ONLY on an AFFIRMATIVE zero, i.e. the
+ *  page's text was readable, the DOM had stopped changing, and it still showed exactly the pre-type text. An UNREADABLE read
+ *  (no node, or a read inside the repaint window) is reported as such and NEVER as a zero, so it can never trigger a second
+ *  character. The record carries what the PAGE saw (`firstSaw`/`saw`/`exact`), and `typed` is TRUE only when the page gained
+ *  EXACTLY `text.length` — a doubled character is an instrument fault that FAILS, never a pass. */
+async function richType({ label, text, insertText, readPageText, placeCaret = null, settleMs = 400, quietMs = null, legElapsedMs = 0, sleepFn = sleep, now = () => Date.now(), log = console.log }) {
+  const windowMs = quietMs === null ? richBound(legElapsedMs, { floorMs: RICH_SETTLE_FLOOR_MS, capMs: RICH_SETTLE_CAP_MS, scale: RICH_SCALE }) : Number(quietMs)
+  const budgetMs = Math.max(RICH_SETTLE_BUDGET_MS, windowMs * 6)
+  const settleArgs = { read: readPageText, quietMs: windowMs, budgetMs, now, sleepFn }
+  const before = await richSettle(settleArgs)
+  await insertText(text)
+  if (settleMs > 0) await sleepFn(settleMs)
+  const first = await richReadOnce(readPageText)
+  const firstSaw = before.readable === true && first.readable === true ? first.text.length - before.text.length : null
+  let after = await richSettle({ ...settleArgs, prev: first })
+  const base = { label, text, quietMs: windowMs, reads: after.reads, elapsedMs: after.elapsedMs }
+  if (before.readable !== true || after.readable !== true) {
+    const reason = before.readable !== true ? before.reason : after.reason
+    log(`[verify-rich-caret] typing could not read the surface ('${label}'): ${reason} — NO re-dispatch taken (a read that cannot see the surface is not \`page saw 0 characters\`)`)
+    return { ...base, reads: after.reads, elapsedMs: after.elapsedMs, before: before.readable === true ? before.text : null, after: after.readable === true ? after.text : null, firstSaw, saw: null, readable: false, unreadable: true, settled: after.settled === true, redispatched: false, exact: false, typed: false, reason }
+  }
+  const zero = after.settled === true && after.text === before.text
+  let redispatched = false
+  if (zero === true) {
+    redispatched = true
+    log(`[verify-rich-caret] typing re-dispatched: page saw 0 characters ('${label}') — the instrument's event was lost, not the app's; dispatched once more`)
+    if (typeof placeCaret === 'function') await placeCaret()
+    await insertText(text)
+    if (settleMs > 0) await sleepFn(settleMs)
+    after = await richSettle(settleArgs)
+  }
+  if (after.readable !== true) {
+    log(`[verify-rich-caret] typing could not read the surface after the re-dispatch ('${label}'): ${after.reason} — the page's gain cannot be asserted`)
+    return { ...base, reads: after.reads, elapsedMs: after.elapsedMs, before: before.text, after: null, firstSaw, saw: null, readable: false, unreadable: true, settled: after.settled === true, redispatched, exact: false, typed: false, reason: after.reason }
+  }
+  const saw = after.text.length - before.text.length
+  const exact = saw === text.length
+  const typed = after.settled === true && exact === true
+  if (after.settled !== true) log(`[verify-rich-caret] typing could not be settled ('${label}'): the page's text was still changing over ${after.reads} reads — the gain cannot be asserted`)
+  return { ...base, reads: after.reads, elapsedMs: after.elapsedMs, before: before.text, after: after.text, firstSaw, saw, exact, typed, readable: true, unreadable: false, settled: after.settled === true, redispatched }
+}
+
+
+if (UNITS_ONLY === false) {
+  rmSync(PROFILE, { recursive: true, force: true })
+  mkdirSync(PROFILE, { recursive: true })
+}
 // **THE PROFILE IS CREATED WITH THE 0.2.0 BEARER** (FR-24 C6): a tokenless HTTP connection is `guest` — no
 // `provident.dispatch`, no `provident.data.write` — so the write below would fail before the first row could speak. The
 // token is minted per run, written WHERE THE PROFILE IS CREATED (the foundation imports this file once) and kept in this
 // process's env only.
-ensureProfileGrant(`${PROFILE}/provident-security.json`, GRANT, perRunToken())
-const child = guardChild(spawn(electronBinary(), [ROOT, `--provident-user-data=${PROFILE}`, '--app-namespace=rag', '--mcp-transport=http', `--mcp-port=${MCP_PORT}`, `--remote-debugging-port=${CDP_PORT}`], { cwd: ROOT, env: { ...process.env }, stdio: 'ignore' }))
+if (UNITS_ONLY === false) ensureProfileGrant(`${PROFILE}/provident-security.json`, GRANT, perRunToken())
+const child = UNITS_ONLY
+  ? { kill() { /* the unit grain boots nothing */ } }
+  : guardChild(spawn(electronBinary(), [ROOT, `--provident-user-data=${PROFILE}`, '--app-namespace=rag', '--mcp-transport=http', `--mcp-port=${MCP_PORT}`, `--remote-debugging-port=${CDP_PORT}`], { cwd: ROOT, env: { ...process.env }, stdio: 'ignore' }))
 
 let ws = null
 let nextId = 1
@@ -229,6 +362,183 @@ try {
       afterEdit === 2 && edit?.status === 'applied' && editReport?.adopted === false
         && c.announcements[0]?.adopted === true && /typed by the operator/.test(String(editReport?.text ?? '')),
       JSON.stringify({ counts: [afterFirst, afterBlank, afterSame, afterEdit], adoption: c.announcements[0]?.adopted ?? null, edit: editReport?.adopted ?? null, editStatus: edit?.status ?? null }).slice(0, 280))
+  }
+
+  // ---- D-133 + F-2 UNIT ROWS: THE BOUND AND THE TYPING INSTRUMENT, DRIVEN AT A FAKE-CLOCK GRAIN ---------------------
+  // LAYER (RCA-12): the INSTRUMENT layer — no app, no host, no boot. The clock and the sequence are INJECTED, so "late" and
+  // "never" are DECIDED here instead of hoped for on a live box; the live block below drives the same two functions with
+  // `Date.now` and the app's own state.
+  {
+    const clockFrom = () => {
+      let held = 0
+      return { now: () => held, sleep: async (ms) => { held += Number(ms) }, advance: (ms) => { held += Number(ms) } }
+    }
+    const baseline = 'B'.repeat(242)
+    // A HELD SEQUENCE: the record's body gains the typed character only once the fake clock reaches the figure we choose.
+    const heldSave = (clock, landsAtMs) => async () => ({
+      body: clock.now() >= landsAtMs ? `${baseline}Q` : baseline,
+      mdText: clock.now() >= landsAtMs ? `${baseline}Q` : baseline,
+      mode: 'markdown',
+    })
+    const saved = (held) => String(held?.body ?? '').endsWith('Q')
+
+    // (1) LATE — THE DIRECTION THAT WAS RED. A leg 800 s in, a save that lands 30 s after the wait opened: PAST the old fixed
+    // 15 s bound, and INSIDE the bound the leg's own clock earns (80 s). The row settles, so "late" is a pass and never a
+    // lost record — the reading D-133's five rows took as a failure.
+    const lateClock = clockFrom()
+    const late = await richWait({ label: 'the typed Q saved (fake clock, late)', floorMs: 15_000, legElapsedMs: 800_000, now: lateClock.now, read: heldSave(lateClock, 30_000), predicate: saved, sleepFn: lateClock.sleep })
+    check('D-133 unit: a save that lands AFTER the old 15 s bound still SETTLES — the bound is a function of the leg\'s own elapsed clock (an 800 s leg earns 80 s), so "late" reads as a pass and never as a lost record',
+      late.settled === true && late.elapsed > 15_000 && late.boundMs === 80_000 && saved(late.last),
+      JSON.stringify({ bound: late.boundMs, waited: late.elapsed, settled: late.settled, body: String(late.last?.body ?? '').length }).slice(0, 240))
+
+    // (2) NEVER — THE DIRECTION THAT MUST STAY RED. Same 800 s leg, same 80 s bound, a save that never lands: the wait FAILS
+    // and burns the bound. A scaled window is not a pass, so the two directions live at the same grain.
+    const neverClock = clockFrom()
+    const never = await richWait({ label: 'the typed Q saved (fake clock, never)', floorMs: 15_000, legElapsedMs: 800_000, now: neverClock.now, read: heldSave(neverClock, Number.POSITIVE_INFINITY), predicate: saved, sleepFn: neverClock.sleep })
+    check('D-133 unit: a save that NEVER lands still FAILS at the SAME scaled bound (a longer window is not a pass) — settled false, the bound burned, the last body still the pre-save body',
+      never.settled === false && never.elapsed >= 15_000 && never.boundMs === 80_000 && saved(never.last) === false,
+      JSON.stringify({ bound: never.boundMs, waited: never.elapsed, settled: never.settled, body: String(never.last?.body ?? '').length }).slice(0, 240))
+
+    // (3) BOTH ENDS OF THE SCALE, so neither is silent: a fresh leg waits exactly the old figure (the FLOOR — no row's claim
+    // is weakened) and a very slow one stops at the CAP instead of eating the leg's harness budget.
+    check('D-133 unit: the bound keeps the old figure as its FLOOR (a leg at 0 s and at 60 s both get 15 s) and stops at the CAP (a leg at 1,500 s gets 90 s, never more) — a bigger FIXED number is not the fix',
+      richBound(0) === 15_000 && richBound(60_000) === 15_000 && richBound(800_000) === 80_000 && richBound(1_500_000) === 90_000,
+      JSON.stringify({ at0: richBound(0), at60s: richBound(60_000), at800s: richBound(800_000), at1500s: richBound(1_500_000) }).slice(0, 240))
+  }
+  {
+    // F-2: THE TYPING INSTRUMENT, AND WHAT IT MAY NOT CLAIM. Driven with a page that never takes the event (the measured
+    // drop): the instrument re-dispatches ONCE, says so, and the record it returns still reports the page saw NOTHING — so no
+    // row can read as "the app typed" on an event that never arrived.
+    const logs = []
+    const noop = 'a surface that never takes the event'
+    const droppedTwice = await richType({ label: 'no-op text', text: 'Q', insertText: async () => {}, readPageText: async () => noop, sleepFn: async () => {}, log: (line) => logs.push(String(line)) })
+    check('F-2 unit: an `Input.insertText` the page never saw is RE-DISPATCHED ONCE and SAID OUT LOUD (`typing re-dispatched: page saw 0 characters`) — and the record does NOT claim the app typed',
+      logs.filter((line) => /typing re-dispatched: page saw 0 characters/.test(line)).length === 1
+        && droppedTwice.redispatched === true && droppedTwice.firstSaw === 0 && droppedTwice.saw === 0 && droppedTwice.typed === false,
+      JSON.stringify({ announcements: logs, redispatched: droppedTwice.redispatched, firstSaw: droppedTwice.firstSaw, saw: droppedTwice.saw, typed: droppedTwice.typed }).slice(0, 320))
+
+    // THE CONTROL: a page that took the event FIRST TIME is not re-dispatched and prints nothing — the re-dispatch is for a
+    // LOST EVENT, never a habit that could hide a rule which failed.
+    const logs2 = []
+    const taken = { text: 'a surface that takes the event' }
+    const firstTime = await richType({ label: 'taken first time', text: 'Q', insertText: async () => { taken.text += 'Q' }, readPageText: async () => taken.text, sleepFn: async () => {}, log: (line) => logs2.push(String(line)) })
+    check('F-2 unit: a page that took the event FIRST TIME is not re-dispatched and prints no announcement (the re-dispatch is for a LOST event, never a habit)',
+      logs2.length === 0 && firstTime.redispatched === false && firstTime.firstSaw === 1 && firstTime.saw === 1 && firstTime.typed === true,
+      JSON.stringify({ announcements: logs2.length, redispatched: firstTime.redispatched, firstSaw: firstTime.firstSaw, typed: firstTime.typed }).slice(0, 240))
+
+    // THE RECOVERY (the measured case): the first event was lost, the second lands. The instrument recovers AND reports it —
+    // `firstSaw 0, saw 1, re-dispatched` — so a green row beside that reading is not a page that was never typed into.
+    const logs3 = []
+    let attempts = 0
+    const flaky = { text: 'a surface that loses its first event' }
+    const recovered = await richType({ label: 'lost once', text: 'Q', insertText: async () => { attempts += 1; if (attempts >= 2) flaky.text += 'Q' }, readPageText: async () => flaky.text, sleepFn: async () => {}, log: (line) => logs3.push(String(line)) })
+    check('F-2 unit: an event the page LOST is recovered by ONE re-dispatch, and the recovery is REPORTED (firstSaw 0, saw 1, re-dispatched, the line printed) so the row can never read as an untouched page',
+      attempts === 2 && recovered.redispatched === true && recovered.firstSaw === 0 && recovered.saw === 1 && recovered.typed === true
+        && logs3.some((line) => /typing re-dispatched: page saw 0 characters/.test(line)),
+      JSON.stringify({ attempts, redispatched: recovered.redispatched, firstSaw: recovered.firstSaw, saw: recovered.saw, logs: logs3 }).slice(0, 280))
+  }
+
+  // ---- F-2's SECOND FINDING: A READ THAT CANNOT SEE THE SURFACE MUST SAY SO (THE MEASURED DOUBLED CHARACTER) ----------
+  // LAYER (RCA-12): the INSTRUMENT layer. The three rows above test the RE-DISPATCH; these test its PRECONDITION. On the
+  // 2026-12-24 double gate the instrument took the typed-Q read 400 ms after `Input.insertText` — while the apply/repaint was
+  // mid-flight — read the surface's PRE-TYPE text, called that "the page saw 0 characters", re-dispatched, and the body went
+  // `242 → 244`. **The read window is the defect**: "the surface says zero" and "I could not see the surface" were the same
+  // value, and a single unconfirmed zero was enough to type again. Each row below is RED on the shipped instrument.
+  {
+    const BASE = 'B'.repeat(242)
+    const clockFrom = () => {
+      let held = 0
+      return { now: () => held, sleep: async (ms) => { held += Number(ms) } }
+    }
+
+    // (1) NO NODE AT THE SAMPLING INSTANT IS NOT "0 CHARACTERS". A read that lands on no surface (or on a node the repaint has
+    // taken away) must answer UNREADABLE — so the instrument cannot conclude that the page saw nothing, and the one
+    // re-dispatch is NOT taken. The shipped read coerced that to `''` and typed a second character.
+    {
+      const clock = clockFrom()
+      const logs = []
+      let dispatched = 0
+      const blind = await richType({
+        label: 'the surface cannot be read',
+        text: 'Q',
+        insertText: async () => { dispatched += 1 },
+        readPageText: async () => null,
+        sleepFn: clock.sleep,
+        now: clock.now,
+        quietMs: 600,
+        log: (line) => logs.push(String(line)),
+      })
+      check('F-2 unit: a read that lands on NO NODE answers UNREADABLE and is never `page saw 0 characters` — the one re-dispatch is NOT taken (dispatched once), and the record reports no reading (`saw` null) instead of a zero',
+        dispatched === 1 && blind.redispatched === false && blind.unreadable === true && blind.readable === false
+          && blind.saw === null && blind.after === null && blind.typed === false
+          && logs.some((line) => /could not read/.test(line)) && logs.some((line) => /re-dispatched/.test(line)) === false,
+        JSON.stringify({ dispatched, redispatched: blind.redispatched, unreadable: blind.unreadable, saw: blind.saw, after: blind.after, typed: blind.typed, logs }).slice(0, 380))
+    }
+
+    // (2) MID-REPAINT IS A SAMPLE, NOT A CONCLUSION. The pre-type read is settled; the FIRST post-insert read is taken while the
+    // repaint is mid-flight, so it still shows the PRE-TYPE text (a "zero" at that instant); the following reads show the
+    // repaint landed. Sampling to a settle and re-reading turns that into `saw 1` with NO re-dispatch — the measured sequence
+    // that produced a doubled character becomes one character.
+    {
+      const clock = clockFrom()
+      const logs = []
+      let dispatched = 0
+      const reads = [
+        { readable: true, text: BASE },       // 1: before the type — the pre-read's first sample (settled)
+        { readable: true, text: BASE },       // 2: before the type — the pre-read's second sample (they agree)
+        { readable: true, text: BASE },       // 3: the FIRST post-insert read — MID-REPAINT, still the pre-type text
+        { readable: true, text: `${BASE}Q` }, // 4: the repaint has landed
+        { readable: true, text: `${BASE}Q` }, // 5: and two consecutive reads agree
+      ]
+      let at = 0
+      const settledRow = await richType({
+        label: 'a mid-repaint read is not a zero',
+        text: 'Q',
+        insertText: async () => { dispatched += 1 },
+        readPageText: async () => reads[Math.min(at++, reads.length - 1)],
+        sleepFn: clock.sleep,
+        now: clock.now,
+        quietMs: 600,
+        log: (line) => logs.push(String(line)),
+      })
+      check('F-2 unit: a read taken MID-REPAINT (the surface still shows the pre-type text) does not count as zero — the first post-insert read saw 0, the sample runs to a settle and re-reads, so NO re-dispatch is taken and the page\'s single character reads as exactly +1',
+        dispatched === 1 && settledRow.redispatched === false && settledRow.unreadable === false
+          && settledRow.firstSaw === 0 && settledRow.settled === true && settledRow.saw === 1 && settledRow.exact === true && settledRow.typed === true
+          && logs.some((line) => /re-dispatched/.test(line)) === false,
+        JSON.stringify({ dispatched, reads: at, redispatched: settledRow.redispatched, settled: settledRow.settled, firstSaw: settledRow.firstSaw, saw: settledRow.saw, typed: settledRow.typed, logs }).slice(0, 400))
+    }
+
+    // (3) A DOUBLED CHARACTER IS AN INSTRUMENT FAULT, NOT A PASS. The event is lost, the ONE re-dispatch is taken — and this
+    // page takes it TWICE (the measured `242 → 244`). The row must fail: the page had to gain EXACTLY `text.length`.
+    {
+      const clock = clockFrom()
+      const logs = []
+      let dispatched = 0
+      const page = { text: BASE }
+      const doubled = await richType({
+        label: 'the re-dispatch doubled the character',
+        text: 'Q',
+        insertText: async () => { dispatched += 1; if (dispatched >= 2) page.text = `${page.text}QQ` },
+        readPageText: async () => page.text,
+        sleepFn: clock.sleep,
+        now: clock.now,
+        quietMs: 600,
+        log: (line) => logs.push(String(line)),
+      })
+      check('F-2 unit: when the ONE re-dispatch types the character TWICE the row FAILS (`saw 2`, `exact false`, `typed false`) — a doubled character is an instrument fault and never a pass',
+        dispatched === 2 && doubled.redispatched === true && doubled.saw === 2 && doubled.exact === false && doubled.typed === false
+          && logs.some((line) => /typing re-dispatched: page saw 0 characters/.test(line)),
+        JSON.stringify({ dispatched, redispatched: doubled.redispatched, saw: doubled.saw, exact: doubled.exact, typed: doubled.typed }).slice(0, 300))
+    }
+  }
+
+  if (UNITS_ONLY) {
+    if (failures.length > 0) {
+      console.log(`[verify-rich-caret] UNIT ROWS FAILED: ${failures.length} check(s): ${failures.join('; ')}`)
+      process.exit(1)
+    }
+    console.log('[verify-rich-caret] UNIT ROWS PASSED')
+    process.exit(0)
   }
 
   await cdp()
@@ -2602,18 +2912,21 @@ try {
     // "this wait was mislabelled". Every miss now lands in ONE ledger this block asserts on, WITH the bound it burned, how
     // long it waited, and the last record body it saw — so "never" and "late" are different readings, not one line.
     const d95SettleMisses = []
-    const d95Wait = async (predicate, timeoutMs = 15_000, label = 'state') => {
-      const started = Date.now()
-      const deadline = started + timeoutMs
-      let last = await d95State()
-      while (Date.now() < deadline && !predicate(last)) { await sleep(250); last = await d95State() }
-      const elapsed = Date.now() - started
-      const settled = predicate(last) === true
-      if (!settled) {
-        d95SettleMisses.push({ label, bound: timeoutMs, elapsed, body: last?.body?.length ?? null, model: last?.mdText?.length ?? null, mode: last?.mode ?? null })
-        console.log(`[verify-rich-caret] D-95: '${label}' did not settle — bound ${timeoutMs} ms, waited ${elapsed} ms, last record body ${last?.body?.length ?? null} vs markdown model ${last?.mdText?.length ?? null} — ${JSON.stringify({ mode: last?.mode, surfaceMode: last?.surfaceMode, documentId: last?.documentId, body: last?.body?.length, dom: last?.dom }).slice(0, 600)}`)
+    // **EVERY WAIT IN THIS BLOCK IS BOUNDED ON THE LEG'S OWN CLOCK (D-133, re-opened), AND THE FIGURE IS PRINTED.** The
+    // signature is unchanged — the second argument is now the FLOOR, i.e. exactly the fixed bound each row always had, so no
+    // row's claim is weakened — and the allowance above the floor is earned by the leg's elapsed time (`richBound`). Every wait
+    // prints `bound … waited … last record body …`, so "the chain landed late on a slow box" is a READING in the log rather
+    // than an inference from the leg's total.
+    const d95Wait = async (predicate, floorMs = 15_000, label = 'state') => {
+      const legElapsedMs = Date.now() - LEG_T0
+      const answer = await richWait({ label, floorMs, legElapsedMs, read: d95State, predicate })
+      const last = answer.last
+      console.log(`[verify-rich-caret] D-95 bound '${label}': bound ${answer.boundMs} ms (leg elapsed ${legElapsedMs} ms, floor ${floorMs} ms, cap ${RICH_CAP_MS} ms, k ${RICH_SCALE}), waited ${answer.elapsed} ms, last record body ${last?.body?.length ?? null}${answer.settled === true ? '' : ' — DID NOT SETTLE'}`)
+      if (answer.settled !== true) {
+        d95SettleMisses.push({ label, bound: answer.boundMs, elapsed: answer.elapsed, body: last?.body?.length ?? null, model: last?.mdText?.length ?? null, mode: last?.mode ?? null })
+        console.log(`[verify-rich-caret] D-95: '${label}' did not settle — bound ${answer.boundMs} ms, waited ${answer.elapsed} ms, last record body ${last?.body?.length ?? null} vs markdown model ${last?.mdText?.length ?? null} — ${JSON.stringify({ mode: last?.mode, surfaceMode: last?.surfaceMode, documentId: last?.documentId, body: last?.body?.length, dom: last?.dom }).slice(0, 600)}`)
       }
-      return { ...last, d95settled: settled, d95elapsed: elapsed, d95bound: timeoutMs }
+      return { ...last, d95settled: answer.settled, d95elapsed: answer.elapsed, d95bound: answer.boundMs }
     }
     // **THE MODE PRESS REPORTS ITS OWN SETTLE (D-133 instrument finding), AND IT SETTLES ON THE APP'S OWN WORD.** The settings
     // buttons are `settings-stage-mode-<option>` (`markdown` / `html` / `read`) but the app answers `markdown` / `rich` / `read`
@@ -2653,18 +2966,52 @@ try {
       const y = Math.round(r.y + r.height / 2)
       return { x, y, hit: (document.elementFromPoint(x, y) || {}).id || null, focusedBefore: document.activeElement === surface }
     })()`)
+    let d95Typing = null
     if (d95SurfacePoint === null) fail('D-95 live: the rendered markdown surface offers a point to press (the sequence has no arm to type into)')
     else {
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: d95SurfacePoint.x, y: d95SurfacePoint.y, button: 'left', clickCount: 1 })
-      await sleep(60)
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: d95SurfacePoint.x, y: d95SurfacePoint.y, button: 'left', clickCount: 1 })
-      await sleep(400)
-      await send('Input.insertText', { text: 'Q' })
+      // THE PRESS IS THE CARET'S DOOR, AND IT IS ALSO THE RE-DISPATCH'S (F-2): a second `insertText` needs a caret to type
+      // into, so the instrument re-presses the same point before it types again.
+      const d95PointPress = async () => {
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: d95SurfacePoint.x, y: d95SurfacePoint.y, button: 'left', clickCount: 1 })
+        await sleep(60)
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: d95SurfacePoint.x, y: d95SurfacePoint.y, button: 'left', clickCount: 1 })
+        await sleep(400)
+      }
+      // **THE READ ANSWERS A RECORD, SO IT CAN SAY "I COULD NOT SEE THE SURFACE"** (F-2's second finding). A missing node — or
+      // a node the apply/repaint has taken away — is `{readable:false}`, NOT `''`: the shipped read turned both into "0
+      // characters" and typed a second character (`body 242 → 244` on BOTH 2026-12-24 gate runs). What the read sees is the
+      // TEXT; whether that text is settled is the instrument's settle's business, so a snapshot inside the repaint window is a
+      // sample and never a conclusion.
+      const d95SurfaceRead = () => evaluate(`(() => {
+        const page = document.getElementById('stage-doc')
+        const surface = (page ? page.querySelector('[id="editor-md-surface"]') : null) || document.getElementById('editor-md-surface')
+        if (!surface) return { readable: false, reason: 'no editor-md-surface node at the sampling instant' }
+        if (surface.isConnected === false) return { readable: false, reason: 'the surface node is detached (the apply is between paints)' }
+        return { readable: true, text: String(surface.textContent || '') }
+      })()`)
+      await d95PointPress()
+      // **THE TYPING INSTRUMENT (F-2)** — one dispatch, a SETTLED read of the page's own text, and only on an AFFIRMATIVE
+      // zero (readable, the DOM has stopped changing, still the pre-type text) ONE re-dispatch said out loud. The quiet window
+      // is earned by the leg's own clock (`richBound`), because a slow box needs a longer window to hold still — and the
+      // record is `typed` only when the page gained EXACTLY one character, so a doubled character FAILS here.
+      const d95TypeLegElapsed = Date.now() - LEG_T0
+      d95Typing = await richType({
+        label: 'the typed Q',
+        text: 'Q',
+        insertText: async (text) => { await send('Input.insertText', { text }) },
+        readPageText: d95SurfaceRead,
+        placeCaret: d95PointPress,
+        settleMs: 400,
+        legElapsedMs: d95TypeLegElapsed,
+        sleepFn: sleep,
+      })
+      console.log(`[verify-rich-caret] typing 'the typed Q': quiet window ${d95Typing.quietMs} ms (leg elapsed ${d95TypeLegElapsed} ms, floor ${RICH_SETTLE_FLOOR_MS} ms, cap ${RICH_SETTLE_CAP_MS} ms, k ${RICH_SCALE}), before ${d95Typing.before === null ? 'UNREADABLE' : `${d95Typing.before.length} chars`}, first read ${d95Typing.firstSaw === null ? 'UNREADABLE' : `${d95Typing.firstSaw >= 0 ? '+' : ''}${d95Typing.firstSaw}`}, settled ${d95Typing.settled} after ${d95Typing.reads} reads, saw ${d95Typing.saw === null ? 'UNREADABLE' : d95Typing.saw}, exact ${d95Typing.exact}, re-dispatched ${d95Typing.redispatched}`)
     }
     const d95Typed = await d95Wait((held) => held?.body.includes('Q') && held?.body.length === d95Baseline.length + 1, 15_000, 'the typed Q saved')
     check('D-95 live: one real keystroke in the rendered document reaches the RECORD (the save lands — this is what makes the echo clear the record\'s html)',
-      d95Typed?.body.length === d95Baseline.length + 1 && d95Typed.body.includes('Q') && d95Typed?.mdText === d95Typed.body,
-      JSON.stringify({ body: d95Typed?.body?.length, baseline: d95Baseline.length, model: d95Typed?.mdText?.length }).slice(0, 240))
+      d95Typing?.typed === true && d95Typing?.saw === 1
+        && d95Typed?.body.length === d95Baseline.length + 1 && d95Typed.body.includes('Q') && d95Typed?.mdText === d95Typed.body,
+      JSON.stringify({ body: d95Typed?.body?.length, baseline: d95Baseline.length, model: d95Typed?.mdText?.length, typing: d95Typing === null ? null : { firstSaw: d95Typing.firstSaw, saw: d95Typing.saw, exact: d95Typing.exact, typed: d95Typing.typed, readable: d95Typing.readable, settled: d95Typing.settled, reads: d95Typing.reads, quietMs: d95Typing.quietMs, redispatched: d95Typing.redispatched, reason: d95Typing.reason ?? null } }).slice(0, 420))
 
     // (2)-(3) THE SURFACE ROUND TRIP, BY REAL PRESSES ON THE AUTHORED TOGGLE.
     const d95ToggleOnce = async () => {
