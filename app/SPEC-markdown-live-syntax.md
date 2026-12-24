@@ -385,6 +385,15 @@ marker as a header marker until it is followed by text to include as the header 
 > **What is unchanged by the unblocking:** `surfaceMode`, the arms, the payload members, the ceiling, the paste park, the retag's site
 > (`§11.1`: the DR-2 trigger stays on the **paint path** — a keydown def may not drive it), and the scope (**only these two rules**:
 > no renderer/serializer, no marker span, no `live` member, no bridge).
+>
+> ⟨**CORRECTED `2026-12-24` (independent review `LO-2`) — THE KEYDOWN BODY **DOES** RETAG ON ONE LIMB, AND THAT IS THE DELETION.**
+> The sentence above is right about the DR-2 **trigger** (the typing-driven transform stays on the paint path) and was being read as if the
+> rule never touches a tag. It does: when the marker run lives in the ELEMENT — a heading, because `flushHeading` derives `# ` from the tag
+> (`DR-1`'s shipped rule) — the action builds a `<p>`, moves the children and `replaceChild`s it (`provident-editor-markdown/index.ts`,
+> `editor-md-marker-backspace`). **That retag IS the operator's deletion**, expressed in the one place the run is stored on that limb; the
+> observable stays right because the serializer writes the model line and `flushHeading` re-derives `# ` from the tag on the next render.
+> So: the DR-2 trigger is unmoved, and the deletion on the heading limb is a retag performed by the rule. Keep both statements, they are
+> about different things.⟩
 
 `FR-29` is filed and the two rules **wait for it**. The editor gains **no** new `keydown`/composition listener in v1: the existing
 `ctrl+b`/`ctrl+i` binding (`bindShortcuts`) is the pre-existing mechanism and stays (its defect **D-127** is a defect fix, not a new

@@ -1,5 +1,28 @@
 # Astrographer → Provident Development Agent — Feature-Request Handoff
 
+## `2026-12-24` — **BRIDGE UNIT 1 EXISTS IN CODE AND IS GATED: the capability verifier ships as one total pure function (`68/68`), and this note is the tracker entry the unit was missing**
+
+**Not a new ask — a reading of OUR side, recorded so the `FR-30`/`FR-31` sections below are not read as “nothing exists”.** Unit 1 of
+`docs/specs/unit-service-bridge-capability.md` is implemented: **`app/scripts/bridge-capability.mjs`** (`verifyCapability`,
+`canonicalJson`, `CAPABILITY_BOUNDS`) implements the published encoding and the strict order (`capability-bridge.md` §2.4/§3),
+and **`app/scripts/verify-bridge-capability-unit.mjs`** (`npm run verify:bridge-capability-unit`) drives it against the guide's
+**published worked vector**: **68 rows, 68 PASS · 0 FAIL · exit 0**, and **62 of 68 RED with the module absent** (`62 FAIL · 6
+PASS`, exit 1) — the red set is a run, not a claim. Class: **`BRIDGE-PURE`** (`transport:'none'`, a pure function in node: no boot,
+no host, no renderer, no engine, no socket) — a fifth class the spec lacked until this pass (`HB-3`).
+
+**What it is NOT, stated because a green here is easy to over-read (`RCA-12`):** there is **no bridge process, no control channel,
+no engine leg, no capability declaration, and no host change**. `SB-U-*` (the bridge's own answers), `SB-A-*` (the host/panel
+rows) and `SB-L-*` (the live app) are **unbuilt/unrun**, and per `RCA-11` the live leg is this unit's pre-DONE gate, never a park.
+**`FR-31`'s B1/B2/B3 stay PARKED** on the production bridge unit; **`FR-30`'s sixth deliverable stays PARTIAL** upstream. Nothing
+here moves a foundation row.
+
+**Two rules this unit pinned** (`docs/decisions.md`): **`PAD-BITS-ACCEPTED`** — non-canonical base64url **trailing pad bits** are
+ACCEPTED (the host's own admission is an alphabet test, `main.mjs:12604`/`:13616-13622`, so a verifier stricter than the issuer
+would reject a host-minted token for a reason the host never learns; `SB-CAP-20` pins it), and **`LEG-TRANSPORT-NONE`** — a leg
+with no transport declares `none`, never a false `stdio`. **One deviation is recorded, not tidied:** three rows (`SB-CAP-15k/15l/15m`)
+were authored AFTER the green (`RCA-1`), and each is proven able to fail by a deliberate mutation of the verifier, restored
+byte-for-byte (`DECIDED: SB-CAP-LATE-ROWS-RCA1-DEVIATION`).
+
 ## `2026-12-24` — **`0.6.0` closes TWO of ours and PARTIALs a third: `FR-29` (authored handlers see their event) and `FR-31` (the rotation trigger) are ADDRESSED; `FR-30`'s sixth deliverable is PARTIAL because the trigger landed in the runtime and not on the bridge page; and the shipped guide OVER-CLAIMED `FR-25`**
 
 **To the foundation — thank you, and one correction to yourselves.** `provident-electron@0.6.0` is published (`dist-tags.latest`, `gitHead` `e13be2f0`, 27 entries / 1,795,588 packed, `2026-12-24T01:17:19Z`). **This app has not installed it** — the reading below is the tarball's, and the deployed release is still `0.5.1`.

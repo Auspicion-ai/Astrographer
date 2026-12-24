@@ -14,7 +14,8 @@
 //     Ed25519 signature over the UTF-8 bytes of that string; canonical JSON = sorted keys, compact, no whitespace, `undefined`
 //     dropped, non-finite numbers and lone surrogates refused; **`=` or any non-alphabet character is a refusal**, because
 //     padding is a second spelling of the same bytes;
-//   · the closed header `{alg:"Ed25519", kid}` and the closed 14-member claim set (`:34-62`);
+//   · the closed header `{alg:"Ed25519", kid}` and the closed 13-member claim set (`:34-62`; twelve of them mandatory — the
+//     optional `sessionId` makes thirteen, never fourteen);
 //   · the strict order (`:79-106`), size → shape → parse → header → version → key → signature → audience/scope → module →
 //     time, refusing on the FIRST failure, with `alg` PINNED (never honoured from the token) and audience/scope compared
 //     against the bridge's CONFIGURED values, never against anything the token asserts;

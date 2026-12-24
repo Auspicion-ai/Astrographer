@@ -3,6 +3,69 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ DONE `2026-12-24` — **THE MARKER RULE'S BARE-TEXT LIMB** (independent review `HB-1`): a Backspace on a NEW document — the operator's first characters are a **BARE TEXT CHILD** of the surface — was **SWALLOWED** (cancel the key, delete nothing); and the **TWO POSITIVE CONTROLS** the six DR-8 rows lacked (`HB-2`) **red-first, then green**
+
+**STATUS `2026-12-24` — `FIXED · THE LEG READS 14 PASS · 0 FAIL (APP/assembled)`.** Two High findings from the independent review of the DR-8 unit, both about the
+**keydown body** (`app/modules/provident-editor-markdown/index.ts`, `editor-md-marker-backspace`), not about its def:
+
+| finding | the defect (measured) | the fix |
+| --- | --- | --- |
+| **HB-1** | on a **new document** the surface is painted EMPTY, so the operator's first characters land in a **bare text node that is a direct child of the surface** (and `paintRendered`'s focused short-circuit keeps it bare). `blockAtCaret` handed that TEXT node back as “the block”, and `dropLeadingText` walked a `TreeWalker` **rooted on it** — a text node has no child, so the walk found nothing, deleted nothing, and its `remaining === 0` answer was **discarded** — **after `preventDefault()` had already been called**. Result: the key was swallowed and the model did not move | (1) `dropLeadingText` gained the **text-node limb** (a bare text child's run is deleted like any other run); (2) **mutate first, cancel second** — `preventDefault()` moved AFTER the mutation and is reached only when `deleted === true`, and a press the rule cannot use answers `{status:'ignored', reason:'nothing-to-delete'}` **before** cancelling, so the browser's default stands; (3) the heading limb is now stated as what it is — **the deletion IS the retag** on that limb (`LO-2`), the observable right because `flushHeading` derives the run from the tag |
+| **HB-2** | every press the leg made was an `Escape` (no default) or a Backspace **exactly at a marker start** (where cancelling is correct), and text arrived via `Input.insertText` — **never a `keydown`**. An unconditional `preventDefault()` hoisted above the `run === ''` test would have passed all six | **two positive controls**, authored red-first: `HB-2a` an ordinary Backspace INSIDE a block (`Title` → `Titl`, the model follows) and `HB-2b` a **real character KEY** (`keyDown` carrying text, never `insertText`: `Title` → `TitleX`). Each drives an edit only the BROWSER's default can make |
+
+**RED FIRST (`2026-12-24`, rows authored and RUN against the deployed `1.2.0` bytes): `FAILED: 2 check(s)` — `12 PASS · 2 FAIL`.**
+`HB-1 precondition` **PASS** (the run really is a bare text child: `surface.children.length === 0`, DOM text `# T`, model `# T`),
+`HB-1a` **FAIL** (`model:"# T"` — the press wrote nothing), `HB-1b` **FAIL** (`text:"# T"`, `blocks:[]` — nothing deleted), and both
+**controls GREEN in the red run** (`HB-2a` `dom:"<p>Titl</p>"`, `model:"Titl"`; `HB-2b` `keys:1`, `dom:"<p>TitleX</p>"`,
+`model:"TitleX"`) — exactly what a control is for: they must NOT red on this defect, and they die on the hoisted-`preventDefault`
+regression instead. The setup types `# T` (an **interior** space), never `# `: Chromium serialises a trailing space in a
+contenteditable as `&nbsp;`, a different spelling of the run that would have made the row about the serializer rather than the rule.
+
+**GREEN: `ALL CHECKS PASSED`, exit 0, `14 PASS · 0 FAIL`** — the six DR-8 rows, the two `HB-1` rows, the two `HB-2` controls, the two
+precondition rows and the open/teardown harness checks; the real-OS-IME park printed and never counted. The readings: `HB-1a`
+`model:"T"`, `HB-1b` `text:"T"`, `blocks:[]`, `model:"T"`, `HB-2a`/`HB-2b` unchanged from the red run. The module version moves
+`1.2.0` → **`1.2.1`** (additive: no tool, no event, no payload member, no refusal word moved; one NEW ignored reason,
+`nothing-to-delete`).
+
+**LAYER (`RCA-12`), per row: every row above is APP / ASSEMBLED** (the app this leg spawns, a real CDP press, the model read back
+over HTTP). **What these rows do NOT prove:** that a real OS input method composes (the IME park stands); that the marker
+RENDERER paints a faded run (its own unit, unshipped); or anything about the other two editors' arms. The `rich` leg's paint/input
+door is the neighbour check, run once at the gate when the box is idle.
+
+### ⟶ DONE `2026-12-24` — **BRIDGE UNIT 1 SHIPS: the capability verifier as ONE TOTAL PURE FUNCTION** (commits `f98f209` + `006a953`), recorded HERE because it shipped in code and in no tracker: **68/68 rows green**, **mutation-proven** late rows, and **`transport:'none'`** — a class the spec did not have
+
+**STATUS `2026-12-24` — `SHIPPED · 68/68 BRIDGE-PURE ROWS GREEN · THE BRIDGE ITSELF NOT STARTED`.** Unit 1 of
+`docs/specs/unit-service-bridge-capability.md` is the ONE function that decides whether a capability stands:
+`app/scripts/bridge-capability.mjs` (`verifyCapability`, plus `canonicalJson` and `CAPABILITY_BOUNDS`), driven by
+`app/scripts/verify-bridge-capability-unit.mjs` (`npm run verify:bridge-capability-unit`) against the guide's **published worked
+vector** (`docs/guides/capability-bridge.md:108-182`). Nothing else of the bridge exists: no process, no control channel, no engine
+leg, no module declaration, no host change.
+
+**RED FIRST, THEN AGAIN AT THE FINAL ROW SET (`RCA-1`).** The first red run was **57 failing rows against an absent module** (commit
+`f98f209`'s record, on that pass's 65-row set); the final row set reds **62 of 68** — re-measured this pass by pointing the loader at
+a nonexistent file: **`62 FAIL · 6 PASS`, exit 1**, **61** naming `the verifier module did not load` as their OBSERVED value and the
+62nd being `SB-CAP-16b`, which can only report `unreadable` when there is no source to scan. The six that stay green are the pure
+literals (`02d`, `03a`, `08a`, `09f`, `16a`, `20a`) — they need no module, so they must not red.
+
+**GREEN: 68/68, exit 0** (`all rows pass`), re-run this pass. **THE LATE ROWS ARE MUTATION-PROVEN, NOT ASSERTED** (`RCA-1`,
+self-reported): `SB-CAP-15k/15l/15m` — step 10's two lifetime arms, implemented but undriven at the first green — were authored
+AFTER it, so the verifier was deliberately mutated three times (`2026-12-24`): **A** accept a TTL over the maximum `→ 15k FAILS
+(1 failing row)`; **B** accept `exp <= iat` `→ 15l FAILS (1 row, the next arm catching it)`; **C** treat exactly 300 000 ms as over
+`→ 15m FAILS and 16 rows collapse with it`, the same fact read from the other side. The verifier was restored **byte-for-byte**
+(sha256 `3b6a4a86…ece3e`, identical before and after; the restored run is 68/68).
+
+**THE ONE DELIBERATE NON-STRICTNESS, PINNED** (`PAD-BITS-ACCEPTED`, spec §4.6): `SB-CAP-20` constructs a base64url signature segment
+with only its **pad nibble** moved — a different 541-byte token whose 86-character segment decodes to the **same 64 signature
+bytes** — and asserts it **verifies** and yields the **same claims object**. The rule: a verifier **stricter than the issuer** would
+refuse a capability the host can legitimately mint (the host's own admission is an alphabet test, `main.mjs:12604`/`:13616-13622`).
+
+**LAYER (`RCA-12`), stated per row: every SB-CAP row is BRIDGE-PURE** — the verifier driven as a pure function in node against the
+published vector, no boot, no host, no renderer, no engine, no socket (`transport:'none'`, `dom:'none'`, `guard:'none'` in
+`scripts/lib.mjs`'s `BATTERY_CAPABILITIES`; `LEG-TRANSPORT-NONE`). **What 68/68 does NOT prove:** that a host spawns a bridge, that
+the control channel delivers a ring, that a policy is approved, that two modules share one runtime, that the window's session
+reaches the revocation path, or that the engine leg works — `SB-A-*` (@host/ASSEMBLED-HOST) and `SB-L-*` (APP/LIVE) are **unrun**,
+and per `RCA-11` the live leg is this unit's pre-DONE gate, not a parked row. `SB-U-*` (the bridge's own answers) remain **unbuilt**.
+
 ### ⟶ DONE `2026-12-24` — **THE TWO DR-8 RULES SHIP AS AUTHORED DEFS** (`SPEC` §11.3 UNBLOCKED by `FR-29` in `provident-electron@0.6.0`): **Backspace-at-marker** and the **composition gate** on the stage's `editor-md-surface`, **red first (6 rows), then green three times (6 rows)**, plus `FR-29`'s own unrun acceptance rows **A1 and A5 — now RUN on the assembled app**
 
 **STATUS `2026-12-24` — `SHIPPED · APP-ROWS GREEN ×3 · ONE PARK LEFT (the real OS IME)`.** The ruled scope was exactly these two
@@ -42,7 +105,9 @@ path, run because this unit touches `paintAll` and the input door).
 ⟨**REVIEW RE-RUNS `2026-12-24` — an independent review of this unit (not its author), recorded beside the readings above and rewriting
 none of them.** RE-TAKEN HERE: `typecheck` **clean**, `modules` **9 written**, Unit 0 **`42/42`, `ALL CHECKS PASSED`, exit 0**
 (envelope-class), and `verify:live-syntax-gate` through `battery-run.mjs` — **`ALL CHECKS PASSED`, exit 0, `151.8 s`
-(`verdict=pass exit=0`)**, six rows green, the park printed and never counted. ONE REVIEW RUN READ A DROPPED INSTRUMENT: the page
+(`verdict=pass exit=0`)**, six rows green, the park printed and never counted. ⟨**RE-READ `2026-12-24`**: the leg now carries **four more claim rows**
+(14 checks: the six above + `HB-1a`/`HB-1b`/`HB-2a`/`HB-2b`), so "six rows" is this pass's count, not the leg's.⟩ ONE REVIEW RUN
+READ A DROPPED INSTRUMENT: the page
 never took the `Input.insertText` that types `# `, and **`R1a` printed PASS anyway** (its condition omitted the typed precondition) —
 the row could be satisfied by a press that removed nothing. **FIXED by GATING `R1a` on that precondition (a strengthening; no row was
 weakened).** **`verify:rich` WAS ALSO RE-RUN AND READ THE `D-133` FIVE** (`221 PASS · 5 FAIL`, the same five labels at the same lines
@@ -50,7 +115,12 @@ weakened).** **`verify:rich` WAS ALSO RE-RUN AND READ THE `D-133` FIVE** (`221 P
 a box whose syntax-gate runs take `151.8 s` against this row's `65.6–81.4 s`; and the diff cannot reach that path (the `composing`
 guard needs a `compositionstart` the rich leg never dispatches, and the new defs bind `editor-md-surface` only). **So the `639.1 s`
 green above is QUOTED, not re-verified here, and the five reds are `D-133`'s third reading, not this unit's** — recorded in
-`app/DEFECTS.md` with its trigger.⟩
+`app/DEFECTS.md` with its trigger.
+⟨**RE-READ `2026-12-24` (MD-3) — THIS THIRD READING IS CLOSED, NOT STANDING.** The five reds above were the INSTRUMENT's, and
+they were fixed at **`d984fbc`**: the F-2 read can now answer UNREADABLE, the one re-dispatch is taken only on an AFFIRMATIVE zero
+(two agreeing reads across a settle, `600 ms` floor / `3,000 ms` cap), and a DOUBLED character FAILS — **`D-133`'s record-save rows
+and the typed-Q row are GREEN in both `rich` runs at that commit (`235 PASS · 0 FAIL`, `422.4 s` / `801.4 s`)**. No row of the DR-8
+unit was ever red in a `rich` run: the diff cannot reach that path. The paragraph above is kept as filed (`RCA-8(c)`).⟩
 
 ### ⟶ DONE `2026-12-24` — **`provident-electron@0.6.0` ADOPTED AND GATED** (commit `2548c8d`), then the ACCEPTANCE RUN this queue owed: **FR-29 A4 GREEN on the assembled app**, **A1/A5 PARKED with their trigger**, **FR-31's trigger DRIVEN and refused** with **B1–B3 PARKED** — no module changed
 
@@ -72,8 +142,8 @@ read `226 PASS / 0 FAIL`, leg totals `776.3 s` / `510.7 s`**). **The five `main.
 | row | verdict | reading |
 | --- | --- | --- |
 | **FR-29 A4** | **GREEN (both halves)** | a real CDP input into the authored `editor-md-source` textarea; the dispatch read **at the call frame** (CDP breakpoint on `runtime/renderer/renderer.js:8945`) gives `eventName:"input"`, `argCount:2`, `args[0]` = the textarea's value (**253** = 242 + 11 typed), last argument the frozen view with **`type:"input"`** and a `preventDefault` member and **no `target`**; the markdown model equals the textarea (253) |
-| **FR-29 A1** | **PARKED** | no authored `keydown` def exists in this app (two raw `addEventListener` sites only) — trigger: the owed DR-8 authored def pair |
-| **FR-29 A5** | **PARKED** | no authored body the operator surface can make throw — same trigger |
+| **FR-29 A1** | **RUN — GREEN `2026-12-24`** ⟨MD-3 annotation: the as-filed verdict was **PARKED**⟩ | **the park's premise is gone.** The owed DR-8 authored def pair landed, and A1 is now driven as `A1.1` + `A1.2` of `app/scripts/verify-live-syntax-gate.mjs` (APP/assembled, real CDP presses: the def reads `event.key`, and its `preventDefault()` cancels Chromium's block merge). *As filed:* no authored `keydown` def exists in this app (two raw `addEventListener` sites only) — trigger: the owed DR-8 authored def pair |
+| **FR-29 A5** | **RUN — GREEN `2026-12-24`** ⟨MD-3 annotation: the as-filed verdict was **PARKED**⟩ | **the park's premise is gone.** A REAL throw inside the authored body (`window.getSelection` injected to throw for exactly one press, `reached:1`, the renderer alive, a second press still firing the rule) — row `A5` of the same leg. *As filed:* no authored body the operator surface can make throw — same trigger |
 | **FR-31 B0 (the trigger)** | **GREEN** | `capability({service:'gnosis', action:'rotate-capability-key'})` answers **`{"status":"refused","reason":"capability-control-unavailable","message":"runtime-unavailable"}`**; `services.status()` carries **0** rows with a `capability` record; the admin panel authors **0** `auth-admin-cap-rotate-*` |
 | **FR-31 B1/B2/B3** | **PARKED** | no service of this app declares `auth:'host-capability'` → `RUNTIMES` empty → no ring, **no kid on any request's path**; trigger: the production bridge unit; B2 additionally needs a bound **> 330 s** (`REVOCATION_RETENTION_MS`) + the retire ack |
 

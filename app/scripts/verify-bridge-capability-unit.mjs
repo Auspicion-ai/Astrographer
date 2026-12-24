@@ -9,7 +9,7 @@
 // reproduced them, and this leg re-reproduces them from the published bytes rather than trusting them):
 //   · token 541 UTF-8 bytes, segments 51 / 402 / 86 characters            (`:128-138`, `:30-32` the 86-char signature)
 //   · header {"alg":"Ed25519","kid":"kid-vector-1"}                       (`:36-40`, `:114-118`)
-//   · claims: the closed 14-member set, `v`=1                             (`:42-62`, `:120-124`)
+//   · claims: the closed 13-member set (twelve mandatory + optional `sessionId`), `v`=1  (`:42-62`, `:120-124`)
 //   · iat 1767225600000, exp 1767225900000 → TTL exactly 300 000 ms, the published maximum   (`:123`, `:66-77`)
 //   · aud emerald-gnosis, scope emerald-store:gnosis, module emerald-editor, kid kid-vector-1 (`:123`)
 //   · allowedModules emerald-{editor,intelligence,refactor,tests}, keyIdRef ring-vector-1     (`:150-152`)

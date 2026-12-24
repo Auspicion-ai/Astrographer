@@ -30,6 +30,15 @@
 //     `docs/pending.md`'s PARKED-WITH-TRIGGER row (no input method is drivable from a page session) stands untouched, and this
 //     row never closes it. What it does measure is the rule: an `input` that arrives inside the pair does NOT reach the model,
 //     and the deferred transform lands AT `compositionend`.
+//   · **HB-1** (independent review `2026-12-24`) — the NEW-DOCUMENT path: on an EMPTY surface the operator's first characters are
+//     a BARE TEXT CHILD, and the marker rule used to hand that text node back as "the block", walk a TreeWalker ROOTED on it
+//     (which finds no node), DISCARD the `remaining === 0` answer, and cancel the key anyway — a swallowed Backspace that wrote
+//     nothing. `HB-1a` (the press is not swallowed) and `HB-1b` (the run goes WHOLE from the bare text child) fail on those bytes.
+//   · **HB-2** (same review) — the TWO POSITIVE CONTROLS the six negative rows lacked: every press here used to be an `Escape`
+//     (no default) or a Backspace exactly at a marker start, and text arrived via `Input.insertText`. An unconditional
+//     `preventDefault()` hoisted above the rule's own test would have passed all six while making the surface stop accepting
+//     typed characters. `HB-2a` drives an ordinary Backspace INSIDE a block (`Title` → `Titl`) and `HB-2b` a REAL character KEY
+//     (`keyDown` carrying text, `Title` → `TitleX`); each edit is one only the browser's default can make.
 //
 // WHAT IS A PRECONDITION AND WHAT IS THE GESTURE (DR-12's wording discipline). The harness PLACES the model (through the app's
 // own `provident.dispatch` door onto the authored `editor-md-surface` def) and PLACES the caret. Every claim below is about what
@@ -161,6 +170,31 @@ const armKeyRecorder = () => evaluate(`(() => {
 const resetKeys = () => evaluate(`(() => { if (window.__keys) { window.__keys.count = 0; window.__keys.last = '' } return true })()`)
 const keyCount = () => evaluate(`(window.__keys ? window.__keys.count : -1)`)
 
+/** A REAL character key: `keyDown` carrying its TEXT (never `Input.insertText`), so the claim is about a KEYDOWN reaching the
+ *  authored def while the browser's own insertion default still runs. A `preventDefault()` on this path leaves the surface
+ *  unable to accept a typed character — which is exactly what the two positive controls below exist to catch. */
+async function typeChar(ch) {
+  const upper = ch.toUpperCase()
+  const code = `Key${upper}`
+  const virtualKeyCode = upper.charCodeAt(0)
+  const dispatchOnce = async () => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code, text: ch, unmodifiedText: ch, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode })
+    await sleep(60)
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code, windowsVirtualKeyCode: virtualKeyCode, nativeVirtualKeyCode: virtualKeyCode })
+  }
+  await resetKeys()
+  await dispatchOnce()
+  await sleep(500)
+  if ((await keyCount()) === 0) {
+    console.log(`[live-syntax-gate] harness: the typed '${ch}' key registered NO keydown in the page — dispatched once more`)
+    await resetKeys()
+    await dispatchOnce()
+    await sleep(500)
+  }
+  await sleep(150)
+  return await keyCount()
+}
+
 /** A REAL CDP key press: `keydown` (raw, so the browser's own editing default is what runs) then `keyup`. A press the page never
  *  saw is RE-DISPATCHED ONCE and said out loud — that is a harness fact, never a row outcome. */
 async function keyPress(key, code, virtualKeyCode) {
@@ -225,6 +259,42 @@ const placeCaretAtBlockStart = (index) => evaluate(`(() => {
   return { tag: block.tagName, text: String(block.textContent || ''), collapsed: sel.isCollapsed, inSurface: surface.contains(range.startContainer), activeElement: document.activeElement === surface }
 })()`)
 
+/** PLACE the caret at the END of block `index`'s text — INSIDE the block and never at its text start, which is the position the
+ *  marker rule is keyed on (the positive control for an ORDINARY Backspace: the default must delete one character there). */
+const placeCaretAtBlockEnd = (index) => evaluate(`(() => {
+  const surface = ${SURFACE}
+  if (!surface) return { error: 'no-surface' }
+  const block = [...surface.children][${Number(index)}]
+  if (!block) return { error: 'no-block' }
+  if (typeof surface.focus === 'function') surface.focus()
+  const range = document.createRange()
+  range.selectNodeContents(block)
+  range.collapse(false)
+  const sel = window.getSelection()
+  sel.removeAllRanges()
+  sel.addRange(range)
+  return { tag: block.tagName, text: String(block.textContent || ''), collapsed: sel.isCollapsed, inSurface: surface.contains(range.startContainer), activeElement: document.activeElement === surface }
+})()`)
+
+/** PLACE the caret at the start of the surface's FIRST text node — the NEW-DOCUMENT path, where the operator's first characters
+ *  are a BARE TEXT CHILD of the surface and there is no element block to walk (DR-12: a harness-placed selection is admissible
+ *  as a PRECONDITION). */
+const placeCaretAtSurfaceTextStart = () => evaluate(`(() => {
+  const surface = ${SURFACE}
+  if (!surface) return { error: 'no-surface' }
+  if (typeof surface.focus === 'function') surface.focus()
+  const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT, null)
+  const first = walker.nextNode()
+  if (!first) return { error: 'no-text-node', html: String(surface.innerHTML) }
+  const range = document.createRange()
+  range.setStart(first, 0)
+  range.collapse(true)
+  const sel = window.getSelection()
+  sel.removeAllRanges()
+  sel.addRange(range)
+  return { text: String(first.data), bare: first.parentNode === surface, children: surface.children.length, collapsed: sel.isCollapsed, inSurface: surface.contains(range.startContainer), activeElement: document.activeElement === surface }
+})()`)
+
 try {
   await connectCdp()
   await send('Emulation.setFocusEmulationEnabled', { enabled: true })
@@ -244,6 +314,14 @@ try {
   const setModel = async (html) => {
     await evaluate(`(() => { const held = document.activeElement; if (held && held.blur) held.blur(); return true })()`)
     await call('provident.dispatch', { target: { kind: 'cssId', cssId: 'editor-md-surface' }, event: 'input', args: [html] })
+    return true
+  }
+  /** SET the model through the SOURCE arm (markdown, not html): the rendered door REFUSES to empty a document over a live model
+   *  (D-117/DR-15), while the source arm and the tool door may — so this is the door a row uses when its subject is an EMPTY
+   *  rendered surface. A PRECONDITION setter, never a claim. */
+  const setModelFromSource = async (markdown) => {
+    await evaluate(`(() => { const held = document.activeElement; if (held && held.blur) held.blur(); return true })()`)
+    await call('provident.dispatch', { target: { kind: 'cssId', cssId: 'editor-md-source' }, event: 'input', args: [markdown] })
     return true
   }
   const settle = async (label, expectedHtml, timeoutMs = 20_000) => waitFor(label, async () => {
@@ -345,6 +423,83 @@ try {
       stateRevert !== null && afterRevert === 'Intro\n\nTitle' && stateRevert.blocks.length === 2
         && stateRevert.blocks[0].tag === 'P' && stateRevert.blocks[0].text === 'Intro',
       JSON.stringify({ blocks: stateRevert?.blocks ?? null, model: afterRevert }).slice(0, 400))
+
+    // ══ HB-1 — THE BARE-TEXT LIMB (the NEW-DOCUMENT path) ═══════════════════════════════════════════════════════════════════
+    // THE BUG THESE ROWS ARE ABOUT (independent review `2026-12-24`, HB-1). On a NEW document the surface is painted EMPTY, so the
+    // operator's first characters land in a BARE TEXT NODE that is a DIRECT CHILD of the surface, and `paintRendered`'s focused
+    // short-circuit keeps it bare (the model holds the run's line — `# T` here — while the DOM holds the same text as a text node).
+    // `blockAtCaret` handed that TEXT node back as "the block", and `dropLeadingText` walked a TreeWalker ROOTED ON IT: a text node
+    // has no child, so the walk found nothing, deleted nothing, and its `remaining === 0` answer was DISCARDED — after
+    // `preventDefault()` had already been called. The key was swallowed and NOTHING moved. Both rows below fail on those bytes.
+    //
+    // THE SETUP COMES THROUGH THE SOURCE ARM, and that is deliberate: the RENDERED door refuses to empty a document over a live
+    // model (D-117/DR-15's artefact defence), while the source arm may. The operator's real path to an empty document is this one.
+    await setModelFromSource('')
+    const emptyPainted = await settle('the document emptied through the SOURCE arm and the rendered surface painted EMPTY', '')
+    const emptyFocus = await evaluate(`(() => {
+      const surface = ${SURFACE}
+      if (!surface) return { error: 'no-surface' }
+      if (typeof surface.focus === 'function') surface.focus()
+      return { focused: document.activeElement === surface, html: String(surface.innerHTML), children: surface.children.length }
+    })()`)
+    // THE OPERATOR'S FIRST CHARACTERS ON A NEW DOCUMENT: typed into an EMPTY surface, so they land as a BARE TEXT CHILD. The run
+    // carries an INTERIOR space (`# T`), never a trailing one: Chromium serialises a trailing space in a contenteditable as
+    // `&nbsp;`, which is a different spelling of the run and would make this block about the serializer instead of the rule.
+    await send('Input.insertText', { text: '# T' })
+    await sleep(600)
+    const bareState = await surfaceState()
+    const bareModel = await modelText()
+    const bareOk = check('HB-1 precondition — the marker run lives in a BARE TEXT CHILD of the surface (NO element block: `surface.children.length === 0`, DOM text `# T`) and the model carries the same run: the NEW-DOCUMENT path, not the painted-block path',
+      emptyPainted === true && emptyFocus !== null && emptyFocus.error === undefined && emptyFocus.children === 0
+        && bareState !== null && bareState.html === '# T' && bareState.blocks.length === 0
+        && bareModel === '# T',
+      JSON.stringify({ painted: emptyPainted, focus: emptyFocus, html: bareState?.html ?? null, blocks: bareState?.blocks ?? null, model: bareModel }).slice(0, 400))
+    const caretBare = await placeCaretAtSurfaceTextStart()
+    await backspace()
+    const bareAfter = await surfaceState()
+    const bareAfterModel = await modelText()
+
+    check('HB-1a — the press on the NEW-DOCUMENT path is NOT SWALLOWED: the document MOVES (`# T` → `T`), so the key produced the edit it names. The old bytes cancelled the key and wrote NOTHING (model and DOM both stayed `# T`) — a `preventDefault()` reached without a mutation',
+      bareOk === true && caretBare !== null && caretBare.error === undefined && caretBare.collapsed === true && caretBare.bare === true
+        && bareAfterModel === 'T',
+      JSON.stringify({ caret: caretBare, model: bareAfterModel, dom: bareAfter?.html ?? null }).slice(0, 400))
+
+    check('HB-1b — the deletion SUCCEEDS on that bare-text path: the run is removed WHOLE from the text child in ONE press (`# T` → `T`), the surface is still element-free, and the DOM text and the model agree',
+      bareOk === true && bareAfter !== null && bareAfter.text === 'T' && bareAfter.blocks.length === 0
+        && bareAfterModel === 'T',
+      JSON.stringify({ text: bareAfter?.text ?? null, blocks: bareAfter?.blocks ?? null, model: bareAfterModel, focused: bareAfter?.focused ?? null }).slice(0, 400))
+
+    // ══ HB-2 — THE TWO POSITIVE CONTROLS THE SIX NEGATIVE ROWS LACKED ═════════════════════════════════════════════════════════
+    // Every press this leg made BEFORE this block was an `Escape` (no default at all) or a Backspace exactly at a marker start,
+    // where cancelling IS correct — and every character arrived through `Input.insertText`, never a `keydown`. An unconditional
+    // `preventDefault()` hoisted above the `run === ''` test would have passed all six negatives while making the surface stop
+    // accepting typed characters. These two rows are the controls that die on it: each drives an edit that only the BROWSER's
+    // default can make. They are GREEN before the HB-1 fix (the rule returns before cancelling on both paths) and must stay green.
+    await setModelFromSource('Title')
+    const placedControl = await settle('the model `Title` painted as <p>Title</p> for the two positive controls', '<p>Title</p>')
+    const caretEnd = await placeCaretAtBlockEnd(0)
+    await backspace()
+    const afterMidBackspace = await surfaceState()
+    const modelMidBackspace = await modelText()
+    check('HB-2a (CONTROL) — an ordinary Backspace with the caret INSIDE a block and NOT at its text start (where the marker rule lives) keeps the browser\'s DEFAULT: ONE character is deleted (`Title` → `Titl` in the DOM) and the model follows it',
+      placedControl === true && caretEnd !== null && caretEnd.error === undefined && caretEnd.text === 'Title' && caretEnd.activeElement === true
+        && afterMidBackspace !== null && afterMidBackspace.html === '<p>Titl</p>'
+        && modelMidBackspace === 'Titl',
+      JSON.stringify({ placed: placedControl, caret: caretEnd, dom: afterMidBackspace?.html ?? null, model: modelMidBackspace }).slice(0, 400))
+
+    await setModelFromSource('Title')
+    await settle('the model `Title` repainted for the typed-character control', '<p>Title</p>')
+    const caretTyped = await placeCaretAtBlockEnd(0)
+    const typedKeyCount = await typeChar('X')
+    await sleep(300)
+    const afterTyped = await surfaceState()
+    const modelTyped = await modelText()
+    check('HB-2b (CONTROL) — a REAL character KEY (a `keyDown` CARRYING TEXT, never `Input.insertText`) inserts into the surface and the model gains it (`Title` → `TitleX`): the keydown def must leave every key that is not its own alone, or the surface stops accepting typed characters',
+      caretTyped !== null && caretTyped.error === undefined && caretTyped.activeElement === true
+        && typedKeyCount > 0
+        && afterTyped !== null && afterTyped.html === '<p>TitleX</p>'
+        && modelTyped === 'TitleX',
+      JSON.stringify({ caret: caretTyped, keys: typedKeyCount, dom: afterTyped?.html ?? null, model: modelTyped }).slice(0, 400))
 
     // ══ A5 — a THROWING BODY DOES NOT KILL THE LISTENER ════════════════════════════════════════════════════════════════════
     await setModel('<p>Title</p>')

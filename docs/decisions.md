@@ -1,5 +1,40 @@
 # Astrographer — Active Decisions Summary
 
+**DECIDED `2026-12-24` (SB Unit 1) — `DECIDED: PAD-BITS-ACCEPTED` (ACTIVE).** Source:
+`docs/specs/unit-service-bridge-capability.md` §4.6 + row `SB-CAP-20` + `app/scripts/bridge-capability.mjs`'s header.
+**The verifier ACCEPTS a base64url segment whose final character carries non-canonical trailing PAD BITS** — a different spelling
+of the same decoded bytes — and does so on purpose: base64url spends six bits per character, so the published 86-character
+signature segment holds 64 bytes and its last character carries 2 significant bits and **4 pad bits**, i.e. **sixteen spellings
+decode to the same 64 signature bytes**. The host's own admission is an **alphabet test**, never a re-encode
+(`main.mjs:12604` via `isValidBase64URL` `:13616-13622`), so the host can legitimately mint the variant, and every claim, `jti` and
+authority in it is identical. **A verifier stricter than the issuer is the defect this avoids**: it would reject a host-minted
+capability for a reason the host would never learn, and every rejection surfaces as a bare `401` with no cause (guide `:336-337`).
+**What stays refused is unchanged:** `=`/padding and any non-alphabet character (step 2), and each segment must BE the canonical
+JSON **spelling** of what it decodes to (step 3). **Pinned, not accidental:** `SB-CAP-20a/b/c` builds the variant (published
+signature segment, only its pad nibble moved) and asserts it is a different 541-byte token whose signature segment decodes to the
+**same 64 bytes**, that it **verifies** (`ok`), and that it yields the **same claims object** byte for byte. **LAYER:**
+BRIDGE-PURE (a pure function in node; no boot, no socket, no app).
+
+**DECIDED `2026-12-24` (SB Unit 1) — `DECIDED: LEG-TRANSPORT-NONE` (ACTIVE).** Source: `app/scripts/lib.mjs`
+(`BATTERY_CAPABILITIES` + `CAPABILITY_VOCABULARY`) + `docs/specs/unit-service-bridge-capability.md` §8.1. **A battery with no
+transport declares `transport:'none'` — never a false `stdio`.** `stdio` in that table is a CLAIM: a host was booted and its pipes
+carried the measurement. A leg that boots nothing (Unit 1's own node leg, `bridge-capability-unit`, which drives the verifier as a
+pure function against the published vector) declares `none`; `none` is a member of the vocabulary precisely so the honest word
+exists, and a leg that quietly grew a transport would have to change its declaration first (the declaration is validated against
+`CAPABILITY_VOCABULARY.transport`, not merely tolerated). `dom`/`guard` already had `none` for the same fact; the transport axis was
+the one that lacked it until this row. **LAYER:** the declaration itself; the leg it describes is BRIDGE-PURE.
+
+**DECIDED `2026-12-24` (SB Unit 1) — `DECIDED: SB-CAP-LATE-ROWS-RCA1-DEVIATION` (ACTIVE, recorded as a DEVIATION).** Source:
+`app/scripts/verify-bridge-capability-unit.mjs`'s header + `AGENTS.md` `RCA-1`. **Three rows — `SB-CAP-15k` / `15l` / `15m`, step
+10's two lifetime arms — were authored AFTER the green**, in the same pass as the implementation, after a coverage re-read found
+the arms implemented and undriven. **That is the RCA-1 deviation, self-reported rather than tidied away**, and the rows were NOT
+deleted: each is proven **able to fail** against a deliberately mutated verifier (`2026-12-24`): mutation **A** accepts a TTL over
+the maximum → `15k` FAILS (1 failing row of 68); **B** accepts `exp <= iat` → `15l` FAILS (1 row, the NEXT arm catching it);
+**C** treats exactly 300 000 ms as over → `15m` FAILS and **16 rows** collapse with it, the same fact from the other side. The
+verifier was restored **byte-for-byte** afterwards (`diff` clean, sha256 `3b6a4a8640f9e42e756ef863f1a02c2ee08b9f620d289a0fa9da27c7881ece3e`
+identical before and after; the restored run is 68/68). **The standing rule is unchanged** (tests FIRST, red run reported per unit);
+this row records one deviation and how it was made falsifiable, not a licence for the next one. **LAYER:** BRIDGE-PURE.
+
 **DECIDED `2026-12-22` — `DECIDED: MARKDOWN-LIVE-SYNTAX-DR-1..8` (ACTIVE; **DR-8 SUSPENDED**).** Source: `app/SPEC-markdown-live-syntax.md`
 §9 (the eight rulings, verbatim) + §10 (the four component research returns that restate the open ones). **What it pins, in one line
 each:** **DR-1** the marker is **editable text** and the text is the writer for BLOCK prefixes (the serializer emits a heading's block
@@ -28,6 +63,12 @@ v1 ships **without** Backspace-at-marker and **without** a composition gate (`FR
 hazard, never a pass). **DR-12:** a harness-placed selection is admissible as a precondition, and the claim is *"where it was put"*, never
 *"where the operator typed"*. **DR-13:** the live-syntax rows run on a new bounded leg, `verify:live-syntax`. **DR-11:** the editor measures the
 ceiling and the stage renders it, via one additive `live` member on the existing `editor-changed`.
+
+⟨**RE-READ `2026-12-24` — `DR-8` IS UNBLOCKED AND SHIPPED.** `FR-29` is ADDRESSED (`provident-electron@0.6.0`, ADOPTED here):
+the two rules are authored defs on the stage's `editor-md-surface` (`provident-stage` `1.5.0`) whose bodies are the editor's two actions
+(`provident-editor-markdown` `1.2.1`), and their acceptance rows — `A1.1`, `A1.2`, `A5`, `R1a`, `R1b`, `R2` plus the review's `HB-1a`/`HB-1b`
+and the `HB-2a`/`HB-2b` controls — are GREEN on the assembled app (`app/scripts/verify-live-syntax-gate.mjs`). The **real-OS-IME** limb
+stays PARKED with its trigger and is never a pass. The paragraph above is kept as filed (`RCA-8(c)`).⟩
 
 **⟨RULED `2026-12-22` (third set, after both wave-1 designs returned) — `app/SPEC-markdown-live-syntax.md` §11.7–§11.9; appended, nothing rewritten.⟩**
 **DR-14:** the stage-surface design showed that making `live: disabled` operator-visible at the instant needs a new paint trigger (the stage re-authoring

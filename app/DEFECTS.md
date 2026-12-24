@@ -7,6 +7,36 @@ file and symbol/line) and a proposed fix shape. **Nothing in the foundation was 
 
 > **⟶ ADOPTION `2026-12-24` — `provident-electron@0.6.0` IS ADOPTED AND GATED** (installed + deployed from the **published package**, pack sha256 `92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, 27 entries, 1,795,588 B, `gitHead` `e13be2f0`; tree at that commit = **9 entries because `dist/` is gitignored** — structural — with one text delta, post-publish **CH-362 `cd0a4177`**, README only; composed `0.6.0` at `app/runtime/main/main.mjs:34272`; typecheck clean; profile reset; **double gate twice — `1923 s` / `1650 s`, 18 legs, 17 green both**; `rich` **226/226 twice** after the one-field settle fix, `777 s` / `511 s`). **So every clause in this file that says "the installed tree is still `0.5.1`" / "read from the TARBALL, not the installed tree" is a PRE-ADOPTION reading kept as filed (`RCA-8(c)`); the addresses are now the installed tree's own and were re-read here (unchanged). The five `main.mjs` shifts stay NON-UNIFORM (`+476`/`+528`/`+533`/`+493`/`+481`) — no constant.** The full readings are `app/FOUNDATION-UPDATE.md` (HUNDRED-AND-SIXTY-SECOND, RE-HEADLINE) and `docs/next-steps.md` (the `2026-12-24` DONE row); the acceptance rows are in `D-126` / `D-132` below. **LINE-NUMBER DRIFT, stated once:** this entry inserts lines above `D-126`/`D-132`, exactly as `D-133`'s insertion in `2548c8d` did — so **every** `app/DEFECTS.md:<n>` citation elsewhere is a HISTORICAL POINTER and **the row id is the authority**; re-read the line, never arithmetic.
 
+## D-134 — **HIGH** (HOST-SIDE, `provident-editor-markdown`): the Backspace-at-marker rule CANCELS the key and deletes **NOTHING** on the NEW-DOCUMENT path, and DISCARDS the deletion's own answer — **FIXED `2026-12-24`** (independent review `HB-1`)
+
+**STATUS `2026-12-24` — FIXED (host side), rows red-first then green.** **Symptom.** On a document the operator has just opened
+EMPTY, the surface is painted with `innerHTML = ''`, so the first characters typed land in a **bare text node that is a DIRECT child
+of the surface**, and `paintRendered`'s focused short-circuit keeps it bare (the model holds the marker-only `# T`, the DOM holds the
+text `# T`). ONE Backspace with the caret at that text's start did **nothing at all**: the key was swallowed, the model did not move,
+and the operator saw a dead key.
+
+**Reproduction.** `app/scripts/verify-live-syntax-gate.mjs` rows `HB-1 precondition` / `HB-1a` / `HB-1b` (APP/assembled): empty the
+model through the SOURCE arm (the rendered door refuses blank-over-content by design), focus the rendered surface, `Input.insertText
+'# T'`, place the caret at the bare text's start, press a real `Backspace`. On the pre-fix bytes: model `# T` → `# T`, DOM `# T`
+→ `# T` (`marker-run-removed` returned over an unchanged model); `FAILED: 2 check(s)`.
+
+**Cause (read from the bytes).** `blockAtCaret` walked `range.startContainer` up to the surface and returned the **TEXT node**
+(the new path's shape) as “the block”; `dropLeadingText` then built `document.createTreeWalker(block, SHOW_TEXT)` — a walker
+**rooted on a text node** never yields its own root and a text node has no child, so the loop deleted NOTHING and returned `false`
+— and the caller **discarded that answer** after calling `view.preventDefault()` one line earlier. Two independent mistakes, each
+sufficient: the missing text limb, and the cancel-before-mutate order.
+
+**Fix shape (landed).** (1) `dropLeadingText` takes the **text-node limb** (a bare text child's run is deleted like any other run,
+across nodes); (2) **mutate first, cancel second** — `preventDefault()` is reached only when `deleted === true`, and a press the
+rule cannot use answers `{status:'ignored', reason:'nothing-to-delete'}` **before** cancelling so the browser's default stands;
+(3) `blockAtCaret` documents the bare-text child as a legal answer and the heading limb's `replaceChild` is stated as **the
+deletion itself** (the retag `LO-2` — `flushHeading` re-derives the run from the tag). **The same pass adds the two POSITIVE
+CONTROLS the six DR-8 rows lacked** (`HB-2`): `HB-2a` an ordinary Backspace inside a block (`Title` → `Titl`, model follows) and
+`HB-2b` a **real character KEY** (`keyDown` carrying text, `Title` → `TitleX`) — an unconditional `preventDefault()` fails both.
+Module `1.2.0` → **`1.2.1`**. **Rows:** `HB-1a`/`HB-1b` red on the old bytes, green after; `HB-2a`/`HB-2b` green in BOTH runs
+(controls). **LAYER (`RCA-12`): APP / assembled** — a real CDP press on the spawned app, the model read back over HTTP; nothing
+here is envelope-green.
+
 ## D-133 — MEDIUM (OUR SIDE, `verify:rich`'s `D-95 live` block, with the cause NOT asserted): FIVE rows that guard the record-save path are RED on BOTH `0.5.1` gate runs at the SAME line numbers (185–195), starting from a SETTLE TIMEOUT on the typed-Q save (`body 242` vs `model 243`), where the `0.5.0` gate had the same 225-row set GREEN — the tree changed between the two gates (`a591520`, Unit 0, `provident-editor-markdown/index.ts` +98) — **OPEN / TRIAGE** ⟨**RE-READ `2026-12-24` (the `0.6.0` adoption pass): the cause was OURS — the settle predicate — and it is FIXED in commit `2548c8d`; `rich` then read `226/226` TWICE (`777 s` / `511 s`, `GATE: EVERY SELECTED LEG PASSED`, zero `FAIL`, `did not settle` **0** per log) inside a double gate whose other 17 legs were green in both runs (`1923 s` / `1650 s`). The five rows are GREEN; the entry is kept as filed and this annotation is its closure**⟩
 ⟨**RE-READ `2026-12-24` (the DR-8 unit's independent review — A THIRD reading, and it is RED AGAIN): the FIVE rows reproduce EXACTLY** — same five labels, same **line numbers 185–195**, same first reading (`{"body":242,"baseline":242,"model":243}`), `221 PASS · 5 FAIL` of the leg's 226 — **on a head this unit's diff does not reach the record-save path from** (the markdown module's only new gate, `paintAll`'s `if (composing === true) return 'clean'`, is unreachable unless a `compositionstart` reached `editor-md-composition`, which `verify:rich` never dispatches; the three new stage defs bind `editor-md-surface` only). **THE CORRELATE THIS FILE ALREADY NAMES IS THE EXPLANATION: this leg's total was `1059.9 s` — over the `≥845 s` RED threshold recorded at `:121` below (`every red leg is ≥845 s, every green leg is ≤723 s`) — on a box whose `verify:live-syntax-gate` runs take `151.8 s` where the unit's took `65.6–81.4 s`.** So the settle predicate `2548c8d` fixed is **time-bounded, not time-independent**: it holds on a fast box and lapses on a slow one. **DISPOSITION: the `FIXED` above stands for the box it was measured on; the entry is RE-OPENED as `OPEN / TRIAGE — FLAKE, WALL-CLOCK-BOUND`** with the fix shape being a settle predicate that does not spend a fixed wall-clock budget (or a leg whose budget scales with the measured per-row cost), **NOT** a re-read of the five rows. **No DR-8 attribution is claimed and none is supported.**⟩
 

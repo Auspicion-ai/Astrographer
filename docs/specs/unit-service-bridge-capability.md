@@ -483,6 +483,40 @@ The bridge answers **before** it forwards. Ordered so that no unverified value i
     consumed here and never passed on**, so the engine never sees it).
 12. **Relay** the engine's status and body verbatim, bounded (§4.3).
 
+### 4.2a The ARM names and the WIRE names — the code ships the guide's arms, and the `reason` words are the host's (`2026-12-24`, reconciliation)
+
+**This spec was the drifting document here, and the code is right.** §4.2/§6/§8.2 write a capability failure as a
+`reason` word taken from the **host's** vocabulary (`malformed`, `unknown-kid`, `signature`, `expired`, `claims`, `module`,
+`module-not-allowed`, `revoked` — `main.mjs`'s own 401/403 reasons), while the published contract a bridge author reads names
+the failure by the **arm** that fires (`capability-bridge.md` §2.4's bound table and §3's strict order: `size`, `shape`, `parse`,
+`header`, `version`, `key`, `signature`, `audience`/`scope`, `module`, and the time arms `exp<=iat`, `ttl`, `expired`,
+`iat-skew`). The shipped verifier (`app/scripts/bridge-capability.mjs`, Unit 1) answers the **guide's arms** — `{ok:false, refusal,
+step}` — because that is the published contract, and it does **not** rename them. **The mapping below is ADOPTED, not a code
+change**: a bridge maps the arm it got to the wire word the caller sees, at its answer boundary. Row `SB-CAP-*` assertions quote
+arms; §4.3/§6's `reason` values are the wire.
+
+| arm (guide §2.4/§3; the verifier's `refusal`) | what it refuses | §4.2 step | wire `reason` (§4.3/§6) |
+| --- | --- | --- | --- |
+| `size` | raw token over 8 192 UTF-8 bytes, measured **before** decode | 3 (size limb) | `malformed` |
+| `shape` | not three non-empty segments; a non-base64url character; `=`/padding; a signature segment that is not 86 characters | 3 | `malformed` |
+| `parse` | a segment that is not the canonical JSON **spelling** of what it decodes to (key order, whitespace, escapes, duplicate keys, unknown or mistyped members, a lone surrogate, a non-finite number) | 4 | `malformed` |
+| `header` | header ≠ `{alg,kid}` with `alg` **pinned** `Ed25519`, or `header.kid ≠ claims.kid` | 5 | `malformed` |
+| `version` | `v !== 1` (the schema gate; a future claim set bumps it) | 8 (`v === 1`) | `claims` |
+| `key` | the `kid` is unknown to the ring, retired, before `notBefore`, or past `notAfter`/`overlapUntil` (`unknown-kid` is the wire's only word for the whole arm — a retired or out-of-window kid answers it too) | 6 | `unknown-kid` |
+| `signature` | the Ed25519 verify over the exact signing input fails | 7 | `signature` |
+| `audience` | `aud` ≠ the configured audience, **or** `scope` ≠ the configured scope (one arm, both limbs) | 8 | `claims` |
+| `module` | `claims.module` ≠ `X-Provident-Module`, **or** ∉ `allowedModules` (one arm, both limbs) | 9 | `module` (401) / `module-not-allowed` (403) — the bridge's answer shape splits the limbs |
+| `exp<=iat` | `exp - iat <= 0` | 8 (time) | `expired` |
+| `ttl` | `exp - iat > 300 000` | 8 (time) | `expired` |
+| `expired` | `exp <= now` — **strict**, `now === exp` is already expired | 8 (time) | `expired` |
+| `iat-skew` | `iat > now + 30 000` (an OLD `iat` is not a failure) | 8 (time) | `expired` |
+| *(no arm — step 11 is STATE)* | `jti` replay and retained revocations: the caller holds this, never the pure function | 10 | `revoked` |
+
+**Two consequences, stated so a later reader does not "fix" the code back into drift.** (1) A row that asserts an arm
+(`refusal=ttl`) is asserting the **guide's** word, and the wire word for it is `expired` — both are correct, in their layers.
+(2) §6's table is the **bridge's** answer table, so a bridge built on this verifier maps arms to its `reason` values with the
+table above; the spec's `★` rows keep their wire words.
+
 ### 4.3 The answer shapes
 
 The bridge's own family is `bridge_*` — the family this app already classifies as "a body the TRANSPORT HOST wrote is not the
@@ -642,7 +676,11 @@ This is the successor to the guarantee the framework makes for a declared `captu
 ## 6. Refusal and failure table
 
 One row per case. **"Answer"** = what the caller sees; **"log"** = the line the answering layer writes; **"layer"** = who answers,
-in §8.4's vocabulary. Cases marked ★ are the brief's mandatory set; the rest are forced by the readings.
+in §8.4's vocabulary. Cases marked ★ are the brief's mandatory set; the rest are forced by the readings. **⟨`2026-12-24`
+— THE `reason` WORDS BELOW ARE THE WIRE, NOT THE ARMS.⟩** They are the **host's** vocabulary (`main.mjs`), which is what a
+caller sees; the shipped verifier answers the **guide's arm names** and a bridge maps one to the other. The mapping is §4.2a,
+and it is ADOPTED rather than a rename: the code matches the published contract (`capability-bridge.md` §2.4/§3), so this table's
+`reason` column is the bridge's answer shape, never the verifier's `refusal`.
 
 | # | Case | Answer | Log | Layer |
 | --- | --- | --- | --- | --- |
@@ -797,14 +835,18 @@ starts nothing.)
 | **@host leg** | the app booted over stdio, no renderer: the host's door + supervisor + the bridge + a real engine (the shape `verify:engine-lifecycle` already has) | not a window, not a panel, not the renderer |
 | **ASSEMBLED-HOST** | the app plus the operator acts (panel IPC) and two admitted modules, still no renderer assertions | not a rendered/live reading |
 | **APP/LIVE** | the deployed app with a live window, driven over CDP, through the MCP surface | the only class that sees what a user's call actually does |
+| **BRIDGE-PURE** ⟨`2026-12-24`, added when Unit 1 landed (`HB-3`)⟩ | the capability verifier as **ONE total pure function** (`scripts/bridge-capability.mjs`), driven in node against the guide's **published worked vector**: no boot, no host, no renderer, no engine, no socket — `transport:'none'`, `dom:'none'`, `guard:'none'` | it is **not** a bridge (no process, no control channel, no engine leg, no policy), **not** the provident envelope (no module, no `ctx`), and **not** the app. A green says the ENCODING and the ORDER the page publishes are implemented — nothing about a host spawning a bridge, a snapshot arriving, an approval existing, or the assembled app |
 
 **And one rule about the declaration itself (`2026-12-24`, the unit's first leg): a leg with no transport declares `none` — never
-a false `stdio`.** The batteries state their capability in `scripts/lib.mjs`'s `BATTERY_CAPABILITIES`, and `stdio` there means *a
+a false `stdio`.** ⟨The rule is `DECIDED: LEG-TRANSPORT-NONE` (`docs/decisions.md`), and the first `none` row is `BRIDGE-PURE`'s
+`bridge-capability-unit`.⟩ The batteries state their capability in `scripts/lib.mjs`'s `BATTERY_CAPABILITIES`, and `stdio` there means *a
 host was booted and its pipes carried the measurement*. A leg that boots nothing (Unit 1's own node leg, `bridge-capability-unit`,
 which drives the verifier as a pure function against the published vector) declares `transport:'none'`; `none` is a member of the
 vocabulary precisely so the honest word exists, and so a leg that quietly grew a transport would have to change this table first.
 
 ### 8.2 BRIDGE-NODE rows (the bridge's own answers)
+
+**⟨`2026-12-24` — THESE ROWS ARE UNBUILT, AND THAT IS THE POINT OF THE SECTION.** The shipped verifier's OWN rows are `SB-CAP-*`, §8.2a, class **BRIDGE-PURE** (a fifth class, added when Unit 1 landed). The rows below are the bridge **process**— its own answers — and none of them exists yet: no bridge process, no control channel, no engine leg.⟩
 
 | Row | Scenario | Assertion | Class |
 | --- | --- | --- | --- |
@@ -824,6 +866,80 @@ vocabulary precisely so the honest word exists, and so a leg that quietly grew a
 | **SB-U-14** | **revocation at sign-out, the bridge's half**: a `revoke {subject:{kind:'session',value:S}}` frame, then the NEXT capability carrying `sessionId:S` | `401 reason=revoked`; a capability for another session still forwards | BRIDGE-NODE |
 | **SB-U-15** | the route table: an unproxied path, a wrong method, `/batch` without `dryRun:true` | 404 `bridge_path_refused` / 405 `bridge_method_refused` / 403 `bridge_commit_refused` naming the env; engine count 0 | BRIDGE-NODE |
 | **SB-U-16** | **order**: a token with a bad signature *and* a disallowed module | `reason=signature` (never `module-not-allowed`) — the allowlist is not an oracle for an unauthenticated caller | BRIDGE-NODE |
+
+### 8.2a BRIDGE-PURE rows — the capability verifier («SHIPPED», `2026-12-24`)
+
+**These rows EXIST AND RUN.** `app/scripts/verify-bridge-capability-unit.mjs` (`npm run verify:bridge-capability-unit`),
+**68 rows, 68 PASS · 0 FAIL · exit 0** at this head; **red 62 of 68 with the module absent** (`62 FAIL · 6 PASS`, exit 1 — 61 naming
+`the verifier module did not load`, the 62nd `SB-CAP-16b` reporting `unreadable`, and the six pure literals green as they must be; the
+first red run was 57 failing rows at commit `f98f209`). Class: **BRIDGE-PURE** —
+a pure function in node, `transport:'none'` (`DECIDED: LEG-TRANSPORT-NONE`), no boot, no host, no renderer, no engine, no socket.
+They are NOT `SB-U-*`: §8.2's rows are the unbuilt BRIDGE-NODE **process**, and its own answers; these are the **verifier's**
+arms, asserted against the guide's published worked vector. §8.4 states what the class cannot prove.
+
+| Row | Assertion (abbreviated) | Anchor |
+| --- | --- | --- |
+| **THE PUBLISHED VECTOR, AND CANONICALISATION BYTE-FOR-BYTE** | | |
+| **SB-CAP-01** | the published 541-byte token verifies against its published SPKI PEM at its own policy (`ok`) | the vector's own figures |
+| **SB-CAP-01b** | the claims it reads back ARE the published canonical claims, byte for byte | same |
+| **SB-CAP-02a/b** | `canonicalJson(header)`/`(claims)` re-encode to the published segments, byte for byte | `canonicalJson` |
+| **SB-CAP-02c** | `sha256(canonicalJson(published policy vector))` IS the page's printed policy digest | the digest is the page's; the verifier never computes one |
+| **SB-CAP-02d** | the figures the rows quote are the page's own: `541 / 51 / 402 / 86` | byte and segment lengths |
+| **TAMPER, ORDER, AND THE SIGNATURE** | | |
+| **SB-CAP-03a/b** | the tampered payload is still canonical JSON, and one changed byte fails `signature` | step 7 |
+| **SB-CAP-04** | a `kid` the ring does not hold is refused `key` BEFORE any signature work | step 6 < 7 |
+| **SB-CAP-11** | a bad signature AND a disallowed module answers `signature`, never `module` — the allowlist is not an oracle | step 7 < 9 |
+| **TIME: THE STRICT EXPIRY AND THE SKEW (the vector's own maximum TTL)** | | |
+| **SB-CAP-05a/b/c** | `exp` in the past refuses `expired`; `now === exp` is ALREADY expired (strict); one ms earlier stands | `:70` |
+| **SB-CAP-06a/b/c** | an `iat` exactly at the 30 000 ms skew PASSES (effective maximum 330 000 ms); one ms beyond refuses `iat-skew`; an OLD `iat` is not a skew failure | `:71`, `:76-77` |
+| **SHAPE: PADDING, ALPHABET, AND THE 8 192-BYTE BOUND** | | |
+| **SB-CAP-07a/b** | `=` padding and a `+` (not base64url) in a segment are refused `shape` | `:30-32`, step 2 |
+| **SB-CAP-08a/b/c** | the fixtures straddle the bound exactly; over 8 192 B refuses `size`; EXACTLY 8 192 B is not a size refusal (it reaches `parse`) | `:73`, step 1 before decode |
+| **CANONICALISATION IS ENFORCED ON THE PAYLOAD** | | |
+| **SB-CAP-09a/b/c/d** | unsorted keys, whitespace, an escaped spelling and a duplicate key each refuse `parse` | `:22-26`, step 3 |
+| **SB-CAP-09f** | all four altered spellings decode to the SAME claims object as the published payload | the row's control |
+| **THE HEADER, AND `alg` PINNED** | | |
+| **SB-CAP-10a/b** | `alg:"none"` and `alg:"HS256"` are refused `header` — the algorithm is pinned, never negotiated | `:89-90`, step 4 |
+| **SB-CAP-10c** | `header.kid ≠ claims.kid` is refused `header` (the ring HOLDS the header kid, so only the equality check can refuse) | step 4 |
+| **SB-CAP-10d** | an unknown header member (`typ`) is refused `parse` (the header is the closed object) | step 3 |
+| **AUDIENCE, SCOPE, MODULE, AND THE ALLOWLIST** | | |
+| **SB-CAP-12a/b** | a different configured audience, and a different configured scope, each refuse `audience` (one arm, two limbs) | step 8, `:95-97` |
+| **SB-CAP-13a/b/c** | a module outside `allowedModules` refuses `module`; `X-Provident-Module` disagreeing with the signed claim refuses `module`; an allowed module with an agreeing header passes — the CLAIM is the identity | step 9 |
+| **THE RING'S LIFE ARMS** | | |
+| **SB-CAP-14a/b/c/d** | a retired kid, a kid before `notBefore`, past `overlapUntil`, or past `notAfter` each refuse `key` | step 6, `:251`, `:302-309` |
+| **SB-CAP-14e** | a kid inside its window verifies (inclusive `notBefore`, exclusive `notAfter`) | same |
+| **THE CLOSED CLAIM SET AND ITS TYPES (13 members; 12 mandatory + optional `sessionId`)** | | |
+| **SB-CAP-15a..15j** | `jti` not 32 lowercase hex; an unknown member; a role outside guest/user/admin; a `kind`/`transport` outside their sets; a non-integer `iat`; a missing `sub`; a bad `sessionId`; a lone surrogate — all `parse`; `v !== 1` is `version` | step 3 + 5 |
+| **SB-CAP-15k** | a TTL over 300 000 ms refuses `ttl` (LATE ROW, mutation A) | step 10 |
+| **SB-CAP-15l** | a non-positive lifetime refuses `exp<=iat` (LATE ROW, mutation B) | step 10 |
+| **SB-CAP-15m** | a TTL of EXACTLY 300 000 ms is ACCEPTED — the bound is inclusive (LATE ROW, mutation C) | step 10 |
+| **REDACTION AND NO LOGGING** | | |
+| **SB-CAP-16a** | no refusal repeats the token, a segment of it, its `jti` or the scheme, and the answer is only `{ok}`/`{refusal,step}` | §4.5, SB-U-12's successor |
+| **SB-CAP-16b** | the verifier writes nothing (no console, no stdout/stderr) and owns no clock — it imports only `node:crypto` | source census |
+| **`now` IS INJECTED** | | |
+| **SB-CAP-17a/b** | with `Date` stubbed to throw the vector still verifies; moving ONLY the injected `now` past `exp` refuses `expired` | `:70-71` |
+| **TOTALITY: MALFORMED INPUT REFUSES, IT NEVER THROWS** | | |
+| **SB-CAP-18a/b/c** | no argument, a null token, a non-string token — each refuses `shape` | guide `:105-106`, §4.2 |
+| **SB-CAP-18d** | an empty ring refuses `key` | step 6 |
+| **SB-CAP-18e** | missing `requirements` refuses `audience` (fail closed — never “no policy, no check”) | step 8 |
+| **SB-CAP-18f** | a non-finite `now` fails closed at the expiry arm (`NaN` compares false) | step 10 |
+| **THE BOUNDS ARE THE PUBLISHED ONES, AND THE SURFACE IS CLOSED** | | |
+| **SB-CAP-19a** | `CAPABILITY_BOUNDS` IS `300000 / 30000 / 8192` | `:66-77` |
+| **SB-CAP-19b** | the module exports exactly `CAPABILITY_BOUNDS, canonicalJson, verifyCapability` — no I/O surface | the closed surface |
+| **NON-CANONICAL TRAILING PAD BITS, ACCEPTED ON PURPOSE (the one documented divergence)** | | |
+| **SB-CAP-20a** | the variant is a DIFFERENT 541-byte token whose signature segment decodes to the SAME 64 bytes | §4.6; `PAD-BITS-ACCEPTED` |
+| **SB-CAP-20b** | the pad-bit variant VERIFIES — accepted deliberately, so the verifier is never stricter than the issuer | §4.6 |
+| **SB-CAP-20c** | it yields the SAME claims object, byte for byte — no claim, `jti` or authority moves | §4.6 |
+
+**The late rows are mutation-proven, not asserted** (`DECIDED: SB-CAP-LATE-ROWS-RCA1-DEVIATION`, `RCA-1` self-reported):
+`15k`/`15l`/`15m` were authored AFTER the green; mutation **A** (accept a TTL over the maximum) reds `15k` alone, **B** (accept
+`exp <= iat`) reds `15l` alone, **C** (treat exactly 300 000 ms as over) reds `15m` plus 16 rows that stand on the vector's own
+maximum TTL — and the verifier was restored byte-for-byte (sha256 `3b6a4a86…ece3e`, identical before and after).
+
+**Layer, per row: BRIDGE-PURE, never APP and never BRIDGE-NODE.** A green here proves the ENCODING (`base64url-no-pad` of canonical
+JSON, Ed25519 over the signing input) and the ORDER are implemented; it proves nothing about a host spawning a bridge, the
+control channel delivering a ring, an operator approving a policy, two modules sharing one runtime, or the engine leg —
+`SB-U-*`, `SB-A-*` and `SB-L-*` are **unbuilt/unrun**, and per `RCA-11` the live leg stays this unit's pre-DONE gate.
 
 ### 8.3 @host / ASSEMBLED-HOST / APP/LIVE rows
 
@@ -850,6 +966,11 @@ vocabulary precisely so the honest word exists, and so a leg that quietly grew a
 - **Only APP/LIVE proves the assembled app.** Per `RCA-11` the live leg is a **pre-DONE gate for this unit, not a parked row**: the
   whole point of the unit is a call that flows host→bridge→engine inside the deployed app, and a node-green cannot see it. Per
   `RCA-12`, no DONE row for this unit may state "the app works" from SB-U greens.
+- **A BRIDGE-PURE green is an ENCODING/ORDER green, and nothing else.** `SB-CAP-*` §8.2a drives the verifier as a pure function against
+  the guide's published vector: no boot, no host, no renderer, no engine, no socket. It cannot prove that a bridge process exists, that the
+  control channel delivered a ring, that an operator approved a policy, that two modules share a runtime, that the window's session reaches
+  the revocation path, or that the engine leg works. Per `RCA-11` a UI/app claim from it would be exactly the over-read the class exists to
+  prevent.
 - **The adversarial pass is mandatory at green (`RCA-3`) and has NOT run.** This spec records no adversarial findings; the register
   will be §3a/§3b of this file after the unit's green, and a package finding goes to `DEFECTS.md`/`HANDOFF.md`, never a patch.
 

@@ -961,7 +961,10 @@ const client = `function (ctx) {
     return composing === true || (view !== null && view.isComposing === true);
   }
   // THE BLOCK THE COLLAPSED CARET SITS IN — and only when it is a DIRECT child of the surface: §11.1's ancestry veto (a line
-  // inside PRE/LI/BLOCKQUOTE/UL/OL never retags in v1) is what keeps this rule off those lines too.
+  // inside PRE/LI/BLOCKQUOTE/UL/OL never retags in v1) is what keeps this rule off those lines too. **A BARE TEXT CHILD OF THE
+  // SURFACE IS A LEGAL ANSWER TOO** (the NEW-DOCUMENT path: an empty painted surface takes the operator's first characters as a
+  // text child, and \`paintRendered\`'s focused short-circuit keeps it that way). It carries no tag, so the heading limb can never
+  // claim it; it carries TEXT, so the run's own deletion limb is what must handle it (\`dropLeadingText\`'s text-node limb).
   function blockAtCaret(node) {
     if (typeof document === 'undefined' || typeof window === 'undefined' || !node) return null;
     if (typeof window.getSelection !== 'function') return null;
@@ -994,9 +997,17 @@ const client = `function (ctx) {
     return pre.toString().length;
   }
   // DELETE n CHARACTERS FROM THE START OF A BLOCK'S TEXT, across text nodes: a run the browser split is still removed WHOLE.
-  // (When the marker span of DR-1 ships, this is the same single rule — the run is text, so deleting it IS the operator's edit.)
+  // **THE BLOCK MAY BE THE BARE TEXT NODE ITSELF** (the NEW-DOCUMENT path, HB-1): a TreeWalker ROOTED on a text node finds no
+  // node at all — the root is never returned by \`nextNode()\` and a text node has no child — so the walk below would delete
+  // NOTHING and answer \`false\`. That answer is now READ by the rule (\`mutate first, cancel second\`), and this text limb is what
+  // makes the run's deletion actually happen on the path an empty surface produces.
   function dropLeadingText(block, count) {
     var remaining = count;
+    if (block !== null && block !== undefined && block.nodeType === 3) {
+      var direct = Math.min(remaining, block.length);
+      block.deleteData(0, direct);
+      return remaining - direct === 0;
+    }
     var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
     var text;
     while (remaining > 0 && (text = walker.nextNode())) {
@@ -1150,11 +1161,17 @@ const client = `function (ctx) {
   });
   // **THE BACKSPACE-AT-MARKER RULE** (SPEC §11.3's first observable, verbatim: *one Backspace with the caret at a block's text
   // start removes the whole marker run and reverts the block*). Authored def: \`{name:'editor-md-marker-backspace', event:'keydown'}\`
-  // on the stage's \`editor-md-surface\`. The run is deleted WHERE IT LIVES — as DOM text (the operator typed \`# \`) the deletion is
-  // the operator's own edit; as a heading (\`flushHeading\` derives \`# \` from the ELEMENT, DR-1's shipped rule) the revert to \`<p>\`
-  // IS the deletion. \`preventDefault\` is called ONLY when the rule acts, so every ordinary Backspace keeps the browser's default;
-  // and the model write goes through the SAME \`apply\` every door uses, so **the paint path derives the block tag — this rule never
-  // drives the retag** (DR-2's trigger stays where §11.1 put it).
+  // on the stage's \`editor-md-surface\`. The run is deleted WHERE IT LIVES — as DOM text (the operator typed \`# \`, or the run is
+  // a BARE TEXT CHILD of the surface on the new-document path) the deletion is the operator's own edit; as a heading
+  // (\`flushHeading\` derives \`# \` from the ELEMENT, DR-1's shipped rule) the revert to \`<p>\` IS the deletion.
+  // **MUTATE FIRST, CANCEL SECOND** (HB-1, measured \`2026-12-24\`): the key belongs to the operator until this rule has actually
+  // changed the document, so \`preventDefault\` is reached ONLY after a deletion that happened — the old bytes cancelled first and
+  // then discarded \`dropLeadingText\`'s answer, so a bare-text run (where a walker rooted on the text node finds nothing) swallowed
+  // the press and wrote nothing. Every ordinary Backspace therefore keeps the browser's default.
+  // **THE HEADING LIMB IS A RETAG, AND THE DELETION IS THE RETAG** (LO-2): \`replaceChild\` below DOES change the tag inside this
+  // keydown body. That is not the transform DR-2/§11.1 moved to the paint path — it is the operator's deletion expressed in the
+  // one place the run is stored on that limb (the element's tag, from which \`flushHeading\` re-derives \`# \`). The observable is
+  // still right because the paint path derives the tag from the MODEL line the serializer writes; the typing trigger stays put.
   ctx.action('editor-md-marker-backspace', function (context) {
     var view = viewOf(arguments);
     if (view === null || view.key !== 'Backspace') return { status: 'ignored', reason: 'not-backspace' };
@@ -1165,20 +1182,25 @@ const client = `function (ctx) {
     var block = blockAtCaret(node);
     if (!block) return { status: 'ignored', reason: 'not-at-block-start' };
     var run = markerRunOf(block.textContent);
-    var tag = String(block.tagName === undefined || block.tagName === null ? '' : block.tagName).toUpperCase();
+    // A BARE TEXT CHILD CARRIES NO TAG: it can only ever be the run's own home (the text limb), never a heading.
+    var tag = block.nodeType !== 1 || block.tagName === undefined || block.tagName === null ? '' : String(block.tagName).toUpperCase();
     if (run === '' && HEADING_TAGS[tag] !== 1) return { status: 'ignored', reason: 'no-marker-run' };
-    // THE RULE ACTS, so the browser's own Backspace is CANCELLED: at a block's text start that default is a MERGE into the
-    // previous block, which would take the line with it.
-    if (typeof view.preventDefault === 'function') view.preventDefault();
     var held = surfaceOf(surfaces, current);
     var start = blockStartOffset(node, block);
-    if (run !== '') dropLeadingText(block, run.length);
+    var deleted = false;
+    if (run !== '') deleted = dropLeadingText(block, run.length);
     else {
       // THE RUN IS THE TAG: a heading's own \`# \` is what the serializer derives, so reverting the block removes it.
       var paragraph = document.createElement('p');
       while (block.firstChild) paragraph.appendChild(block.firstChild);
       node.replaceChild(paragraph, block);
+      deleted = true;
     }
+    // NOTHING WAS DELETED => THE KEY IS NOT OURS: return BEFORE cancelling, so the browser's own Backspace still acts.
+    if (deleted !== true) return { status: 'ignored', reason: 'nothing-to-delete' };
+    // THE RULE ACTED, so the browser's own Backspace is now CANCELLED: at a block's text start that default is a MERGE into the
+    // previous block, which would take the line with it.
+    if (typeof view.preventDefault === 'function') view.preventDefault();
     var text = serializeHtml(String(node.innerHTML));
     // THE SAME ARTEFACT REFUSAL AS THE RENDERED DOOR (DR-15/D-117): this rule is a rendered-surface read, so it may not empty a
     // document over a live model — the standing model is painted back instead.
@@ -1231,11 +1253,15 @@ const client = `function (ctx) {
 
 const manifest: AppModuleManifest = {
   name: 'provident-editor-markdown',
+  // 1.2.1 — the marker rule's BARE-TEXT limb (HB-1, `2026-12-24`): a run held as a text child of the surface (the new-document
+  // path) is now deleted like any other run, the deletion is `preventDefault`'s PRECONDITION (mutate first, cancel second), and a
+  // press the rule cannot use returns before cancelling so the browser's default stands. The heading limb's retag is the deletion
+  // (LO-2), stated where a reader meets it. Additive: no tool, no event, no payload member, no refusal word moved.
   // 1.2.0 — the two DR-8 rules as ACTIONS (2026-12-24, `SPEC` §11.3 UNBLOCKED by FR-29 in `provident-electron@0.6.0`):
   // `editor-md-marker-backspace` (the keydown def's body — reads `view.key`, cancels the default, deletes the run where it lives)
   // and `editor-md-composition` (the compositionstart/end pair's body — gates the transform and lands it at the end). Additive:
   // the `input` def, its gate and every refusal word are unchanged (`editor-md-set` gains one deferred answer, `composing`).
-  version: '1.2.0',
+  version: '1.2.1',
   capabilities: {
     // THE VIEW MODULE'S WHOLE DECLARATION SET: a panes-less surface (the stage hosts it from U2 on), its two tools and
     // their public aliases. \`panes: []\` is declared rather than implied, so the census row says "no chrome" out loud.
