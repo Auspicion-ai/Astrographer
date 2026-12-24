@@ -5,6 +5,234 @@ unchanged Provident-Electron. Where a capability could not be expressed, it is r
 here with the symptom, the reproduction in this replica, the foundation cause (cited by
 file and symbol/line) and a proposed fix shape. **Nothing in the foundation was patched.**
 
+## D-133 — MEDIUM (OUR SIDE, `verify:rich`'s `D-95 live` block, with the cause NOT asserted): FIVE rows that guard the record-save path are RED on BOTH `0.5.1` gate runs at the SAME line numbers (185–195), starting from a SETTLE TIMEOUT on the typed-Q save (`body 242` vs `model 243`), where the `0.5.0` gate had the same 225-row set GREEN — the tree changed between the two gates (`a591520`, Unit 0, `provident-editor-markdown/index.ts` +98) — **OPEN / TRIAGE**
+
+**STATUS `2026-12-23` — FILED FROM THE DOUBLE GATE, NO CAUSE ASSERTED, NOTHING FIXED.** This is a **new red** first seen on the `0.5.1`
+adoption's gate. **It is not attributable to `0.5.1`**: that release is documentation-only, its `dist/` differs from `0.5.0` in **three
+files, one line each** (the inlined version string), `main.mjs` is 57,512 lines in both and **no line number moved**. **What did change
+between the two gates is this tree** — `a591520` (`2026-12-23 09:42`) carries Unit 0's `D-117`/`D-127`/`D-128`-markdown fixes to
+`app/modules/provident-editor-markdown/index.ts` (**+98**), committed in the same commit that RECORDS the `0.5.0` gate's `rich` 225/225
+green (whose logs are `03:30`). So the honest frame is: **the 225-row set was green before the editor change and is 220/225 after it**,
+and the five that flipped are exactly the rows that exercise the save the change touches.
+
+**THE READING (both runs, verbatim from `/tmp/opencode/gate-051-{1,2}/rich.log`, lines 185–195).** Five `FAIL`, and **the first one's
+preceding line is the instrument naming its own reason**:
+
+```
+[verify-rich-caret] D-95: 'the typed Q saved' did not settle — {"mode":"markdown","surfaceMode":"wysiwyg","documentId":"home","body":242,...}
+  FAIL  D-95 live: one real keystroke in the rendered document reaches the RECORD (the save lands …) — {"body":242,"baseline":242,"model":243}
+  FAIL  D-95 live: the toggle round trip keeps the document in BOTH arms … — {"sourceLength":243,"model":243,"rendered":243,"body":243}
+[verify-rich-caret] D-95: 'mode html' did not settle — {"mode":"rich","surfaceMode":"wysiwyg","documentId":"home","body":243,...}
+  FAIL  D-95 live: the mode press does NOT empty the corpus record … — {"after":243,"before":242,"recordHtml":0}
+  FAIL  D-95 live: after a close/re-open the record STILL carries the typed character … — {"mode":"markdown","body":243,...}
+  FAIL  D-95 live: the surface round trips left the record UNTOUCHED … — {"body":243,"before":242}
+```
+
+**The shape, stated without a diagnosis:** the MODEL advances by one (242 → 243) and the RECORD does not (`body` stays 242); the row's own
+settle wait for *"the typed Q saved"* expires; and the mode-press row reports **`recordHtml: 0`** — the record's html EMPTY while the body
+carries 243 characters, which is `D-95`'s original symptom class (`D-95`'s fix is *"the editor's model refuses a blank over content"*).
+**The four rows after the first are dependent** (they read a record the first never wrote), so this is **ONE root row plus four
+consequences**, not five independent defects. **`surfaceMode: wysiwyg` under `mode: markdown`** is in the payload and is the one state the
+`0.5.0`-green run may not have had.
+
+**THE TWO READINGS THAT SEPARATE "OUR MODULE" FROM "OUR INSTRUMENT" (one has since been TAKEN — see the annotation below; the other is still owed).**
+
+- **(i) The pre-Unit-0 artifact A/B.** Build the editor module from `git show a591520^:app/modules/provident-editor-markdown/index.ts`,
+  deploy it over `dist/modules/provident-editor-markdown.json`, and re-run `npm run verify:rich` alone. **If the five rows PASS on the old
+  artifact → the Unit 0 change is implicated (host-side, fixed here). If they FAIL on both → the instrument's settle window or the leg's
+  ordering is implicated (host-side harness, `D-123`'s no-`msg.error`-inspection family).** Either way the fix lands in this repo, never in
+  the package.
+- **(ii) The settle-window read.** The row waits on *"the typed Q saved"*; the leg prints its own settle reason. A read of the row's
+  bound against the save path's debounce (the markdown module's save is a `provident.data` write, and the `0.5.1` double gate's run-2
+  `template` leg took **three `realm-timeout` retries — `D-94`'s line, a different leg**) would say whether the save is SLOW
+  or ABSENT. **The `realm-timeout` family is live in that gate** and is the first thing to exclude before blaming the model clause.
+
+**WHAT IS *NOT* CLAIMED.** That Unit 0 broke it (unproven); that the foundation changed (refuted by provenance); that the rows are wrong
+(they are `D-95`'s own guards and they read a real record). **A hermetic green does not touch this:** Unit 0's own leg is
+**ENVELOPE-CLASS** (42/42 under fake hosts — this pass re-ran it post-bump and it is still 42/42), and it **never renders the live DOM**;
+this entry is exactly the `RCA-11`/`RCA-12` gap — envelope-green with the assembled rows red — restated in one place so the next pass does
+not read the 42/42 as a clean bill of health for the save path.
+
+**LAYER (`RCA-12`).** **APP/assembled** — the deployed app, live CDP, a real keystroke on a rendered document, the record read back
+through the app's own store. Both runs.
+
+**CROSS-REFERENCES.** `app/DEFECTS.md` **`D-95`** (the fix this guards), **`D-94`** (the retryable-arm crash that fired in the same gate,
+`template` leg), **`D-123`** (the CDP client that cannot see `msg.error`); `app/FOUNDATION-UPDATE.md` HUNDRED-AND-SIXTY-FIRST (the gate
+table that produced this reading); `app/README.md`'s `0.5.1` gate paragraph.
+
+### ANNOTATION `2026-12-23` (later the same day) — **READING (i) TAKEN: the pre-Unit-0 artifact A/B. `Unit 0` IS *NOT* THE SEPARATOR; the tree that changed between the gates is not the variable.** NOT FIXED, nothing committed; the entry above stands as filed.
+
+**THE A/B, EXACTLY AS FILED.** Working tree at `1dae509` with the adoption pass's **11** uncommitted files untouched (nothing staged, stashed or
+reverted); **one file** varied — `app/modules/provident-editor-markdown/index.ts`, swapped to
+`git show a591520^:…` (**1,032 lines**, sha256 `dd1cac04…0bdf46`) and then restored to
+`git show a591520:…` (**1,100 lines**, sha256 `f6be1e3d…c11683` — **the sha256 recorded before the swap**). The swap is visible in the
+artifact, not just the source. **No byte size is quoted for either side: the composed module is NOT size-stable** (the same source built
+twice in this pass read `83,930 B` and `84,024 B`), so the **`sha256` restore proof below is the whole claim** and a size would be a second
+claim the readings do not support. Both sides: `npm run modules` →
+`npm run deploy`, and deploy printed **`[deploy] artifact source: the published package
+(/var/home/rarasey/Projects/Astrographer/app/node_modules/provident-electron/dist)`**, installed **`provident-electron = 0.5.1`** — so the
+A/B holds the foundation **constant at `0.5.1`** and varies the editor alone.
+
+**THE PRE-UNIT-0 RESULT (the leg that decides the hypothesis): RED, TWICE, THE SAME FIVE ROWS.** `bash scripts/gate.sh rich`, logs
+`/tmp/opencode/d133-pre-unit0-rich-{1,2}.log`:
+
+| leg | wall clock (`[battery-run] … total=`) | rows |
+|---|---|---|
+| pre-Unit-0, run 1 | **984.2 s** | **220 `PASS` / 5 `FAIL`**, `rich exit=1`, `GATE: FAILED — rich` |
+| pre-Unit-0, run 2 | **845.3 s** | **220 `PASS` / 5 `FAIL`**, `rich exit=1`, `GATE: FAILED — rich` |
+
+Rows, verbatim (both logs, lines 185–195 — **the same line numbers as the `0.5.1` gate**):
+
+```
+  FAIL  D-95 live: one real keystroke in the rendered document reaches the RECORD … — {"body":242,"baseline":242,"model":243}
+  FAIL  D-95 live: the toggle round trip keeps the document in BOTH arms … — {"sourceLength":243,"model":243,"rendered":243,"body":243}
+  FAIL  D-95 live: the mode press does NOT empty the corpus record … — {"after":243,"before":242,"recordHtml":0}
+  FAIL  D-95 live: after a close/re-open the record STILL carries the typed character … — {"mode":"markdown","body":243,"painted":243,"title":"Home"}
+  FAIL  D-95 live: the surface round trips left the record UNTOUCHED … — {"body":243,"before":242}
+```
+
+The settle line is **character-for-character identical** to the `0.5.1` gate's (`/tmp/opencode/gate-051-1/rich.log:184` vs
+`d133-pre-unit0-rich-1.log:184`): `body 242`, `mdSurface.text 243`, `mdSource 243`, `htmlSource 249`, `pageStanding true`, chips
+`628/645`, `stageBottom 646`. **A different editor producing the same state, to the character, is not the signature of an editor defect.**
+
+**THE CONTROL (Unit 0 restored, step 5): 225/225 GREEN.** `/tmp/opencode/d133-with-unit0-rich.log`, `rich exit=0`, **`total=722.6 s`**,
+`GATE: EVERY SELECTED LEG PASSED`; the deciding row reads `{"body":243,"baseline":242,"model":243}` and the consequence rows read
+`{"after":243,"before":243,"recordHtml":0}`, `{"body":243,"before":243}`. **The same editor bytes that were red twice at 961.9 s /
+1,159.6 s are green at 722.6 s.**
+
+**THE CROSSING IS PARTIAL — NOT A 2×2 (every figure read from a log; layer: the `rich` leg is APP/assembled, the hermetic `verify:editor-defects-unit` leg is envelope).**
+
+| editor | foundation | leg wall clock | outcome | source |
+|---|---|---|---|---|
+| Unit 0 | `0.5.1` | 961.9 s | **220/225** | `/tmp/opencode/gate-051-1/rich.log` |
+| Unit 0 | `0.5.1` | 1,159.6 s | **220/225** | `/tmp/opencode/gate-051-2/rich.log` |
+| pre-Unit-0 | `0.5.1` | 984.2 s | **220/225** | `d133-pre-unit0-rich-1.log` |
+| pre-Unit-0 | `0.5.1` | 845.3 s | **220/225** | `d133-pre-unit0-rich-2.log` |
+| **Unit 0** | **`0.5.1`** | **722.6 s** | **225/225** | `d133-with-unit0-rich.log` |
+| pre-Unit-0 | `0.5.0` | 460.5 s | 225/225 | `gate-050-summary1.txt` |
+| pre-Unit-0 | `0.5.0` | 470.4 s | 225/225 | `gate-050-summary2.txt` |
+
+**EACH OF THE TWO SUSPECTS HAS A GREEN CELL — ON A DIFFERENT RELEASE, AND ONE CELL CANNOT EXIST.** `Unit 0` is green at 722.6 s (on
+`0.5.1`); the pre-Unit-0 editor is green at 460.5 s (on `0.5.0`). **The crossing is therefore partial, not a 2×2:** the
+`Unit 0 × 0.5.0` cell cannot exist at all (the editor landed at `09:42`; that gate ran at `03:30`), and both `0.5.0` cells are green —
+so each suspect has its green cell **on a different release**, and **neither the editor nor the release separates the outcomes**.
+**The only correlate that does is the leg's own wall clock: every red leg is ≥845 s, every green leg is ≤723 s.** D-133's reading (i) therefore lands on its second arm —
+*"the instrument's settle window or the leg's ordering"* — and reading (ii) is now the live one, with numbers: the row bounds are
+**absolute** (15 s for *"the typed Q saved"*, 15 s for the mode press, 20 s for the open and the re-open), while the save is a **four-hop
+chain with a 250 ms trailing debounce** (`editor-changed` → shell `noteContent` → `scheduleContentSave` 250 ms → `requestSave` → corpus
+`save` → `corpus-changed`), and the double gate's **run-2 `template` leg** took three `realm-timeout` retries (`D-94`, a different leg).
+
+**THE REVERSED-CAUSATION CHECK (the failing rows did not slow the leg).** A red leg burns ≈ **35 s** more waiting than a green one: 15 s
+(the typed Q, line 184) + 20 s (the re-open). **The mode-press wait is also 15 s but it is NOT excess** — `d95ModePress` waits on
+`mode === 'html'` while the app answers `rich`, so it burns its full bound on GREEN runs too (see below). **722.6 + 35 =
+757.6 s < 845.3 s**, so the five rows do not account for the gap; the host was independently slower on all four red legs.
+
+**A SECOND INSTRUMENT FINDING, FOUND BY THE CONTROL RUN.** `[verify-rich-caret] D-95: 'mode html' did not settle` is printed in the
+**GREEN** run as well (`d133-with-unit0-rich.log:186`) — `d95ModePress('html')` waits on `mode === 'html'`, but the app answers **`"mode":"rich"`**
+(the html surface is the *rich* arm), so that wait **always** burns its full 15 s bound (`verify-rich-caret.mjs:2608`) and prints a
+failure-shaped line that no row depends on. **A `did not settle` line is therefore not self-proving** — D-133's original reading leaned on one, and the correct one (line 184,
+`body 242` against `model 243`) is the only one that carried information.
+
+**WHAT THE FIVE ROWS ACTUALLY MEASURE, STATED ONCE.** Every payload on **both** sides carries **243** — the model, the source arm, the
+painted surface, and *the record* all hold the typed character. The four "consequence" rows fail only because they compare against
+`d95Typed` — the snapshot `d95Wait` returned **when its 15 s bound expired at 242** — so `243 !== 242` in each. **Nothing was lost, nothing
+was emptied** (`recordHtml: 0` is the markdown arm's normal state, `D-95`'s own chain step 2), and the re-open row reports `body 243` **with
+the text painted**. The single root observation is *the record landed late*, not *the record was not written*.
+
+**NEAREST SUSPECT WITHIN UNIT 0 — NONE; the three are excluded, and the exclusion is the A/B itself.** Had the hypothesis held, the
+nearest would have been the **blank-guard refusal + repaint** (`isBlankDocument` over `paintNow(standing, standing.caret)`), the only one of
+the three on the typed-Q door (`editor-md-set`, the `contenteditable`'s own action); the **chord re-base** (`modelCaretOf`) is unreachable
+from a typed character (it lives in the `b`/`i` handler), and **`Object.create(null)`** is map identity, not a write. The reading that
+would have confirmed it was *"pre-Unit-0 goes green"* — **it went red twice, with the identical settle payload**, which is the falsifier.
+**Confirming the instrument reading instead needs the save chain instrumented with timestamps** (`editor-changed` → `noteContent` →
+250 ms timer → `requestSave` → corpus write → `corpus-changed`) measured against the 15 s bound, or the same tree run at two load levels —
+**not taken here: this pass was scoped to the A/B and fixes nothing.**
+
+**RESTORE PROOF (step 4).** `git show a591520:app/modules/provident-editor-markdown/index.ts > …` → sha256
+**`f6be1e3de3081b5364485be28733aeef9c302fbcea5431a84d39eb9e00c11683`**, **1,100 lines** — *equal to the value recorded before the swap*;
+`npm run modules` (**no byte size quoted — the build is not size-stable**) + `npm run deploy` (**the published package**); `git status --porcelain` lists **exactly the same 11
+adoption-pass files** and **does not list the editor**. **Nothing was committed.**
+
+**CROSS-REFERENCES ADDED.** `D-94` (the `realm-timeout` retry family the reading now rests on); `D-123` (the client that cannot see
+`msg.error`, the other half of why a late save reads as an absent one); the row bounds at `app/scripts/verify-rich-caret.mjs:2599`
+(`d95Wait`, `timeoutMs = 15_000`), `:2615` (`20_000`, the open), `:2683` (`20_000`, the re-open), and the mislabelled wait at
+`:2606-2608` (`d95ModePress` waiting on `held.mode === mode`, called with `'html'` at `:2663`, while the app answers `rich`).
+
+## D-132 — MEDIUM (UPSTREAM, `provident-electron@0.5.1`'s host-capability ROTATION): the contract says a rotation takes effect on the next request, and **nothing in the release initiates one** — `rotateRuntime` has **no caller**, the client handle's `rotate` is **never invoked**, and the panel's only capability write surface accepts `approve`/`provision-control-key` (a CONTROL key, not a ring kid), so `overlapKey`/`retireKey` are unreachable by any consumer — **OPEN / UPSTREAM**
+
+**STATUS `2026-12-23` — FILED, NOT FIXED, NOT PATCHED (found by FR-30's closing review of the `0.5.1` guides against the shipped
+runtime; no cause is asserted beyond the three readings below, and **no package file was touched**).** The publication itself is
+**sound and closed**: `docs/guides/capability-bridge.md` (352 lines, new in `0.5.1`) states the rotation contract at `:302-317` —
+`provisionKey` adds a kid, `overlapKey` sets its `overlapUntil`, `retireKey` removes it **at the ack**, and *"after the
+rotation/revocation ack, the next token is signed by the new kid … no host restart, no re-approval, no app rebuild"* (`:315-317`).
+**A bridge can implement its half. It has nothing to implement against**, because no actor in the host ever starts a rotation.
+
+**THE THREE READINGS (all `main.mjs` = `node_modules/provident-electron/dist/main/main.mjs` on the installed `0.5.1`; `D-116`'s
+`:39426`/`:39427` and `IPC_SERVICE_STATUS`'s `:57068` are unmoved, so these addresses are the `0.5.0` addresses too).**
+
+1. **`rotateRuntime` is defined and never called.** `async function rotateRuntime(runtime)` is at **`:40852`** — it snapshots the
+   ring, provisions a fresh kid and returns the overlap it would announce. `grep -n "rotateRuntime" main.mjs` answers **exactly two
+   lines**: the definition (`:40852`) and the client handle's `rotate: () => rotateRuntime(service)` at **`:40759`**. There is no
+   third site, i.e. **no caller of the definition**.
+2. **The client handle's `rotate` is never invoked by anything that ships.** `.rotate(` appears in **no** line of
+   `dist/main/main.mjs`, `dist/renderer/renderer.js` or `dist/main/preload.cjs` — the handle is created, and the one method that
+   would rotate the ring is dead on every shipped surface (module handle, renderer, preload).
+3. **The panel's capability write surface cannot provision a RING kid.** The IPC handler `provident:services:capability` is
+   `IPC_SERVICE_CAPABILITY` at **`:57095`**; its accepted actions are **`provision-control-key`** (`:57104`) and **`approve`**
+   (`:57122`), and every other value is refused with *"the action is approve or provision-control-key"* (`:57140`). Both are about
+   the **control** tier (the key that signs `controlAuth`, `capability-bridge.md:226-241`) — **not** the capability ring the bridge
+   verifies per-request with (`:287-289`). So the operator has no button that produces a `provisionKey`/`overlapKey`/`retireKey`
+   frame, and the only code path that would has no entry point.
+
+**WHY IT MATTERS — and why it is not cosmetic.** The rotation contract is half of deliverable (c) and **all** of acceptance row A2
+(*"a rotation takes effect on the NEXT request"*, `FR-30:209-211`). A consumer that builds the receiving half — the only half this
+app can build — ships a bridge whose `overlapKey`/`retireKey` handlers **cannot be exercised, red or green**, because no harness can
+make the host send the frame: the harness would have to call `rotateRuntime`, which nothing exports. That is an **unexercisable
+declared surface**, not an untested one, and it is exactly the class `docs/specs/unit-service-bridge-capability.md` §9.1 refuses to
+implement against by inference. **Revocation is NOT in this class** — `revoke` is implemented and reachable (the client handle's
+`revoke: (subject, reason) => revokeRuntime(service, subject, reason)` at **`:40760`**; `:40768` is the `release` path's own
+`revokeRuntime(…, "module-released")` and **`:56704` is the session-change hook that revokes an ended session's subject**, not an IPC
+path), and `capability-bridge.md:310-313` publishes its bite; a consumer
+can exercise it.
+
+**THE TWO READINGS THAT SEPARATE "NOT IMPLEMENTED" FROM "DRIVEN BY A PATH WE DID NOT FIND" — BOTH TAKEN; the answers are inline:**
+
+- **(i) A caller of `rotateRuntime` anywhere in `dist/` — ANSWER: none.** A hit outside `:40852`/`:40759` — a timer, a policy hook, a status poll, a
+  panel row — would mean rotation is **automatic** and this entry is a documentation gap (the guide would owe the trigger and its
+  cadence). The reading as taken answers **no third site**, so automatic rotation is refuted **in `dist/` as shipped**; it would need
+  a caller that is not in the bundle at all, which is not a reading this repo can take.
+- **(ii) A panel/IPC member that provisions a RING kid — ANSWER: none** (`:57095` accepts `approve` `:57122` and `provision-control-key`
+  `:57104` only, refusing the rest at `:57140`). The panel's capability section today shows the live ring kids
+  (`capability-bridge.md`'s own "the live ring kids" is what `FEATURE-MATRIX` §2a(ix) recorded from the renderer) but its two writes
+  are `approve`/`provision-control-key`. A `provision-ring-key`-shaped action — or a renderer call to the handle's `rotate` — would
+  mean rotation is **operator-driven** and the button is the missing piece. The reading as taken answers **no such action**, so
+  operator-driven rotation has no button.
+
+**If (i) hits:** rotation is automatic; the entry becomes a guide gap (name the trigger, the cadence and whether an operator may
+disable it) and A2 becomes testable by waiting. **If (ii) hits:** rotation is operator-driven; the entry becomes a missing panel
+member and A2 becomes testable by driving it. **If neither hits — today's answer —** the feature is **unimplemented in the release**,
+`overlapKey`/`retireKey` are published-but-unreachable, and this app's bridge must either (a) implement the receiving half and record
+it as unexercisable, or (b) hold the rotation half until it lands. That choice is the architect's, and it is **not** taken here.
+
+**THE GUIDE DOES NOT SAY WHICH.** `capability-bridge.md:302-317` describes the *effects* of the three frames and never says who
+sends them, on what event, or whether an operator can. That silence is the finding: a consumer cannot tell "rotation is a host
+policy" from "rotation is a panel action" from "rotation is not wired yet", and the three imply different work.
+
+**PROPOSED FIX SHAPE (upstream's — this repo does not patch the package, `AGENTS.md` item 7).** One sentence in
+`capability-bridge.md` §6.3 naming the trigger, plus whichever of the two is true: export/call `rotateRuntime` from a host policy
+(an interval, or `notAfter`-driven), or add the ring-provisioning write to `provident:services:capability` beside `approve` and
+`provision-control-key`. A published A2 recipe — "drive X, observe the next token's `kid`" — would make the row testable for every
+consumer, which is the whole point of publishing the contract.
+
+**LAYER (`RCA-12`).** `[BUNDLE-READ]` — three static readings of `dist/main/main.mjs` and a grep over three shipped bundles. **No boot,
+no bridge, no capability was exercised**, so nothing here claims an APP/assembled reading; a live attempt is impossible for the same
+reason the entry exists.
+
+**CROSS-REFERENCES.** `app/foundation-requests/FR-30-capability-control-contract.md` §8 (the closing section, where (c) closes as
+*addressed-as-a-contract* and this gap is named); `docs/specs/unit-service-bridge-capability.md` §7 OQ-1 (answered as a contract, with
+the rotation half now carrying this row) and §11 PAD-2 (unchanged — nothing here asks to implement against a bundle detail);
+`capability-bridge.md:315-317` (the published A2/A3 sentence this entry contradicts in the runtime, not in the text).
+
 ## D-130 — MEDIUM (OUR TEST, the display battery — with a possible FOUNDATION behaviour change behind it): `P30-C2c` is RED on BOTH display legs and BOTH boots of each on `provident-electron@0.5.0`, and its own payload shows the paint receipt STANDING STILL (settled `22` → metrics `22` → clear `22` → synthetic `22`) where the row asserts `n → n+1 → n+2 → n+3` — **OPEN / NOT REPRODUCED** ⟨**RE-STATUS `2026-12-23 12:42`**: both separating arms were then RUN (see "MEASUREMENT" below). **H1 is REFUTED by measurement** — on the installed `0.5.0` the three triggers each advance the receipt by exactly one and the row PASSES in a fresh invocation; **H2's strong form is REFUTED with it**; and the red did **not** reproduce. What the four red payloads name is a **boot-context state the row cannot see** (`widened:1000` = the override's viewport still in effect, so all three triggers — and the row's own baseline — were no-ops). The two hypotheses as filed were: two hypotheses; **H1 is already argued DOWN by a measured diff** — see "THE ARM THAT CAN SEPARATE THEM" — and the row's message still names `0.4.3`/`0.4.2`, so it is the `0.4.3`-era row. Both framings are kept as filed; the measurement block below is what moved the entry.⟩
 
 **STATUS `2026-12-23` — FILED, NOT FIXED, NOT DIAGNOSED (found by the `0.5.0` adoption's double gate; no cause is asserted here).** The row is `P30-C2c` in `scripts/verify-display-state.mjs` — `D-119`'s correction of `D-110`'s negative: from a SETTLED baseline (the receipt agrees across samples so nothing is pending) a device-metrics override, its CLEAR and a bare synthetic `resize` each ADVANCE the turn by exactly one.

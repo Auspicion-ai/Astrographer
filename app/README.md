@@ -2,13 +2,18 @@
 
 This project is an **attempt to replicate the Astrographer app as modules** loaded onto
 the adjacent `../Provident-Electron` foundation **unchanged**. The deployed artifact source is the **published
-`provident-electron@0.5.0`** (`node_modules/provident-electron`; `[deploy] artifact source: the published package`, and
-`runtime/main/main.mjs` carries `version: "0.5.0"` — FOUNDATION-UPDATE HUNDRED-AND-SIXTIETH, adopted `2026-12-23`: published
-tarball sha256 `b92978dc…c4931461`, **25 entries**, its `package.json` `0.5.0`, published `2026-12-23T07:49:19Z`; the foundation
-tree at HEAD `ee07301d` packs to `065eea25…328a2be6`, also **25 entries**, and `diff -rq` of the two extracted trees differs in
-**exactly ONE file — `README.md`** (the tree's post-publish reading: `:61` `0.4.3`→`0.5.0` with the publish time, its `:111-119`
-replaced by the "0.5.0 added…" section, its docs link `v0.4.3`→`v0.5.0`); **`dist/` is byte-identical — PUBLISHED `0.5.0` AGAINST THE TREE AT `ee07301d`**, and this app authored nothing for it — **no digest of the composed bundles was taken in this pass** ⟨**SCOPE CORRECTED `2026-12-23` (`R-1`)**: this read *"`dist/` is byte-identical, so the release is ADDITIVE"*. The byte-identity compares the published tarball with the foundation tree at `ee07301d`; the RELEASE delta `0.4.3 → 0.5.0` is **eight files / 2,662 changed lines** (`dist/main/main.mjs` 2,372 changed lines, 58,858 → 57,512, 167 hunks; `renderer.js` 66; `standalone.mjs` 55; `battery-host.mjs` 55; `preload.cjs` 6; `types/types.d.ts` 100; `auth.d.ts` 6; `module-manifest.d.ts` 2), so `file:line` readings moved and **that diff was not characterisable in this pass** — it is a unit's work, not a doc pass's. "Additive" is true of the **authored surface** (`FEATURE-MATRIX` §2a(ix): no field, word or attribute to adopt), not of the bytes⟩; `files` still
-carries `docs/guides`. The `0.4.3` deployment it replaces is
+`provident-electron@0.5.1`** (`node_modules/provident-electron`; `[deploy] artifact source: the published package`, and
+`runtime/main/main.mjs` carries `version: "0.5.1"` — FOUNDATION-UPDATE HUNDRED-AND-SIXTY-FIRST, adopted `2026-12-23`: published
+tarball sha256 `d5edb0f8…6f5a24c29`, **26 entries**, its `package.json` `0.5.1`; the **publish commit** `0cb1bbf0` (tag `v0.5.1`)
+(`CH-356 — FR-30: the host-capability bridge contract is published (0.5.1 prepared)`) packs to **the same sha256** — **zero
+differing files** — and **`dist/` differs from `0.5.0` in three files, one line each** (the inlined version string: `main.mjs`
+57,512 lines in both, **no line number moved**); it is a **documentation-only patch** whose new page is
+`docs/guides/capability-bridge.md`, `files` still carrying `docs/guides`). ⟨**The `0.5.0` deployment this replaces is
+HUNDRED-AND-SIXTIETH, kept as filed below in this paragraph: published tarball sha256 `b92978dc…c4931461`, **25 entries**, its
+`package.json` `0.5.0`, published `2026-12-23T07:49:19Z`; the foundation tree at HEAD `ee07301d` packed to
+`065eea25…328a2be6`, also **25 entries**, and `diff -rq` of the two extracted trees differed in **exactly ONE file — `README.md`**
+(the tree's post-publish reading) — with `dist/` byte-identical against that tree but NOT against `0.4.3`: the RELEASE delta
+`0.4.3 → 0.5.0` was **eight files / 2,662 changed lines**.⟩** The `0.4.3` deployment it replaces is
 HUNDRED-AND-FIFTY-NINTH (published sha256 `ec05c21a…2c3d7e8d` = **the same sha256** as a pack of the foundation tree's own `dist`
 at HEAD `7cff6eee`, 25 entries, `cmp`-identical, so NO one-file delta that time), the `0.4.2` deployment it replaced is
 HUNDRED-AND-FIFTY-EIGHTH, the `0.4.1` HUNDRED-AND-FIFTY-SEVENTH, the `0.4.0` HUNDRED-AND-FIFTY-FIFTH, and the `0.3.0` before that is
@@ -18,6 +23,16 @@ ships the foundation's `menus` + `workspace` set. (The `0.3.0` VENDORED BRIDGE t
 release was still 404 at the registry — is retired, proven byte-identical to the published tarball before deletion; and the `0.2.1`
 (`a6243415` = `CH-319`), `0.2.0` (`6af5c5a`), `0.1.11` (`7d68d83`), `d16ae12`/CH-240 and `0.1.10` (`7863a53`)
 deployments are historical.)
+
+**The `0.5.1` double gate** (`bash scripts/gate.sh`, run 1 on a wiped profile + run 2 `GATE_KEEP_PROFILE=1`; summaries
+`/tmp/opencode/gate-051-summary{1,2}.txt`): **run 1 ended `GATE: FAILED — rich`** (sum of the leg totals **3141 s**) and **run 2 `GATE: FAILED — verify rich
+template`** (sum of the leg totals **3043 s**). **GREEN on both runs:** battery-exit 8 · typecheck · paths 25 · corpus-unit 155 · gnosis-unit 73 · release 45 ·
+cascade-persist 11 · event 16 · panes 9 · **display-1 30 and display-2 30** (`P30-C2c` did not appear — `D-130`'s clean-boot reading) ·
+gnosis 146 · engine-lifecycle 16 · **check 1158 exit 0** (wiped, then kept). **`verify` 893 GREEN on run 1** and 892 on run 2 (one row,
+a retryable `realm-timeout`). **`auth` 22/22** (where `0.5.0` read 15 then 22 — `D-131`). **RED on both runs: `rich` 220/225**, the five
+`D-95 live` record-save rows at the same line numbers — **`D-133`**, OPEN / TRIAGE, our side. **`template` green on run 1 (15) and RED on
+run 2 (6)** — **`D-94`** reproducing (`realm-timeout` ×3, then `TypeError … reading 'slice'` at `verify-template-persist.mjs:93`). **No leg
+that read `fail` is called green here.**
 
 **The `0.5.0` double gate** (`bash scripts/gate.sh`, run 1 on a wiped profile + run 2 `GATE_KEEP_PROFILE=1`): **both runs ended
 `GATE: FAILED`** — run 1 `— verify auth display-1 display-2`, run 2 `— verify display-1 display-2`. **GREEN on both runs:**

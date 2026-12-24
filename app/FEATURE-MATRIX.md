@@ -1,3 +1,12 @@
+> **⟶ RELEASE NOTE `2026-12-23` (SECOND OF THE DAY): the DEPLOYED release is `provident-electron@0.5.1` (FOUNDATION-UPDATE HUNDRED-AND-SIXTY-FIRST).**
+> `0.5.1` is a **documentation-only patch** — *"no wire byte, default or API changes"*, `dist/` differing from `0.5.0` in **three files
+> one line each** (the inlined version string) — and its new page **`docs/guides/capability-bridge.md`** (352 lines) publishes the
+> contract §2a(ix) had to read out of the bundle: encoding + worked vector, control-frame grammar, key distribution/rotation, the
+> **layered refusal set** (eleven approval/start names, thirteen door names, §5.4's control vocabulary, the `401`), script-not-module, and `mode:'remote'`. **No row's consumption ruling moves** (the block at the end of
+> §2a(ix) is the row-by-row reading): every addition stays **available-and-unconsumed**, because this app's gnosis service is still the
+> DIRECT SPAWN on `capture`. **The one thing the patch does NOT deliver is the rotation TRIGGER** — `overlapKey`/`retireKey` are
+> published and unreachable (`D-132`, OPEN / UPSTREAM). ⟶ **The `0.5.0` note beneath is kept as filed.**
+
 > **⟶ RELEASE NOTE `2026-12-23`: the DEPLOYED release is `provident-electron@0.5.0` (FOUNDATION-UPDATE HUNDRED-AND-SIXTIETH).**
 > `0.5.0` is FR-FOUNDATION-01's **authenticated service handle** — `auth:'host-capability'`, the closed
 > `capability:{audience,scope,keyIdRef}` request, the per-service operator policy snapshot, the Ed25519 per-call capability and the
@@ -1547,9 +1556,33 @@ exist so a later pass cannot add one without a ruling.**
 
 **The consumer's answer is a UNIT, not a row set.** The architect decided (`2026-12-23`) that this app will build a
 **production bridge** on this model — declaring the mode between the host and the engine and retiring the direct spawn's
-credential path, so FR-27's `capture` arm becomes vestigial. That unit is **blocked on its spec** (`docs/next-steps.md`'s
-ACTIVE row): until it lands, **nothing in this section is consumed**, `D-116` stays OPEN, and this app's service surface is
+credential path, so FR-27's `capture` arm becomes vestigial. That unit is **`READY TO DESIGN (contract published)` — its rotation half `BLOCKED ON D-132`**
+(⟨**ANNOTATED `2026-12-23`**: this sentence read *"blocked on its spec (`docs/next-steps.md`'s ACTIVE row)"*; the spec exists and FR-30 is
+**ADDRESSED** in `0.5.1`, so the queue row is now `READY TO DESIGN` with the rotation half still blocked — kept as filed⟩ `docs/next-steps.md`): until it lands, **nothing in this section is consumed**, `D-116` stays OPEN, and this app's service surface is
 exactly §2a(iv)/§2a(vii)'s.
+
+**⟨`2026-12-23` — `0.5.1`: the CONTRACT behind every row above is now PUBLISHED, and not one row's CONSUMPTION ruling moves.⟩**
+`provident-electron@0.5.1` is a **documentation-only patch** (*"It adds no wire format: every rule below is the shipped one"*) whose
+new page is **`node_modules/provident-electron/docs/guides/capability-bridge.md`** (352 lines, the fifth page under `docs/guides/`,
+already covered by `files[]`'s `docs/guides` entry). **It is now a citation co-equal with `services.md`/`modules.md` for this section** —
+before it, the encoding, the frame grammar and the key channel were **bundle-only**, which is what FR-30 filed. The rows split as
+follows; **every row stays `available-and-unconsumed`** (a grep of `app/modules/` for `host-capability`/`ServiceRequestOptions`/
+`invocation` still answers **zero**, and all ten `request(` sites still pass one object):
+
+| row above | documented in `capability-bridge.md`? | consumption |
+| --- | --- | --- |
+| `auth:'host-capability'` + the `capture`/`auth` refusal | **YES** — `:347-352`, *"supported"*, with `capture` and the operator's vault `auth` **mutually exclusive** (*"admission refuses the conflict; there is no precedence"*) | unconsumed; **`D-116` is now DOCUMENTED INTENDED BEHAVIOUR, not a defect** — the trap is real and the release says so |
+| `capability:{audience, scope, keyIdRef}` (closed request) | **YES** — the claims it selects `:42-62`; `keyIdRef` **is not a token claim**, it is the ring id `:295-300` | unconsumed |
+| `capabilityPolicies` + `_control` (the operator's file) | **YES** — the control keys and how they reach each arm `:282-293`; the `policyUpdate` fields the digest covers `:248-254`; the digest/allowlist rules stay in `services.md:165-171` | unconsumed **and still NON-UI here**: the capability write surface is `approve` / `provision-control-key` only (`main.mjs:57104`/`:57122`, else `:57140`), no MCP tool |
+| the Ed25519 per-call capability + the three headers | **YES** — encoding and bounds `:16`, `:20-77`; the strict order and what a verifier must require `:79-106`; the answer shape `401` `:336-337` | unconsumed; no header of this app's carries one |
+| the service-scoped runtime + control channel | **YES for the grammar** — transports and the 65 536-byte bound `:188-194`, handshake `:196-241`, five ops `:248-254`, ack/resync `:245-262`, failure vocabulary `:266-278` | unconsumed; **the ROTATION TRIGGER is neither published nor implemented** (`D-132`) — `overlapKey`/`retireKey` are unreachable, revocation is reachable (the handle's `revoke` `:40760`; `:56704` is the session-change hook that revokes an ended session's subject) |
+| `handler(args, invocation)` / `ServiceRequestOptions` | unchanged — `modules.md` §5 `:646-660` (no new page restates it) | unconsumed; no handler declares it |
+| `CapabilityPolicyRequest` (37 names) | unchanged — the package README's `0.5.0` section only | unconsumed; nothing imports it |
+| the `capability` status/panel members | **partly** — the guide names the operator's side (`services.md:190-193`) and the control-key provisioning; the **ring-kid** provisioning is in neither the guide nor the IPC | unconsumed, still NON-UI for a module (renderer-only, admin-gated, no MCP tool — §2a(vi)/`D-105`) |
+
+**The unexercised residue is a SHORT list, and it is exactly what a bridge unit would have to run:** the nine additions above are
+**declarable and documented**, and **no row of this app's exercises one** — this section's ruling is unchanged. The bridge unit is
+**`READY TO DESIGN (contract published)`** with its **rotation half blocked on `D-132`** (`docs/next-steps.md`, the ACTIVE row).
 
 ### 2a(iv). The SERVICE LIFECYCLE's fields and words (`provident-electron@0.4.0` adoption, `2026-12-20`) — every new one has a ruling
 

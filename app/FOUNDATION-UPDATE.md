@@ -1,3 +1,113 @@
+## HUNDRED-AND-SIXTY-FIRST UPDATE — **`provident-electron@0.5.1` ADOPTED: a DOCUMENTATION-ONLY patch that is byte-identical to the publish commit `0cb1bbf0` (tag `v0.5.1`) (zero differing files; `dist/` differs from `0.5.0` in three files, one line each — the inlined version string) and that nevertheless CLOSES FR-30 — five of six deliverables published in `docs/guides/capability-bridge.md`, the sixth (ROTATION) filed as a RUNTIME gap, `D-132`; the shipped README was already stale at publish; and the double gate finds ONE NEW RED on OUR side (`rich`, reproducible on BOTH runs, `D-133`) while GREENing `auth` and both display legs on **both** runs and `verify` on run 1** (2026-12-23)
+
+**The pass.** `provident-electron` **0.5.0 → 0.5.1** (`app/package.json:44` → `^0.5.1`; `npm i`; `npm run deploy` from the PUBLISHED
+package; `npm run typecheck`; `npm run reset`). **No module, test or script was authored by this pass** — the writes are the
+dependency line, the lock file, and the docs this entry belongs to. Nothing in `node_modules/provident-electron/` and nothing in
+`../Provident-Electron/` was touched (`AGENTS.md` item 7).
+
+**The readings, in the order they were taken.**
+
+| step | reading |
+| --- | --- |
+| install | `npm i` → *"up to date, audited 115 packages in 4s … found 0 vulnerabilities"*; `npm ls provident-electron` → **`provident-electron@0.5.1`**; `node -e …version` → **`0.5.1`**, `main` `dist/main/main.mjs` |
+| deploy | `[deploy] artifact source: the published package (/…/app/node_modules/provident-electron/dist)`; **9 app modules** (`astrographer-corpus`, `astrographer-gnosis`, `astrographer-retrieval`, `astrographer-shell`, `astrographer-template`, `provident-editor-html`, `provident-editor-markdown`, `provident-graph-view`, `provident-stage`) + the foundation's `menus`/`workspace` + `tiles`; **5 runtime dependency trees** (`@modelcontextprotocol/sdk`, `ajv`, `ajv-formats`, `provident-storeroom`, `provident-electron`) |
+| typecheck | `[typecheck] modules/**/*.ts clean` |
+| reset | `[reset] removed /…/app/profile` |
+| Unit 0's hermetic leg (**ENVELOPE-CLASS** — a fake-host shim over the artifact halves, never the assembled app) | **42/42 `PASS`**, `[verify-editor-defects-unit] ALL CHECKS PASSED`, artifact `dist/modules/provident-editor-markdown.json` (byte sizes are **deliberately not quoted**: the composed artifact is **not size-stable** across builds — two builds of the same source in this pass read `83,930 B` and `84,024 B` — so a size is not a claim; the sha256 is); the leg's own layer line quoted: *"LAYER: envelope-class (RCA-12) — artifact halves under fake hosts; never the assembled app"*. **This is the post-bump re-run the `0.5.0` pass owed** (its 42/42 was a PRE-BUMP `0.4.3` reading) |
+
+**THE PROVENANCE — both sides, and the patch's own scope (quoted, not re-taken).** The published pack is sha256
+**`d5edb0f880c91d460b311b6d54a2ed939573d8d95043c3e99652f406f5a24c29`**, **26 entries**, its `package.json` says **`0.5.1`**; the
+foundation **publish commit** `0cb1bbf0` (tag `v0.5.1`; *"CH-356 — FR-30: the host-capability bridge contract is published (0.5.1 prepared)"*) packs
+to **the same sha256** — **zero differing files**. Between `0.5.0` and `0.5.1`, **`dist/` differs in three files, one line each** (the
+inlined version string), `main.mjs` is **57,512 lines in both** and **no line number moved** — `D-116`'s `capture.mode` guard
+`:39426`/template `:39427`, `IPC_SERVICE_STATUS` `:57068`, and `stopServicesThenExit` `:57403`/`:57408` are all exact. **So every
+`file:line` reading in this repo still addresses the same bytes; none was re-taken, and none needed to be.** The page's own scope
+sentence: *"This page publishes the contract that `provident-electron@0.5.0` implemented. **It adds no wire format: every rule below is
+the shipped one.**"* (`capability-bridge.md:8-10`). Unlike `0.5.0` (eight files / 2,662 lines) there is **nothing here to
+characterise** — the release is the page.
+
+**WHAT THE RELEASE IS — the bridge contract, and FR-30 closed.** `docs/guides/capability-bridge.md` (352 lines, the fifth page under
+`docs/guides/`, already covered by `files[]`'s `docs/guides` entry) publishes exactly what FR-30 asked for, and
+`app/foundation-requests/FR-30-capability-control-contract.md` **§8** is the closing section with every line citation:
+
+| FR-30 §3 | Verdict | The page |
+| --- | --- | --- |
+| (a) capability encoding + worked vector + recipe | **ADDRESSED** | `:16`, `:20-77`, `:79-106`, `:108-182`; *"not RFC 7515 compact JWS"* `:9-10` |
+| (b) control-frame grammar | **ADDRESSED** | `:184-278` (ops `:248-254`, ack/resync `:245-262`, bound `:193-194`, failures `:266-278`) |
+| (c) key distribution + rotation as a contract | **ADDRESSED AS A CONTRACT — runtime gap below** | `:280-317` (ring by `provisionKey` `:287-289`; no env/argv/`<userData>` key `:284-286`; `keyIdRef` is the ring id `:295-300`; retire at the ack `:307-309`) |
+| (d) the complete refusal set | **ADDRESSED — the layered set** | `:324-327` (ten approval/start names + the `service-capability-refused` event name — **eleven in that layer**) + `:329-332` (**thirteen** service-door names) + `:266-278` (§5.4's control vocabulary) + `:336-337` (the bridge's `401`) |
+| (e) script, never a module | **ADDRESSED** | `:341-345` |
+| (f) `mode:'remote'` + `host-capability` | **ADDRESSED** | `:347-352`; `capture`/vault `auth` **mutually exclusive** |
+
+**Acceptance:** *write a verifier from the guides alone* = **YES** (the reviewer reproduced the signature `:131` over `:129-130` and the
+policy digest `26e4f6b2…5229e` `:155` over `:151`, with no `main.mjs` citation in the session). *A rotation effective on the next
+request* = **NO** — `D-132`. **`D-116` is now DOCUMENTED INTENDED BEHAVIOUR**, not a defect: *"`capture` and the operator's vault `auth`
+are **mutually exclusive** with the capability mode (admission refuses the conflict; there is no precedence)"* (`:349-351`). The
+**`mode:'remote'`** answer also makes `D-2`'s fd3/fd4 arm the **chosen** arm rather than the **only** one — `docs/specs/unit-service-bridge-capability.md` §0 D-2 carries the annotation; **the ruling stands pending the architect** and nothing in this pass reopens
+D-1/D-2.
+
+**`D-132` — the rotation path has NO TRIGGER (`OPEN / UPSTREAM`, MEDIUM).** The page publishes the effect (`:302-317`; the A2/A3
+sentence is `:315-317`) and `0.5.1` never initiates a rotation: `rotateRuntime` is defined at **`main.mjs:40852`** and **has no
+caller** (`grep -n "rotateRuntime"` answers only that line and the client handle's `rotate: () => rotateRuntime(service)` at
+**`:40759`**); `.rotate(` appears in **no** line of `dist/main/main.mjs`, `dist/renderer/renderer.js` or `dist/main/preload.cjs`; and the
+panel's only capability write — `IPC_SERVICE_CAPABILITY` at `provident:services:capability` (**`:57095`**) — accepts **`approve`**
+(`:57122`) and **`provision-control-key`** (`:57104`), refusing anything else at **`:57140`**. A **control** key is not a **ring kid**,
+so `overlapKey`/`retireKey` are published-but-unreachable for every consumer. **Revocation is not in this class** — implemented and
+reachable (the client handle's `revoke: (subject, reason) => revokeRuntime(service, subject, reason)` at **`:40760`** — `:40768` is the
+`release` path's own `revokeRuntime(…, "module-released")`, not a second entry point — plus the session-change hook at **`:56704`** that
+revokes an ended session's subject), published at `:310-313`. The two separating readings are in the entry: **(i)** a caller
+of `rotateRuntime` anywhere in `dist/`; **(ii)** a panel/IPC member that provisions a **ring kid**. **This app does not patch it** — it is
+upstream's, and the bridge unit's rotation half is now `BLOCKED ON D-132` while the rest of the unit is `READY TO DESIGN`.
+
+**THE SHIPPED README WAS STALE AT PUBLISH TIME — `0.5.0`'s class, one release on.** The tarball's `README.md` reads *"the current release
+is **`0.5.0`** (published `2026-12-23T07:49:19Z`)"* (`:61`) and *"**The tree carries `0.5.1` (prepared, unpublished)**"* (`:127`), both
+false once `0.5.1` was on the registry (`2026-12-23T20:59:55Z`, per `../Provident-Electron/strata/records/foundation-051-publication.md`).
+**`0.5.0`'s tarball carried the `0.4.3` text** (`HUNDRED-AND-SIXTIETH` records it), so this is a **recurring pipeline shape**, not a
+one-off: the README is written for the *tree* ("prepared, unpublished") and the *tarball* freezes it. **A correction to the dispatch's
+expectation, stated because it changes who owes what:** the post-publish artefacts are **not** still owed —
+`strata/records/foundation-051-publication.md` exists (26 files / 1 774 785 packed / 7 940 885 unpacked, `gitHead` `0cb1bbf0`) and
+`strata/records/foundation-release.md:3-8` already names `0.5.1` and points at it. **The staleness lives inside the frozen tarball only.**
+
+**THE DOUBLE GATE — run 1 on a wiped profile, run 2 `GATE_KEEP_PROFILE=1` (verbatim summaries `/tmp/opencode/gate-051-summary1.txt` and `-summary2.txt`; per-leg logs `/tmp/opencode/gate-051-1/`, `gate-051-2/`). Nothing else was running: six stale `Provident-Electron` instances from earlier runs (ports 9391–9397, 4 h old) were terminated before run 1, and the run-2 leftover was cleared before run 2.**
+
+| leg | run 1 (sum of the leg totals **3141 s**) | run 2 (sum of the leg totals **3043 s**) |
+| --- | --- | --- |
+| battery-exit | **8** pass, exit 0 | **8** pass, exit 0 |
+| typecheck | 1, exit 0 (no verdict by design) | 1, exit 0 |
+| paths | **25** | **25** |
+| corpus-unit | **155** | **155** |
+| gnosis-unit | **73** | **73** |
+| **verify** | **893 pass, exit 0 — GREEN** | **892 pass, exit 1 — ONE row**: `Slice 0: an agent write to the cascades family answers read-only`, `reason:"realm-timeout"` (*"the renderer did not answer the realm request inside the bounded wait"* — a retryable bounded-wait value, not a wrong answer) |
+| auth | **22**, exit 0 | **22**, exit 0 |
+| release | **45** | **45** |
+| cascade-persist | **11** | **11** |
+| event | **16** | **16** |
+| panes | **9** | **9** |
+| display-1 | **30 pass, exit 0 — GREEN** | **30 pass, exit 0 — GREEN** |
+| display-2 | **30 pass, exit 0 — GREEN** | **30 pass, exit 0 — GREEN** |
+| **rich** | **220 pass, exit 1 — FIVE rows, all `D-95 live`** | **220 pass, exit 1 — the SAME five rows, at the same line numbers (185–195)** |
+| gnosis | **146** | **146** |
+| **template** | **15**, exit 0 — GREEN | **6, exit 1 — `D-94` REPRODUCED**: `realm-timeout (retryable)` ×3 on the settings record, then the battery's own `TypeError: Cannot read properties of undefined (reading 'slice')` at `scripts/verify-template-persist.mjs:93` (the row the settings read had just PASSed) — the leg has no retryable arm |
+| engine-lifecycle | **16** | **16** |
+| check | **1158**, exit 0 (wiped profile) | **1158**, exit 0 (profile KEPT) |
+| **VERDICT** | **`GATE: FAILED — rich`** | **`GATE: FAILED — verify rich template`** |
+
+**What the table says, and what it does NOT say.** **Three legs that were RED on `0.5.0` are GREEN here — `verify` on run 1 (893, where
+`0.5.0` was red on BOTH runs), `auth` (22/22, where `0.5.0` read 15 then 22 — `D-131`), and **both display legs (30/30 on both runs, where
+`0.5.0` read 28 and `P30-C2c` was red on every boot — `D-130`)**. The `P30-C2c` red did **not** appear in either run: consistent with
+`D-130`'s own measurement that the row passes on a clean boot (the row's red was a violated viewport precondition, `widened:1000`), and
+**this pass did not chase it**. **`rich` is the opposite: it is RED on BOTH runs at the SAME five rows**, so it is **reproducible, not a
+flake** — and it is **new** (the `0.5.0` gate had `rich` 225/225 green at 03:30, before this tree's editor change landed at 09:42). It is
+filed as **`D-133`** (OPEN / TRIAGE, **OUR side**: a host module or our instrument — **not** `0.5.1`, which is documentation-only and whose
+`dist/` differs only in the version string). **`template`'s run-2 red is `D-94`**, the known no-retryable-arm harness defect, reproducing
+exactly as filed — **it is not a new finding and it is not called green**. **No leg that read `fail` is called green anywhere here.**
+
+
+**LAYER (`RCA-12`).** The bump/deploy/typecheck/reset readings are **harness/artifact** rows. Unit 0's hermetic leg is **ENVELOPE-CLASS**
+(its own line says so). Every gate leg is an **APP/ASSEMBLED** reading of the deployed Electron app — and **no leg that read `fail` is
+called green** anywhere in this entry.
+
+
 ## HUNDRED-AND-SIXTIETH UPDATE — **`provident-electron@0.5.0` ADOPTED: FR-FOUNDATION-01's AUTHENTICATED SERVICE HANDLE lands and this app consumes NONE of it — the tree delta is the README alone (published-vs-tree-HEAD `dist/` byte-identical) while the RELEASE delta `0.4.3 → 0.5.0` is eight files / 2,662 lines and is NOT characterisable in this pass; the double gate GREENs the two legs `0.4.3` last lost (`rich`, `template`) and files the TWO readings it cannot explain (`P30-C2c` on both display legs, the `auth` leg's fresh-profile red) — and the PRODUCTION BRIDGE is the NEXT unit, BLOCKED ON ITS SPEC** (2026-12-23)
 
 **The pass.** `provident-electron` **0.4.3 → 0.5.0** (`^0.5.0`; `npm i`; `npm run deploy` from the PUBLISHED

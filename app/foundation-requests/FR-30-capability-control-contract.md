@@ -286,3 +286,74 @@ Rows A1–A3 are the architect's, and each is **testable without reading the bun
 
 **Nothing in `node_modules/provident-electron/` and nothing in `../Provident-Electron/` was touched.** No module, test or script was
 edited by this filing; the only writes are this document and the four tracker/cross-reference edits named in the dispatch.
+
+---
+
+## 8. ADDRESSED `2026-12-23` in `provident-electron@0.5.1` — five of the six deliverables close against the published guide, and the ROTATION half has no trigger (D-132)
+
+**⟨CLOSING SECTION — written `2026-12-23` after `0.5.1` was installed. Everything above this line is kept as filed.⟩**
+
+**The publication.** `0.5.1` ships a new guide page, `node_modules/provident-electron/docs/guides/capability-bridge.md` (**352 lines**,
+the fifth page under `docs/guides/` and covered by the `files[]` entry that already ships that directory). It is a **documentation-only patch** — *"It adds no wire
+format: every rule below is the shipped one"* (`capability-bridge.md:8-10`) — and it answers §3's six deliverables as follows.
+**Every citation below is into that page on the installed `0.5.1`**; the `BUNDLE-READ` citations in §2 stay as filed and are no longer
+the only source for any of them.
+
+| §3 deliverable | Verdict | The guide's own words, with the lines |
+| --- | --- | --- |
+| **(a) the capability encoding** | **ADDRESSED** | canonical JSON `:22-26`; base64url-no-pad and the `=` refusal `:28-32`; the closed header `{"alg":"Ed25519","kid"}` `:36-40` and the closed thirteen-claim table `:42-62`; the bounds as **contract values** `:64-77` (300 000 ms lifetime, 30 000 ms skew, 8 192-byte token, 65 536-byte frame, effective maximum 330 000 ms `:76-77`); the strict twelve-step order `:79-106`; and the **worked vector** — header/claims `:114-124`, the three base64url segments and the signing input `:126-138`, the SPKI verifying key `:140-146`, the policy vector and its digest `sha256 = 26e4f6b2…5229e` `:148-156`, and a Node recipe `:161-182`. §7 OQ-1 is answered in one sentence at `:9-10` (**"It is not RFC 7515 compact JWS"**) and OQ-2 at `:103-106` (`sub`/`roles`/`kind`/`transport`/`sessionId` are **policy inputs, not mandatory rejection predicates**; `v` is the schema gate) |
+| **(b) the control-frame grammar** | **ADDRESSED** | the two transports, fd3/fd4 vs the loopback socket `:188-194`, the 65 536-byte line bound with **+1 refused** and "a line over the bound closes the channel" `:193-194`; `controlHello`/`controlAuth`/ack with `seq` **starting at 1 for `controlAuth`** `:196-241`; the control capability's closed claim set `:226-238`; the five-op table `policyUpdate`/`provisionKey`/`overlapKey`/`retireKey`/`revoke` with every field `:248-254`; the ack `{"seq","applied","error"?}` `:245-246`; the **resync ordering rule** — duplicate ack idempotent, gap/out-of-order/unknown-seq is a resync that closes and re-hellos `:256-258`; `applied:false` fails the host closed `:260-262`; the closed failure vocabulary `:266-278` |
+| **(c) key distribution and rotation, as a contract** | **ADDRESSED AS A CONTRACT — and see THE GAP below** | the ring arrives **as `provisionKey` frames on the authenticated snapshot** `:287-289`; **no key from env, argv or `<userData>`** — *"a bridge must not read `<userData>/provident-services.json` to find them"* `:284-286`; `keyIdRef` is **not a token claim**, it is the stable **ring** id and a kid rotation inside it needs no re-approval `:295-300` (OQ-3 answered); `provisionKey`/`overlapKey`/`retireKey` semantics `:304-309`, with **`retireKey` biting at the ack** — a token under the retired kid is refused after it *"even if its own `exp` is still in the future"*, while *"a request already authenticated before the ack may finish; the next request is re-verified"* (OQ-4 answered); `revoke` `:310-313` with the subject mapping and the 330 000 ms retain floor; the `jti` replay/revocation cache `:313` |
+| **(d) the complete refusal-name set** | **ADDRESSED — the eleven** | §7 `:319-337`. Approval/start (host, `state: approval-required` or a start refusal): `policy-request`, `policy-malformed`, `policy-missing`, `policy-digest`, `module-not-allowed`, `policy-mismatch`, `control-key`, `control-endpoint`, `capability-service-conflict`, `capability-control-unavailable` — **ten**, with the host log/event name for a refused capability start, `service-capability-refused`, as the **eleventh** `:324-327`. §2.4(i)'s five bundle-only names are all four-plus-one of these. The service-door set `:329-332` (**thirteen** names), "control channel: §5.4's closed list" `:334`, and the bridge's own answer `401` for **any** capability failure `:336-337` (OQ-8 answered) complete the layered set. §6's table maps each by layer |
+| **(e) a bridge is a script or a module** | **ADDRESSED** | `:341-345`: *"A bridge is a host-spawned script for the local arm, or an external process listening on `controlEndpoint`; **it is never a module**"* — the module's `handler(args, invocation)` is the caller-side form and has neither fd3/fd4 nor a listen surface. §2.4(iii)'s inference is now the published sentence (OQ-6 answered) |
+| **(f) `mode:'remote'` + `auth:'host-capability'`** | **ADDRESSED** | `:347-352`: **supported**, requiring the operator entry enabled/approved, a non-empty `controlPublicKeys[]`, and for the external arm a `controlEndpoint` **and** a non-empty `bridgePublicKeys[]`, else `approval-required` with `control-key`/`control-endpoint`; `bridgeKid`/`bridgeSignature` at `controlHello` and `controlAuth` verification `:351-352`. **`capture` and the operator's vault `auth` are mutually exclusive with the capability mode** — *"admission refuses the conflict; there is no precedence"* `:349-351`, which documents `D-116` as intended behaviour rather than a defect (OQ-5 answered) |
+
+**THE ACCEPTANCE ROWS, MEASURED AGAINST THE PUBLISHED TEXT.**
+
+- **A1 — a bridge can be written from the guides alone: YES.** The reviewer reproduced **both** published vectors without reading
+  `dist/main/main.mjs`: the Ed25519 signature at `:131` over the signing input `:129-130` against the SPKI key `:140-146`, and the
+  policy digest `26e4f6b2fe14ead412790b5554ca152490b457adae6f835e686b80ab0475229e` (`:155`) over the canonical policy (`:151`). The
+  encoding, the order, the bounds, the key selection and the answer shape all come from the page.
+- **A2 — a rotation takes effect on the NEXT request: NO.** The **contract** says it does (`:304-309`, `:315-317`) and the **runtime**
+  never initiates one. See THE GAP.
+- **A3 — a revocation takes effect on the NEXT request: YES, IN THE RUNTIME.** `revoke` is implemented and reachable — the client
+  handle's `revoke: (subject, reason) => revokeRuntime(service, subject, reason)` at `main.mjs:40760` (`:40768` is the `release` path's own
+  `revokeRuntime(…, "module-released")`; `:56704` is the session-change hook that revokes an ended session's subject — **not an IPC
+  path**) — and
+  the guide publishes the bite (`:310-313`). It is **not exercised by this app** (no capability declaration, so no bridge, so
+  nothing to revoke); the row is a reading of the shipped surface, not a run.
+- **A4/A5/A6/A7** — answered by (b), (c), (d) and (e)+(f) respectively; each is a publication, and each is now a citation rather than
+  an inference.
+
+**THE GAP — the rotation path has no trigger, so `overlapKey`/`retireKey` cannot be exercised by ANY consumer (`D-132`).** This is the
+one deliverable that closes as *published but unreachable*. The guide states the rotation contract (`:302-317`) and asks a bridge to
+implement the receiving half; nothing in `0.5.1` ever **initiates** one:
+
+- `rotateRuntime` — the only function that would provision a fresh kid and overlap the older — is defined at **`main.mjs:40852`** and
+  the client handle exposes it as `rotate` at **`:40759`**, and **neither has a caller**: `grep -n "rotateRuntime" main.mjs` answers
+  exactly those two lines, and `.rotate(` appears in **no** file of `dist/main/main.mjs`, `dist/renderer/renderer.js` or
+  `dist/main/preload.cjs`.
+- The panel's capability write surface — `provident:services:capability` (**`main.mjs:57095`**) — accepts exactly **`approve`**
+  (`:57122`) and **`provision-control-key`** (`:57104`), and refuses anything else with *"the action is approve or
+  provision-control-key"* (`:57140`). A **control** key is not a **ring kid**: the ring is what a bridge verifies requests with, and
+  nothing provisions into it.
+
+**So a handler can be written and cannot be exercised.** The guide does not say whether rotation is meant to be operator-driven (a
+panel action that does not exist), automatic (a host policy with no trigger either), or simply unimplemented in this line — and the
+difference decides whether A2 is "blocked on a missing panel member" or "blocked on the feature". Filed as **`D-132`
+(`app/DEFECTS.md`), OPEN / UPSTREAM**, with the two readings that would separate them.
+
+**TWO NITS, RECORDED SO THE NEXT CONSUMER DOES NOT INHERIT THEM.**
+
+1. **The recipe's parser is weaker than the page's own rule.** `:87-88` requires a verifier to *"reject duplicate keys… `JSON.parse`
+   alone does not reject duplicate keys; use a parser or pre-scan that does"* — and the Node recipe then calls **`JSON.parse`** on both
+   segments (`:174-175`) with no pre-scan. The recipe verifies the **vector** correctly; it is not a copy-paste-strict verifier, and a
+   bridge that lifts it verbatim has the duplicate-key hole the same page warns about.
+2. **The host's actual issued TTL is not published.** The page publishes the **ceiling** (`exp - iat <= 300000`, `:68`) and the
+   effective maximum from first observation (`330 000 ms`, `:76-77`), but the host's default is **`DEFAULT_TTL_MS = 6e4`** — 60 000 ms —
+   at `main.mjs:39759`, used for both minting paths (`:39805`, `:39846`). A bridge that budgets for the ceiling budgets five times the
+   real lifetime; a consumer sizing a `jti` cache or a clock-skew window wants the default published beside the bound.
+
+**What this filing does NOT do, restated for the closing.** It does not authorise implementation against any remaining bundle-only
+detail — after this page there is none for (a)–(f) — and it does not touch the package. The one item it leaves open is `D-132`, which is
+**upstream's** to answer and this app's to wait on.

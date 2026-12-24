@@ -1,10 +1,17 @@
 # Spec — Unit SB: the PRODUCTION SERVICE BRIDGE on `provident-electron@0.5.0`'s host-capability model
 
-- **Status:** **`BLOCKED-ON-UPSTREAM (FR-30)`** — **SPEC ONLY, design-phase artifact.** Nothing is implemented, no test is written,
-  no script is run, no tracker is edited by this pass. It is the spec the queue's ACTIVE row was blocked on (`docs/next-steps.md`), and
-  it settles only what that row's eight questions can be settled by reading. **The questions reading cannot settle are FILED
-  upstream as `app/foundation-requests/FR-30-capability-control-contract.md` (`2026-12-23`, P1); the bridge is not implemented until
-  that contract lands. Until it does, the direct spawn (and `capture`) STAYS, so `D-116` remains live on our path.**
+- **Status:** **`UNBLOCKED: the contract is published (0.5.1)`** — **`OQ-1`/`OQ-2`/`OQ-3`/`OQ-4`/`OQ-5`/`OQ-6` ANSWERED** by
+  `node_modules/provident-electron/docs/guides/capability-bridge.md` (new in **`0.5.1`**, 352 lines; every answer cited in §7's
+  annotation below); **`OQ-7`/`OQ-8` remain** (they are consumer/operator-path questions the page does not touch); and **the
+  ROTATION half is BLOCKED ON `D-132`** — the guide publishes the rotation contract (`:302-317`) and `0.5.1` never initiates a
+  rotation (`rotateRuntime` at `main.mjs:40852` has no caller; the panel's capability write accepts `approve`/
+  `provision-control-key` only, `:57104`/`:57122`/`:57140`), so `overlapKey`/`retireKey` cannot be exercised. **The DIRECT SPAWN
+  still STAYS** until the unit is built, so `D-116` remains live on our path. ⟨**SUPERSEDED `2026-12-23` (kept as filed):
+  `BLOCKED-ON-UPSTREAM (FR-30)` — SPEC ONLY, design-phase artifact: nothing implemented, no test written, no script run. It was the
+  spec the queue's ACTIVE row was blocked on, and it settled only what that row's eight questions can be settled by reading; the
+  questions reading could not settle were FILED upstream as `FR-30` (`2026-12-23`, P1). **FR-30 is now ADDRESSED** — five of its six
+  deliverables from the published guide, the rotation half as `D-132`; see `app/foundation-requests/FR-30-capability-control-contract.md`
+  §8.⟩
 - **Scope:** ONE new process — the bridge the host spawns for the `gnosis` service — plus the exact edits its arrival forces in
   this app's two service declarations, the operator's `provident-services.json`, the deployment helper (`scripts/lib.mjs`), and
   the two batteries whose transport it replaces. It authors no engine route, no framework feature and no package change.
@@ -46,6 +53,15 @@ removes the D-116 trap for us.**
   writes its JSON-line frames to the child's **fd3** and reads the child's acks from **fd4** (`main.mjs:40452-40461`,
   `:40534-40565`; the guide states the same at `services.md:179-181`). The loopback-socket arm
   (`controlEndpoint` + `bridgePublicKeys[]`, `services.md:179-186`) belongs to `mode:'remote'` and is therefore **out** by ruling.
+  ⟨**ANNOTATED `2026-12-23` (`0.5.1`) — the arm is now DOCUMENTED as admissible, so this ruling is the CHOSEN arm, not the only
+  one.** `docs/guides/capability-bridge.md:347-352`: *"**`mode:'remote'` + `auth:'host-capability'` is supported**. It requires the
+  operator entry enabled/approved, a non-empty `controlPublicKeys[]`, and for the external arm a `controlEndpoint` and a non-empty
+  `bridgePublicKeys[]` … `capture` and the operator's vault `auth` are **mutually exclusive** with the capability mode."* Two
+  consequences, stated and not decided here: **(1)** the `mode:'remote'` arm is a legitimate alternative for **PAD-3**'s transport
+  question (§10.2 / OQ-5) — §10.2 already shows `verify:gnosis`'s current transport *is* a remote redirect, so the arm D-2 rules out
+  is the shape that battery already runs; **(2)** **the D-2 ruling STANDS** — `mode:'local'` + fd3/fd4 remains this app's arm — but it
+  now rests on the architect's choice rather than on an unpublished alternative, and **the architect may revisit it** given the
+  published admissibility. Nothing in this annotation reopens D-1 or D-2.⟩
 - **The cost, stated:** we implement the bridge side of a documented protocol — read fd3, write fd4, handshake, ack in `seq`
   order, accept a fresh snapshot on every restart — rather than inventing a transport. The handshake's *frame grammar* is only
   partly documented (§7 OQ-2), so part of "documented" is documentation we do not have yet.
@@ -614,7 +630,9 @@ client, and a module with no declaration has no `ctx.service('gnosis')` (`module
 > publications — the capability encoding, the control-frame grammar, the key-distribution/rotation story, the complete refusal set,
 > the bridge-is-a-script-or-module answer and the `mode:'remote'` answer. **OQ-1, OQ-2, OQ-3, OQ-4, OQ-5 and OQ-6 are carried there in
 > full.** OQ-7 and OQ-8 stay local (they are consumer/operator-path questions, not contract publications). **The bridge is not
-> implemented until FR-30's contract lands.**
+> implemented until FR-30's contract lands.** ⟨**ANSWERED `2026-12-23` (`0.5.1`) — the contract HAS landed.** `OQ-1`..`OQ-6` are answered by
+> `node_modules/provident-electron/docs/guides/capability-bridge.md`; `OQ-7`/`OQ-8` remain local; and the **rotation half** of `OQ-1` is
+> `D-132` (published, no trigger). The questions below are kept as filed, with their answers annotated in place.⟩
 
 **OQ-1 — How does a bridge learn the host's CONTROL verifying key(s), and how is a rotation of *that* key supposed to reach it?**
 The guide puts `controlPublicKeys[]` in the operator's file and calls them "the host control keys the bridge verifies"
@@ -686,6 +704,28 @@ service, action})` is the one write (`enable|disable|approve`)"), while §8 of t
 `main.mjs:57095-57097`). The §6 sentence is stale. (Also worth a sentence in the guide: the capability approval and the entry's
 `approved` digest are checked **independently** — `:40962`, `:39451` — so an approved capability over a stale entry digest still
 starts nothing.)
+
+> **ANSWERED `2026-12-23` (`0.5.1`) — THE CONTRACT PUBLISHED, AND THE ANSWERS ARE THESE.** The questions above stay as filed (they are
+> what the readings could not settle); the publication settles them as follows, every citation into
+> `node_modules/provident-electron/docs/guides/capability-bridge.md`:
+> **OQ-1 — the control key and its rotation:** the **spawned** arm's `controlAuth` need not be verified — *"the fd3/fd4 descriptors are
+> created by the host and are OS-private; **the pipe is the authentication** … a local bridge may verify it if it chooses, but it is not
+> required to"* (`:284-289`); the external arm **must**, against operator-provisioned control public keys (`:290-293`). No key is passed
+> by env/argv/`<userData>` (`:284-286`) — candidate (iii) of the question is the published answer for the local arm. **The rotation half
+> is `D-132`.**
+> **OQ-2 — the frame grammar:** `:184-278` in full (transports `:188-194`, handshake `:196-241`, the five ops `:248-254`, the ack `:245-246`,
+> resync `:256-258`, failure vocabulary `:266-278`).
+> **OQ-3 — the canonical encoding:** `:20-77` (canonical JSON, base64url-no-pad, the closed claim set, the contract bounds), the strict order
+> `:79-106`, and the worked vector + recipe `:108-182`. *"It is not RFC 7515 compact JWS"* (`:9-10`).
+> **OQ-4 — the refusal set is CLOSED and published, in LAYERS:** `:319-337` — eleven approval/start names (`:324-327`: ten names + the
+> `service-capability-refused` event name), **thirteen** service-door names (`:329-332`), §5.4's control vocabulary (`:266-278`) and the
+> bridge's `401` (`:336-337`).
+> **OQ-5 — `mode:'remote'` + `host-capability`:** **supported** (`:347-352`), with `capture`/vault `auth` **mutually exclusive** with the
+> mode; the bridge owes `bridgeKid`/`bridgeSignature` at `controlHello` and `controlAuth` verification (`:351-352`). **This makes `D-2`'s
+> fd3/fd4 arm the CHOSEN arm rather than the only one — the ruling stands pending the architect (§0 D-2's annotation).**
+> **OQ-6 — script or module:** a **host-spawned script** (or an external process on `controlEndpoint`) — *"it is never a module"*
+> (`:341-345`).
+> **OQ-7 and OQ-8 stay open** (the page does not touch the digest's refusal line or `services.policy`'s "one write" claim); `PAD-5` stands.
 
 ---
 

@@ -1,6 +1,69 @@
 # Astrographer → Provident Development Agent — Feature-Request Handoff
 
+## `2026-12-23` — **`FR-30` ANSWERED in `0.5.1`**: the bridge contract is PUBLISHED (five of six deliverables, the recipe reproduced), the sixth — **rotation** — is a RUNTIME gap (`D-132`), and the shipped README was already stale at publish time
+
+**To the foundation — thank you; this closes the filing.** `provident-electron@0.5.1` ships `docs/guides/capability-bridge.md` (352 lines)
+and it answers the request without changing a wire byte (`:8-10`: *"It adds no wire format: every rule below is the shipped one"*). The
+provenance is clean on both sides: the published pack is sha256 **`d5edb0f8…6f5a24c29`**, **26 entries**, version `0.5.1`, and the
+**publish commit** **`0cb1bbf0`** (tag `v0.5.1`, `CH-356`) packs to **the same sha256** — **zero differing files**; `dist/` differs from `0.5.0` in **three files, one
+line each** (the inlined version string), with `main.mjs` **57,512 lines in both and no line number moved**.
+
+**What FR-30 asked for, and what landed** (`app/foundation-requests/FR-30-capability-control-contract.md` §8 is the closing section, with
+every citation):
+
+| FR-30 §3 | Verdict | Where |
+| --- | --- | --- |
+| (a) the capability encoding + worked vector + recipe | **ADDRESSED** | `capability-bridge.md:16`, `:20-77` (canonical JSON, base64url, closed claims, contract bounds), `:79-106` (strict order), `:108-182` (vector, SPKI key, `sha256 = 26e4f6b2…5229e`, Node recipe); *"not RFC 7515 compact JWS"* `:9-10` |
+| (b) the control-frame grammar | **ADDRESSED** | `:184-278` — transports + the 65 536-byte bound `:188-194`, hello/auth/ack `:196-241`, five ops `:248-254`, ack + resync `:245-262`, failure vocabulary `:266-278` |
+| (c) key distribution + rotation, as a contract | **ADDRESSED AS A CONTRACT — the RUNTIME is the gap** | `:280-317` — the ring arrives by `provisionKey` `:287-289`, no key from env/argv/`<userData>` `:284-286`, `keyIdRef` is the ring id `:295-300`, retire bites at the ack `:307-309` |
+| (d) the complete refusal set | **ADDRESSED — the layered set** | `:324-327` (ten approval/start names + `service-capability-refused` — eleven in that layer), plus **thirteen** door names `:329-332`, §5.4's control vocabulary `:266-278`, and the bridge's `401` `:336-337` |
+| (e) script or module | **ADDRESSED** | `:341-345` — *"it is never a module"* |
+| (f) `mode:'remote'` + `host-capability` | **ADDRESSED** | `:347-352` — supported; `capture`/vault `auth` **mutually exclusive** with the mode (`D-116` is now documented intended behaviour) |
+
+**Acceptance, measured against the published text:** *write a verifier from the guides alone* = **YES** — the reviewer reproduced the
+published Ed25519 signature (`:131` over `:129-130`) and the policy digest (`:155` over `:151`) without opening `dist/main/main.mjs`.
+*Rotation effective on the next request* = **NO** — see `D-132`.
+
+**`D-132` (`app/DEFECTS.md`, OPEN / UPSTREAM, MEDIUM) — the rotation path has no trigger.** The guide states the effect (`:302-317`;
+`:315-317` is the A2/A3 sentence) and **nothing in `0.5.1` initiates a rotation**: `rotateRuntime` (`main.mjs:40852`) has **no caller**
+(`grep` answers only the definition and the client handle at `:40759`, and `.rotate(` appears in no file of `main.mjs`, `renderer.js` or
+`preload.cjs`), and the panel's capability write — `provident:services:capability` (`:57095`) — accepts **`approve`** (`:57122`) and
+**`provision-control-key`** (`:57104`) only, refusing everything else at `:57140`. A **control** key is not a **ring kid**, so
+`overlapKey`/`retireKey` are published-but-unreachable for every consumer: a bridge's rotation half can be written and **cannot be
+exercised red or green**. **Revocation is not in this class** — implemented and reachable (the client handle's `revoke` at **`:40760`** —
+`:40768` is the `release` path's own `revokeRuntime(…, "module-released")` — plus the session-change hook at `:56704` that revokes an ended
+session's subject), published at `:310-313`.
+**The two readings that separate "not implemented" from "driven by a path we did not find":** (i) a caller of `rotateRuntime` anywhere in
+`dist/` (today: none — so automatic rotation is refuted in the bundle as shipped), (ii) a panel/IPC member that provisions a **ring kid**
+(today: none — so operator-driven rotation has no button). **The fix shape is yours:** one sentence in §6.3 naming the trigger, plus a
+caller or a panel action, plus an A2 recipe ("drive X, observe the next token's `kid`").
+
+**Two documentation nits, so the next consumer does not inherit them.** (1) The Node recipe parses with **`JSON.parse`** (`:174-175`)
+while the same page says *"`JSON.parse` alone does not reject duplicate keys; use a parser or pre-scan that does"* (`:87-88`) — the recipe
+verifies the vector, but it is not a strict verifier to copy. (2) The host's **issued** TTL is not published: the page gives the **ceiling**
+(`300000` ms, `:68`) and the effective 330 000 ms maximum (`:76-77`), while the default is **`DEFAULT_TTL_MS = 6e4`** (60 000 ms) at
+`main.mjs:39759`, used at `:39805`/`:39846`. A consumer sizing a `jti` cache or a skew window needs the default beside the bound.
+
+**The shipped README was stale at publish time — the same class as `0.5.0`.** The tarball's `README.md` says *"the current release is
+**`0.5.0`** (published `2026-12-23T07:49:19Z`)"* (`:61`) and *"**The tree carries `0.5.1` (prepared, unpublished)**"* (`:127`) — both
+false the moment `0.5.1` went to the registry (`2026-12-23T20:59:55Z` per the release record). This is `0.5.0`'s shape one release on
+(that tarball's README carried the `0.4.3` text). **Note the correction to the dispatch's expectation:** the post-publish artefacts are
+**not** still owed — `strata/records/foundation-051-publication.md` exists and `strata/records/foundation-release.md:3-8` already names
+`0.5.1` and points at it. The staleness is therefore **inside the frozen tarball only** (the README is packed before the record is
+written), which is exactly why it recurs: the README's "prepared, unpublished" line is written for the *tree*, and the *tarball* freezes
+it. **Suggested fix shape:** generate the shipped README's release line from the registry/`dist-tags` at pack time, or drop the
+"prepared, unpublished" sentence from the page and keep it in the release record instead.
+
+**One gate reading belongs beside the FR-30 close, because it is OUR side and not the release's.** The `0.5.1` double gate is
+`GATE: FAILED — rich` (run 1) and `GATE: FAILED — verify rich template` (run 2), and **`rich` fails on BOTH runs at the same five rows**
+(220/225, `D-95 live`, lines 185–195), beginning with a settle timeout on the typed-Q save (`body 242` vs `model 243`) — filed as
+**`D-133`** (**OPEN / TRIAGE**, host module or instrument, **not** `0.5.1`: the patch's `dist/` differs only in the version string). The
+`template` run-2 red is **`D-94`** reproducing (no retryable arm). **Every other leg is green on at least one run; `verify` is green on
+run 1 (893) and red on run 2 (892 — one retryable `realm-timeout` row)** — as are `auth` 22/22, both display legs 30/30 and `check` 1158 on
+both runs — so the patch itself is not implicated anywhere.
+
 ## `2026-12-23` — NEW ASK: `FR-30` — a host-capability BRIDGE cannot be written from the published documentation (the encoding, the key channel and the control-frame grammar are bundle-only)
+
 
 **To the foundation:** the capability mode's verifier **is** a bridge (`docs/guides/services.md:130-132`), and the guides publish
 **none** of what that verifier must do. Three facts exist only in `app/node_modules/provident-electron/dist/main/main.mjs` — marked
