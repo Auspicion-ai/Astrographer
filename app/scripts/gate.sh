@@ -13,7 +13,8 @@
 #
 # TIMEOUTS — WHERE THEY LIVE (this table is the contract, and the DEFAULT is 900 s):
 #   default 900 · check 1800 (five suites + two Electron halves) · rich 1500 · display/gnosis 1200 · panes/auth/event/
-#   cascade-persist/template/engine-lifecycle/release 600 · typecheck/paths/corpus-unit 300 · gnosis-unit 900 · battery-exit 120.
+#   cascade-persist/template/engine-lifecycle/release 600 · typecheck/paths/corpus-unit 300 · gnosis-unit 900 ·
+#   battery-exit/bridge-capability-unit 120.
 #   Override one leg with `GATE_TIMEOUT_<LEG>=…` (e.g. `GATE_TIMEOUT_CHECK=2400`).
 #
 # USAGE
@@ -37,7 +38,7 @@ leg_timeout() {
   override=$(eval "printf '%s' \"\${$key:-}\"")
   if [ -n "$override" ]; then printf '%s' "$override"; return; fi
   case "$name" in
-    battery-exit) printf '120' ;;
+    battery-exit|bridge-capability-unit) printf '120' ;;
     check) printf '1800' ;;
     rich) printf '1500' ;;
     display-1|display-2|display) printf '1200' ;;
@@ -90,6 +91,7 @@ want battery-exit && run battery-exit - yes node scripts/verify-battery-exit-uni
 want typecheck && run typecheck - no npm run typecheck
 want paths && run paths - yes npm run verify:paths
 want corpus-unit && run corpus-unit - yes npm run verify:corpus-unit
+want bridge-capability-unit && run bridge-capability-unit - yes npm run verify:bridge-capability-unit
 want gnosis-unit && run gnosis-unit - yes npm run verify:gnosis-unit
 
 # ---- THE NODE BATTERIES (stdio boots) ---------------------------------------------------------------------------------
