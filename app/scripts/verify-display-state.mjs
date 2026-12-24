@@ -513,30 +513,74 @@ async function runPass(tag, fresh) {
     // survives its correction: what it now asserts is that the viewport IS a drive (so no row may call it a no-op) while the
     // row above keeps using the OPERATOR'S OWN act, because a zone-size write is a person's layout change and a viewport
     // override is the instrument's.
+    // **THE ROW NOW PROVES ITS OWN PRECONDITION (D-130).** On four gate boots `P30-C2c` red'd with a payload whose receipt
+    // stood still (`22 → 22 → 22 → 22`) and whose post-clear `window.innerWidth` read **1000** instead of the window's own
+    // **980** — i.e. the emulated viewport was the OVERRIDE's width when the row started, so its own override was a no-op and
+    // none of its three triggers could be attributed. The row never sampled the width BEFORE the override, so it could not
+    // say that; a boot with a pre-applied override was indistinguishable from a boot where a trigger is genuinely inert.
+    // It samples `window.innerWidth` **before the override**, requires the window's own width (980 — the `BrowserWindow`
+    // literal at `node_modules/provident-electron/dist/main/main.mjs:57437-57439`), FAILS NAMING `before:<reading>` when an
+    // override is already in effect, and prints the during-override and after-clear samples so "the override was applied"
+    // (980 → 1000 → 980) is a MEASURED fact of this row rather than an assumption about the instrument.
+    const p30OwnWidth = 980
+    // <p30-c2c-verdict>
+    /** P30-C2c's verdict, kept as one pure function so the row's claim (and its precondition) can be driven against stubbed
+     *  samples as well as the live app: `ok` is the row's PASS, `reasons` names every expectation that failed, and `reading`
+     *  is what the row prints. No expectation here is absent-tolerant: a missing sample is a failure, not a skip. */
+    const p30C2cVerdict = (sample) => {
+      const reading = {
+        own: sample.own,
+        before: sample.before ?? null,
+        during: sample.during ?? null,
+        after: sample.after ?? null,
+        widened: sample.widened ?? null,
+        turns: {
+          settled: sample.settled?.turn ?? null,
+          metrics: sample.metrics?.turn ?? null,
+          clear: sample.clear?.turn ?? null,
+          synthetic: sample.synthetic?.turn ?? null,
+        },
+      }
+      const reasons = []
+      if (reading.before !== sample.own) reasons.push(`before:${reading.before} — the window's own width is ${sample.own}, so a device-metrics override was ALREADY IN EFFECT before this row applied its own (that override is then a no-op and none of the three triggers can be attributed)`)
+      if (reading.during !== 1000) reasons.push(`during:${reading.during} — the override this row applied did not put the viewport at 1000`)
+      if (reading.after !== sample.own) reasons.push(`after:${reading.after} — the clear did not put the viewport back at the window's own ${sample.own}`)
+      if (reading.turns.settled === null) reasons.push('settled:null — the baseline receipt was never read')
+      else if (sample.settled?.stable !== true) reasons.push(`settled:${JSON.stringify(sample.settled?.turns)} — the baseline is not settled (five samples must agree before any advance is attributed)`)
+      if (reading.turns.metrics === null || reading.turns.clear === null || reading.turns.synthetic === null) reasons.push(`receipt:${JSON.stringify(reading.turns)} — a receipt sample is null (an absent reading never passes)`)
+      else if (reading.turns.metrics !== reading.turns.settled + 1 || reading.turns.clear !== reading.turns.settled + 2 || reading.turns.synthetic !== reading.turns.settled + 3) reasons.push(`turns:${JSON.stringify(reading.turns)} — expected n → n+1 → n+2 → n+3 from the settled baseline ${reading.turns.settled}`)
+      return { ok: reasons.length === 0, reasons, reading }
+    }
+    // </p30-c2c-verdict>
     const settledTurn = async (label) => {
       const samples = []
       for (let attempt = 0; attempt < 6; attempt += 1) { samples.push(await paintReceipt()); await sleep(250) }
       const turns = samples.map((sample) => (sample === null ? null : sample.turn))
       return { label, turns, stable: turns.every((turn) => turn !== null && turn === turns[0]), turn: turns[turns.length - 1] }
     }
+    const widthNow = () => evaluate(`window.innerWidth`)
     const beforeNegatives = await settledTurn('before')
+    // THE PRECONDITION SAMPLE, TAKEN BEFORE THE OVERRIDE THIS ROW APPLIES (D-130): there is no reading of this row that can
+    // tell "the triggers are inert" from "an override was already up" without it.
+    const widthBefore = await widthNow()
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 700, deviceScaleFactor: 1, mobile: false })
     await sleep(900)
+    const widthDuring = await widthNow()
     const afterMetrics = await paintReceipt()
     await send('Emulation.clearDeviceMetricsOverride')
     await sleep(600)
+    const widthAfter = await widthNow()
     const afterClear = await paintReceipt()
     await evaluate(`(() => { window.dispatchEvent(new Event('resize')); return true })()`)
     await sleep(900)
     const afterSynthetic = await paintReceipt()
+    // THE FIELD THE GATE'S RED PAYLOAD NAMED (`widened:1000`), KEPT AS ITS OWN READING so the two entries continue to speak
+    // about the same number: read ~1.5 s past the clear, after the synthetic resize.
     const widened = await evaluate(`window.innerWidth`)
-    check('P30-C2c (the trigger D-110 called INERT is a TRIGGER — corrected by measurement, D-119): from a SETTLED baseline (the receipt agrees across five samples over 1.5 s, so nothing is pending) a device-metrics override, its CLEAR and a bare synthetic `resize` each ADVANCE the turn by exactly one — `n → n+1 → n+2 → n+3` — on the installed `0.4.3` AND on the same app with `0.4.2`\'s renderer, so a viewport change IS a layout drive and the old `n → n` claim was this row\'s error, not the release\'s behaviour',
-      beforeNegatives.turn !== null && beforeNegatives.stable === true
-        && afterMetrics !== null && afterClear !== null && afterSynthetic !== null
-        && afterMetrics.turn === beforeNegatives.turn + 1
-        && afterClear.turn === beforeNegatives.turn + 2
-        && afterSynthetic.turn === beforeNegatives.turn + 3,
-      JSON.stringify({ settled: beforeNegatives, metrics: afterMetrics?.turn ?? null, clear: afterClear?.turn ?? null, synthetic: afterSynthetic?.turn ?? null, widened }).slice(0, 400))
+    const p30C2c = p30C2cVerdict({ own: p30OwnWidth, before: widthBefore, during: widthDuring, after: widthAfter, widened, settled: beforeNegatives, metrics: afterMetrics, clear: afterClear, synthetic: afterSynthetic })
+    check('P30-C2c (the trigger D-110 called INERT is a TRIGGER — corrected by measurement, D-119; its PRECONDITION is now PROVEN, D-130): the row first samples `window.innerWidth` BEFORE its own override and requires the window\'s own 980 (a pre-applied override FAILS the row naming `before:<reading>` instead of measuring no-op triggers), then prints the during-override and after-clear samples so 980 → 1000 → 980 is measured — from a SETTLED baseline (the receipt agrees across five samples over 1.5 s, so nothing is pending) a device-metrics override, its CLEAR and a bare synthetic `resize` each ADVANCE the turn by exactly one — `n → n+1 → n+2 → n+3` — on the installed `0.4.3` AND on the same app with `0.4.2`\'s renderer, so a viewport change IS a layout drive and the old `n → n` claim was this row\'s error, not the release\'s behaviour',
+      p30C2c.ok,
+      JSON.stringify({ reading: p30C2c.reading, reasons: p30C2c.reasons, settled: beforeNegatives }).slice(0, 620))
     // **THE STATIC HALF OF THE SAME RULE** — what the drive LAST wrote, read in ONE pass: the document page is `display: block`
     // (it has an active row) and the page no row shows as active is `display: none`. That is the per-PAGE rule (`pageActivesOf`) as
     // the drive's own output states it, and it is the half this deployment can assert today.

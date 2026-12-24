@@ -1,3 +1,106 @@
+## HUNDRED-AND-SIXTY-SECOND UPDATE — **`provident-electron@0.6.0` is PUBLISHED and NOT YET ADOPTED: a feature minor (`GET /mcp/stream` + `provident.stream` + the adjacent-FR batch) whose tarball CLOSES FR-29 (authored handlers see their DOM event, form R1) and FR-31 (the rotation trigger, operator path), leaves FR-30 at 5 of 6 + PARTIAL, FR-26 at PARTIAL and FR-25 at PARTIAL — over-claimed by the shipped guide and corrected one commit later; every `main.mjs` citation moved by a DIFFERENT amount (+476 / +528 / +533 / +493 / +481), so no constant; and `D-130`/`D-133` are untouched, so the instrument unit still stands** (2026-12-24)
+
+**THE PASS — READ THIS FIRST, IT IS A READING AND NOT AN ADOPTION.** This entry records a **published release** read from its tarball. **The
+installed package is still `provident-electron@0.5.1`** (`app/node_modules/provident-electron/package.json:3`, and it answers **zero**
+hits for `domEventView` and for `rotate-capability-key` — two strings `0.6.0` adds). **Nothing was bumped, deployed, installed, gated,
+built or run:** no `npm i`, no `npm run deploy`, no `npm run typecheck`, no reset, no battery leg, **no module, no test, no script**. The
+only writes this pass makes to the tree are the ten documents listed at the end. **So every figure below is a reading of an artefact
+that is not the deployed one, and no APP/assembled claim is made anywhere in this entry** (`RCA-12`: this is
+**`[PACK-READ]`** — a published artefact's text and bytes, not a running app).
+
+**THE PROVENANCE, and where each figure was read.**
+
+| reading | value | source |
+| --- | --- | --- |
+| the pack | **sha256 `92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`**, **27 entries**, **1,795,588 bytes packed** | the fetched `provident-electron-0.6.0.tgz`, extracted at **`/tmp/opencode/pack060/package/`** — **the source of every citation in this entry** |
+| version | `0.6.0` | that extraction's `package.json:3` |
+| `gitHead` | **`e13be2f0`** (`e13be2f0fce822088c7535ad663d832fcb2a9aad`, `CH-361`) | the pack metadata; `../Provident-Electron/strata/records/foundation-060-publication.md:17` |
+| published | **`2026-12-24T01:17:19Z`** (`dist-tags.latest` = `0.6.0`) | the same record, `:11-12` |
+| registry-side digest | `shasum` `d51184bf…` / `integrity` `sha512-MGo9po…` | the same record, `:15-16` (recorded for completeness — **not** the sha256 above, which is this side's own reading of the tarball) |
+| the new file | **`docs/guides/mcp-streams.md`** — 27 entries against `0.5.1`'s 26 | the same record's own sentence: *"**27 files** — one more than `0.5.1`: `docs/guides/mcp-streams.md`"* (`:25-26`); the extracted `docs/guides/` holds **six** pages |
+
+**THE TREE PACKS TO 9 ENTRIES, AND THAT IS NOT A CONTRADICTION.** `e13be2f0`'s tree packs to **9 entries** because **`dist/` is
+gitignored** — the tree is source + docs + config, the tarball is the built half. **The tree-vs-tarball delta is the README, and it is
+POST-PUBLISH: `CH-362` (`cd0a4177`), the README-only pointer commit, which landed AFTER the publish.** Evidence, read on both sides:
+the **tarball's** `README.md:61` still reads *"the current release is **`0.5.1`** (published `2026-12-23T20:59:55Z`)"*, while the **tree's**
+`README.md:61` reads *"the current release is **`0.6.0`** (published `2026-12-24T01:17:19Z`)"*. **So `0.5.1`'s "zero differing files"
+shape does NOT repeat** — this time the tree is one README commit ahead of what was packed, and the commit is named (`CH-362`) rather
+than inferred.
+
+**THE `0.5.1 → 0.6.0` DIST DELTA — `main.mjs` is the release, and `main.mjs` is where every citation moved.**
+
+| file | changed lines | size |
+| --- | --- | --- |
+| `dist/main/main.mjs` | **+566 / −33** | **57,512 → 58,045 lines** (re-read here: the extraction's last line is `:58045`) |
+| `dist/main/battery-host.mjs` | 538 / 30 | — |
+| `dist/main/standalone.mjs` | 515 / 29 | — |
+| `dist/renderer/renderer.js` | **37 / 1** | — |
+| `dist/types/types.d.ts` | **1 / 1** — `ServiceCapabilityAction` gains `'rotate-capability-key'` (`:857`) | — |
+| `dist/main/preload.cjs`, the four bins, the three module JSONs | **unchanged** | — |
+
+**THE CITATIONS MOVED, NON-UNIFORMLY — this is the entry's most reusable reading.** Five addresses this repo cites into `main.mjs` were
+re-taken on the `0.6.0` extraction and **each moved by a different amount**:
+
+| citation | `0.5.1` (installed, and what this repo carries) | `0.6.0` (the extraction) | shift |
+| --- | --- | --- | --- |
+| `D-116`'s `capture.mode` guard / refusal | `:39426` / `:39427` | **`:39902` / `:39903`** | **+476** |
+| `D-113`'s `IPC_SERVICE_STATUS` | `:57068` | **`:57596`** | **+528** |
+| `D-104`'s `stopServicesThenExit(0)` `end`/`error` | `:57403` / `:57408` | **`:57936` / `:57941`** | **+533** |
+| `D-104`'s `createStopThenExit` / `stopAllServices` | `:41571` / `:40926` | **`:42064`** / **`:41407`** | **+493 / +481** |
+
+**A later pass may add NOTHING here.** A `+476` is not a `+528` is not a `+533`: one feature minor moved five cited addresses by five
+different amounts, so every `file:line` into `main.mjs` is **re-read against its own artefact**, never arithmetic — and the artefact's
+version must be named, because the installed tree and the published tarball are now **different releases** for the first time in this
+project's history.
+
+**WHAT THE RELEASE IS, in its own words — a feature minor, additive.** `0.6.0` ships FR-PROVIDENT-MCP-01's **streamed notification
+hints**: a bounded `NotificationHub`, an authenticated **`GET /mcp/stream`** SSE arm *beside the unchanged stateless POST path*, and
+**`provident.stream`** (`status`/`subscribe`/`unsubscribe`) over `module:<module>.<event>` channels, with `notifications/provident/event`
+hints — every rule on the new page `docs/guides/mcp-streams.md` (bounds: **8** subscriptions, **256** pending hints, **512 KiB** queued,
+**64 KiB** payload; `429`/`stream-capacity` at 8 live streams; `: keepalive` every 15 s; `stream-unavailable` + `use:"poll"` wherever push
+is impossible). **It adds no wire break and moves no default** — the guide's own frame is *"Cursor polling remains the authoritative
+delivery path. A stream is a hint"* (`mcp-streams.md:4-5`). Beside it, the **adjacent-FR batch** (`D-626`..`D-629`): capability-ring
+rotation from the panel, `service-status`, the trusted invocation-context fields, and the frozen authored DOM event view.
+
+**THE FR CLOSURES — two ADDRESSED, three PARTIAL, and the PARTIALs are the point.**
+
+| FR | verdict | one line, and the citation |
+| --- | --- | --- |
+| **FR-29** | **ADDRESSED — form R1** | `modules.md:667-670` publishes the append: *"a value-bearing control still receives its value as `args[0]`; the renderer appends a frozen event view (`type`, `key`, `code`, `isComposing`, modifiers, `preventDefault()`, …) as the **last** argument."* Implementation `renderer.js:8648-8667` (`domEventView`), value-first/view-last `:8942-8944`, a throwing body contained `:8945-8947`. **R2's `when` slot did NOT land** → `FR-29`'s row **A3 is N/A by contract**. **`D-126` is FIXED UPSTREAM**, rows **A1/A2/A4/A5 ours and unrun** |
+| **FR-31** | **ADDRESSED — branch (a), the OPERATOR PATH** | `services.md:195-197` publishes **Rotate capability key**; the panel member is `renderer.js:22472`, its write `:22323`; the IPC is admin-gated `main.mjs:57625-57627` and dispatches `:57650-57654`; `rotateRuntime` is at **`:41328`** (provision `:41332`, `overlapKey` `:41343-41348`, host-scheduled `retireKey` `:41349-41355`); the next token is signed by the newest active kid (`ring.issue` `:40285-40286`). **`D-132` is FIXED UPSTREAM**, rows **B1–B3 drivable and unrun** |
+| **FR-30** | **5 of 6 ADDRESSED, the SIXTH PARTIAL** | the encoding, the frame grammar, the layered refusal set, script-not-module and `mode:'remote'` are unchanged since `0.5.1`; **the rotation trigger landed in the RUNTIME and is published on `services.md:195-197`, NOT on `capability-bridge.md` §6.3 — which is byte-identical to `0.5.1` (352 lines, still no actor, zero hits for `trigger`/`cadence`/`interval`)**. `FR-30` §9 |
+| **FR-26** | **PARTIAL — the STATE arm, not the TOKEN arm** | `services.md:109-113` adds **`service-status`**: the operator's bounded row (*state*, endpoint, pid/exit, digest, approval, the token-redacted log ring) on **every transition and once at activation** (`D-627`), emitted at `main.mjs:41483` — an authored row can now paint pid/digest/logs **without the preload**. **The TOKEN arm is unchanged** (`capture`, `D-103`'s answer), so `D-116` stays open here |
+| **FR-25** | **PARTIAL — and the shipped artefact OVER-CLAIMED a close** | `modules.md:669-670` publishes the `render-target-unknown` refusal with *"(D-629, **FR-25**)"* and `renderer.js:10427-10498` does carry the refusals — **but the post-publish README corrects it**: *"**FR-25's target-resolution half remains open**"* (tree `README.md:155`; *"the first apply-time target check refused the app's own initial landing/error pages and was reverted"*, `foundation-060-publication.md:44-45`). **Recorded as the published artifact over-claiming, corrected one commit later — the correction is `CH-362`'s README, NOT a code change** |
+
+**THE FROZEN README, AGAIN — and a NEW staleness this time.** The tarball's `README.md:61` still says *"the current release is
+`0.5.1`"*: the same class `0.5.0` and `0.5.1` both shipped, and the third release running. **New and worse, the post-publish README does
+not fix the census:** it still reads *"**31 tools** in six groups"* (`:219`) and *"so **10 tools register**"* (`:220`) while the bundle
+carries **32** `ALL_TOOLS` names (`main.mjs:35351-35384`, the new **`provident.stream`** at `:35360`) and **11** register under the default
+`['read','dispatch']` grant — because `provident.stream` is a **`read`** tool (`:33966`). **So the frozen tarball is stale in two places and
+the corrected tree in zero of the two**: the README line was repointed, the census was not. **Suggested fix shape (upstream's, unchanged
+from `HUNDRED-AND-SIXTY-FIRST`):** generate the release line **and** the census from the shipped constants at pack time.
+
+**WHAT DID NOT MOVE, and why it matters for the next unit.** **`D-130` and `D-133` are untouched by this release.** `D-133` (`rich`'s five
+`D-95 live` record-save rows, red on both `0.5.1` gate runs, **our side**) is a host-module-or-instrument question: `0.6.0` changes
+**nothing** in `provident-editor-markdown`, carries no editor code at all, and its `renderer.js` delta is **37/1** — so **the instrument
+unit stands exactly as it was queued**, and this release neither helps nor hurts it. `D-130` (`P30-C2c`, not reproduced) likewise: the
+receipt path is among the 37 renderer lines only insofar as the FR batch touches the renderer at all, and **this pass did not chase it**.
+**`D-113`, `D-114` and `D-116` are unchanged in substance** (re-taken: same gate, same `[]`, same rewrite-the-whole-file write, same
+`capture.mode` refusal — three addresses over). **Nothing here is a green.**
+
+**LAYER (`RCA-12`).** Every reading in this entry is **`[PACK-READ]`** — the published tarball's text and byte counts, compared against the
+**installed `0.5.1`** by `grep`/`read`. **No boot, no CDP, no battery, no renderer.** The four FR verdicts are **publication** verdicts; the
+acceptance rows they name (FR-29's A1/A2/A4/A5, FR-31's B1–B3) are **readings of shipped code, not runs**, and are marked so in
+`DEFECTS.md` and in each closing section.
+
+**THE DOCUMENTS THIS PASS WROTE (all ten, no code):** `app/foundation-requests/FR-29-authored-handler-event-visibility.md` (§8, the
+closing), `FR-31-capability-rotation-trigger.md` (§8, the closing), `FR-30-capability-control-contract.md` (§9, the sixth → PARTIAL),
+`app/foundation-requests/README.md` (three row statuses + the five-row `0.6.0` block), `app/DEFECTS.md` (`D-126` and `D-132` → FIXED
+UPSTREAM with their rows unrun; the re-taken addresses in `D-116`, `D-113`, `D-104`; the non-uniform-shift table), this entry,
+`app/FEATURE-MATRIX.md` (§2a(x)), `docs/pending.md` (the FR-29 trigger MET), `docs/next-steps.md` (the ACTIVE adoption row),
+`docs/HANDOFF.md` (the top section). **No module, test or script was edited.**
+
+
 ## HUNDRED-AND-SIXTY-FIRST UPDATE — **`provident-electron@0.5.1` ADOPTED: a DOCUMENTATION-ONLY patch that is byte-identical to the publish commit `0cb1bbf0` (tag `v0.5.1`) (zero differing files; `dist/` differs from `0.5.0` in three files, one line each — the inlined version string) and that nevertheless CLOSES FR-30 — five of six deliverables published in `docs/guides/capability-bridge.md`, the sixth (ROTATION) filed as a RUNTIME gap, `D-132`; the shipped README was already stale at publish; and the double gate finds ONE NEW RED on OUR side (`rich`, reproducible on BOTH runs, `D-133`) while GREENing `auth` and both display legs on **both** runs and `verify` on run 1** (2026-12-23)
 
 **The pass.** `provident-electron` **0.5.0 → 0.5.1** (`app/package.json:44` → `^0.5.1`; `npm i`; `npm run deploy` from the PUBLISHED

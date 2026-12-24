@@ -3,14 +3,14 @@
 - **Status:** **`UNBLOCKED: the contract is published (0.5.1)`** — **`OQ-1`/`OQ-2`/`OQ-3`/`OQ-4`/`OQ-5`/`OQ-6` ANSWERED** by
   `node_modules/provident-electron/docs/guides/capability-bridge.md` (new in **`0.5.1`**, 352 lines; every answer cited in §7's
   annotation below); **`OQ-7`/`OQ-8` remain** (they are consumer/operator-path questions the page does not touch); and **the
-  ROTATION half is BLOCKED ON `D-132`** — the guide publishes the rotation contract (`:302-317`) and `0.5.1` never initiates a
+  ROTATION half is BLOCKED ON `D-132` (filed as `FR-31`)** — the guide publishes the rotation contract (`:302-317`) and `0.5.1` never initiates a
   rotation (`rotateRuntime` at `main.mjs:40852` has no caller; the panel's capability write accepts `approve`/
   `provision-control-key` only, `:57104`/`:57122`/`:57140`), so `overlapKey`/`retireKey` cannot be exercised. **The DIRECT SPAWN
   still STAYS** until the unit is built, so `D-116` remains live on our path. ⟨**SUPERSEDED `2026-12-23` (kept as filed):
   `BLOCKED-ON-UPSTREAM (FR-30)` — SPEC ONLY, design-phase artifact: nothing implemented, no test written, no script run. It was the
   spec the queue's ACTIVE row was blocked on, and it settled only what that row's eight questions can be settled by reading; the
   questions reading could not settle were FILED upstream as `FR-30` (`2026-12-23`, P1). **FR-30 is now ADDRESSED** — five of its six
-  deliverables from the published guide, the rotation half as `D-132`; see `app/foundation-requests/FR-30-capability-control-contract.md`
+  deliverables from the published guide, the rotation half as `D-132` (filed as `FR-31`); see `app/foundation-requests/FR-30-capability-control-contract.md`
   §8.⟩
 - **Scope:** ONE new process — the bridge the host spawns for the `gnosis` service — plus the exact edits its arrival forces in
   this app's two service declarations, the operator's `provident-services.json`, the deployment helper (`scripts/lib.mjs`), and
@@ -632,7 +632,7 @@ client, and a module with no declaration has no `ctx.service('gnosis')` (`module
 > full.** OQ-7 and OQ-8 stay local (they are consumer/operator-path questions, not contract publications). **The bridge is not
 > implemented until FR-30's contract lands.** ⟨**ANSWERED `2026-12-23` (`0.5.1`) — the contract HAS landed.** `OQ-1`..`OQ-6` are answered by
 > `node_modules/provident-electron/docs/guides/capability-bridge.md`; `OQ-7`/`OQ-8` remain local; and the **rotation half** of `OQ-1` is
-> `D-132` (published, no trigger). The questions below are kept as filed, with their answers annotated in place.⟩
+> `D-132` (published, no trigger; **filed as `FR-31`**). The questions below are kept as filed, with their answers annotated in place.⟩
 
 **OQ-1 — How does a bridge learn the host's CONTROL verifying key(s), and how is a rotation of *that* key supposed to reach it?**
 The guide puts `controlPublicKeys[]` in the operator's file and calls them "the host control keys the bridge verifies"
@@ -712,7 +712,7 @@ starts nothing.)
 > created by the host and are OS-private; **the pipe is the authentication** … a local bridge may verify it if it chooses, but it is not
 > required to"* (`:284-289`); the external arm **must**, against operator-provisioned control public keys (`:290-293`). No key is passed
 > by env/argv/`<userData>` (`:284-286`) — candidate (iii) of the question is the published answer for the local arm. **The rotation half
-> is `D-132`.**
+> is `D-132` (filed as `FR-31`).**
 > **OQ-2 — the frame grammar:** `:184-278` in full (transports `:188-194`, handshake `:196-241`, the five ops `:248-254`, the ack `:245-246`,
 > resync `:256-258`, failure vocabulary `:266-278`).
 > **OQ-3 — the canonical encoding:** `:20-77` (canonical JSON, base64url-no-pad, the closed claim set, the contract bounds), the strict order

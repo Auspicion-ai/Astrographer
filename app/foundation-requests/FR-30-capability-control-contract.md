@@ -357,3 +357,48 @@ difference decides whether A2 is "blocked on a missing panel member" or "blocked
 **What this filing does NOT do, restated for the closing.** It does not authorise implementation against any remaining bundle-only
 detail — after this page there is none for (a)–(f) — and it does not touch the package. The one item it leaves open is `D-132`, which is
 **upstream's** to answer and this app's to wait on.
+
+---
+
+## 9. `2026-12-24` — the SIXTH deliverable becomes **PARTIAL**: the RUNTIME half landed, the BRIDGE PAGE did not move
+
+**⟨CLOSING SECTION — written `2026-12-24`. §8 above is kept as filed; this section amends exactly one of its six cells.⟩**
+
+**Where these figures were read.** `app/node_modules/provident-electron` is still **`0.5.1`** (`package.json:3`); every `0.6.0` citation
+below is a reading of the **published tarball's extraction at `/tmp/opencode/pack060/package/`** (sha256
+`92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, 27 entries, `gitHead` `e13be2f0`). **No run.**
+
+**THE AMENDMENT.** §8's verdict table gave **(c) key distribution and rotation** the verdict *"ADDRESSED AS A CONTRACT — and see THE
+GAP below"*, with the gap being that nothing initiates a rotation. `0.6.0` closes the **gap** and leaves the **page** alone, in the
+direction §8 did not predict: the trigger is **not** published on the page that carries the contract.
+
+| half | `0.6.0` | evidence |
+| --- | --- | --- |
+| **the RUNTIME** — an operator path that drives provision → overlap → retire | **LANDED** | the panel member at `renderer.js:22472`, the IPC action at `main.mjs:57650-57654`, `rotateCapabilityKey` `:41375-41379`, `rotateRuntime` `:41328-41357`, and the new action on the type contract `types.d.ts:857` — the full chain is `FR-31` §8.2 |
+| **the BRIDGE PAGE** — `capability-bridge.md` §6.3 naming who sends the three frames | **UNCHANGED** | the page is **byte-identical to `0.5.1`**: still **352 lines** (its last line, `:352`, is the same `mode:'remote'` sentence §8 quotes), still ends §6.3 at `:302-309` with the *effects* of `provisionKey`/`overlapKey`/`retireKey` and **no actor**, and `grep -in 'trigger\|cadence\|interval\|Rotate capability key'` over it answers **zero hits** |
+
+**So deliverable (c) is PARTIAL, and the split is the opposite of what the filing assumed.** §3(c) asked for *"the key-distribution
+and rotation story for a bridge"*; what `0.6.0` changed is the **implementation** of a trigger, and the story of the trigger is
+published **somewhere else**: on the **operator** page, `services.md:195-197` (*"**Rotate capability key** provisions a fresh ring kid
+and overlaps the old one on the live control channel (`D-626`); the next token is signed by the new kid. Both writes are admin-gated in
+main and there is **no MCP tool** for them."*). A bridge author who reads the page this filing asked for — the one `0.5.1` created for
+them — still cannot tell who sends `overlapKey`, and one who reads `services.md` §8 can.
+
+**Why this is PARTIAL and not ADDRESSED.** The consumer's question in §2.4 was *"who sends them, on what event, or whether an operator
+can"*, and the release answers it — but **off the contract page**, in an operator-facing guide that a bridge author is not sent to by
+`capability-bridge.md` and that `capability-bridge.md` does not cross-reference from §6.3. The **answer exists**; the **publication
+surface §3(c) named does not carry it**. Two consequences, both recorded as observations and **not adjudicated as defects** here:
+
+1. **The page's own A2 sentence is now reachable but still unattributed.** `capability-bridge.md:315-317` says a rotation takes effect on
+   the next request; §6.3 still does not say *by whose act*. A consumer reading only this page concludes, as `0.5.1` forced it to, that
+   rotation is unimplemented or reserved — the exact misreading §3(c) existed to prevent.
+2. **`services.md:196`'s numeral is now stale** (*"Both writes"*, of three) — `FR-31` §8.5 records it with the other stale string; it is
+   the same class as the shipped README's frozen release line.
+
+**What a PARTIAL verdict means for the acceptance rows.** §4's **A2** (*"a rotation takes effect on the NEXT request"*) is **no longer
+blocked**: the runtime path exists and `FR-31`'s B1–B3 are drivable. A2 stays a **reading** until this app has a bridge to measure it —
+and the reading is now of a **published operator act** (`services.md:195-197`) plus a shipped implementation (`FR-31` §8.2), not of an
+unreachable function. **A1 and A3–A7 are unchanged** from §8.
+
+**Nothing in `node_modules/provident-electron/` and nothing in `../Provident-Electron/` was touched**, and the installed package remains
+`0.5.1`. No module, test or script was edited by this section.

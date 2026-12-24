@@ -2596,16 +2596,37 @@ try {
         dom,
       }
     }
+    // **A SETTLE MISS IS A RECORDED FACT, NOT ONLY A PRINTED LINE (D-133's second instrument finding).** The printed line
+    // alone was not self-proving: the shipped `d95ModePress` printed `'mode html' did not settle` on GREEN runs (it waited on
+    // `mode === 'html'` while the app's own word for that option is `rich`), so a reader could not tell "this wait failed" from
+    // "this wait was mislabelled". Every miss now lands in ONE ledger this block asserts on, WITH the bound it burned, how
+    // long it waited, and the last record body it saw — so "never" and "late" are different readings, not one line.
+    const d95SettleMisses = []
     const d95Wait = async (predicate, timeoutMs = 15_000, label = 'state') => {
-      const deadline = Date.now() + timeoutMs
+      const started = Date.now()
+      const deadline = started + timeoutMs
       let last = await d95State()
       while (Date.now() < deadline && !predicate(last)) { await sleep(250); last = await d95State() }
-      if (!predicate(last)) console.log(`[verify-rich-caret] D-95: '${label}' did not settle — ${JSON.stringify({ mode: last?.mode, surfaceMode: last?.surfaceMode, documentId: last?.documentId, body: last?.body?.length, dom: last?.dom }).slice(0, 600)}`)
-      return last
+      const elapsed = Date.now() - started
+      const settled = predicate(last) === true
+      if (!settled) {
+        d95SettleMisses.push({ label, bound: timeoutMs, elapsed, body: last?.body?.length ?? null, model: last?.mdText?.length ?? null, mode: last?.mode ?? null })
+        console.log(`[verify-rich-caret] D-95: '${label}' did not settle — bound ${timeoutMs} ms, waited ${elapsed} ms, last record body ${last?.body?.length ?? null} vs markdown model ${last?.mdText?.length ?? null} — ${JSON.stringify({ mode: last?.mode, surfaceMode: last?.surfaceMode, documentId: last?.documentId, body: last?.body?.length, dom: last?.dom }).slice(0, 600)}`)
+      }
+      return { ...last, d95settled: settled, d95elapsed: elapsed, d95bound: timeoutMs }
     }
+    // **THE MODE PRESS REPORTS ITS OWN SETTLE (D-133 instrument finding), AND IT SETTLES ON THE APP'S OWN WORD.** The settings
+    // buttons are `settings-stage-mode-<option>` (`markdown` / `html` / `read`) but the app answers `markdown` / `rich` / `read`
+    // — the shell binds `settings-stage-mode-html` to `settingsModeOption('rich')`
+    // (`app/modules/astrographer-shell/index.ts:1757`). The option id is the PRESS's vocabulary; the app's word is the STATE's.
+    // The map below lives HERE, once, because this is the only place that knows both, and both the settle predicate and the
+    // reported `appMode` read it: a wait for `mode === 'html'` names a word the app never says, and burns its whole bound on a
+    // green run. What the row after this asserts is the settle it reached (and the ledger entry it left).
+    const d95AppMode = { markdown: 'markdown', html: 'rich', read: 'read' }
     const d95ModePress = async (mode) => {
       const pressed = await d95Press(`settings-stage-mode-${mode}`)
-      return await d95Wait((held) => held?.mode === mode, 15_000, `mode ${mode}`).then((held) => ({ pressed, held }))
+      const appMode = d95AppMode[mode] ?? mode
+      return await d95Wait((held) => held?.mode === appMode, 15_000, `mode ${appMode}`).then((held) => ({ pressed, held, option: mode, appMode, settled: held?.d95settled === true }))
     }
 
     // (0) MARKDOWN, AND THE Home DOCUMENT OPENED BY A REAL TREE PRESS (the blind pass's own door).
@@ -2661,6 +2682,16 @@ try {
 
     // (4) THE MODE PRESS. THIS IS THE LOSS.
     const d95Rich = await d95ModePress('html')
+    // **THE PRESS'S SETTLE IS ASSERTED ON THE APP'S OWN VOCABULARY, AND A MISMATCH CANNOT READ AS A PASS (D-133).** The app
+    // answers `markdown` / `rich` / `read` (the settings option ids are `settings-stage-mode-<option>`, a different word for
+    // the same mode), so the wait must name the word the app answers, and the row must assert BOTH that the press settled AND
+    // that its wait left NO settle-miss in the ledger. A row that only read the state after a mislabelled wait would pass on a
+    // wait that burned its whole bound and printed a failure-shaped line — the line is evidence of nothing on its own.
+    check('D-95 live: the html mode press SETTLES on the app\'s own word — the option `settings-stage-mode-html` is the app\'s `rich` arm (`markdown`/`rich`/`read`), the wait RETURNS on that settle instead of burning its bound on `mode === \'html\'`, and the press leaves NO settle-miss in the ledger (a failure-shaped line is never evidence of a pass)',
+      d95Rich.pressed !== null && d95Rich.option === 'html' && d95Rich.appMode === 'rich' && d95Rich.settled === true
+        && d95Rich.held?.mode === d95Rich.appMode
+        && d95SettleMisses.every((miss) => miss.label !== 'mode html' && miss.label !== 'mode rich'),
+      JSON.stringify({ pressed: d95Rich.pressed, option: d95Rich.option, appMode: d95Rich.appMode, settled: d95Rich.settled, mode: d95Rich.held?.mode ?? null, misses: d95SettleMisses.map((miss) => `${miss.label} (bound ${miss.bound} ms, waited ${miss.elapsed} ms, record ${miss.body} vs model ${miss.model})`) }).slice(0, 460))
     const d95AfterMode = await d95Wait((held) => held?.mode === 'rich' && (held?.dom?.htmlSurface?.text ?? 0) > 100, 20_000, 'the rich arm standing after the mode press')
     check('D-95 live: the mode press does NOT empty the corpus record (the body is the pre-switch body, and the typed character is in it)',
       d95AfterMode?.body === d95Typed?.body && d95AfterMode?.body?.length === d95Baseline.length + 1 && d95AfterMode.body.includes('Q'),

@@ -3,6 +3,55 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ ACTIVE `2026-12-24` — **`provident-electron@0.6.0` is PUBLISHED and NOT ADOPTED: the adoption waits on the INSTRUMENT unit (`D-133`), and the release unblocks the live-markdown's two authored rules (`FR-29`) and the bridge's rotation half (`FR-31`)** — no bump, no deploy, no gate, no code this pass
+
+**STATUS `2026-12-24` — `PUBLISHED · NOT INSTALLED · ADOPTION QUEUED BEHIND THE INSTRUMENT UNIT`.** Everything below is a **reading of the
+tarball's extraction at `/tmp/opencode/pack060/package/`** (`provident-electron-0.6.0.tgz`, sha256
+`92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, 27 entries, `gitHead` `e13be2f0`, published
+`2026-12-24T01:17:19Z`). **The installed package is still `0.5.1`** — verified this pass, twice: `app/node_modules/provident-electron/
+package.json:3` reads `0.5.1`, and the installed bundles answer **zero** hits for `domEventView` and `rotate-capability-key`, the two strings
+`0.6.0` adds. **This pass bumped nothing, deployed nothing, installed nothing, ran no gate and wrote no code.**
+
+**WHY THE ADOPTION IS QUEUED AND NOT STARTED.** `D-133` — the five `rich`/`D-95 live` record-save rows red on **both** `0.5.1` gate runs —
+is an **instrument-or-host-module** question that `0.6.0` does not touch (`renderer.js` delta 37/1; no editor code in the release). Spending a
+bump + deploy + double gate on it now would **re-baseline a red whose cause is unfixed**, which is exactly the reading `D-133`'s own
+separating arms exist to prevent. **The instrument unit runs first**; the adoption follows it and re-reads every `main.mjs` address.
+
+**WHAT `0.6.0` UNBLOCKS — three units' worth, none started:**
+
+| unblocked | by | the citation |
+| --- | --- | --- |
+| the live-markdown arm's **Backspace-at-marker** and **composition gate** as AUTHORED rules | **`FR-29` ADDRESSED** (form R1) | `modules.md:667-670`; `renderer.js:8648-8667` (`domEventView`), `:8942-8944` (value first, view last), `:8945-8947` (a throwing body contained). The predicate slot (`when`, R2) **did not land**, so the caret-offset half stays a model rule. `docs/pending.md`'s `LIVE-SYNTAX-COMPOSITION-GATE-BLOCKED-ON-FR-29` is **trigger met, work owed** |
+| the **production bridge's rotation half** (`SB-*` rows, FR-30's A2) | **`FR-31` ADDRESSED** (branch (a), operator path) | `services.md:195-197`; `renderer.js:22472`/`:22323`; `main.mjs:57625-57627`, `:57650-57654`, `:41328-41357`, `:40285-40286`; `types.d.ts:857`. Rows **B1–B3 are drivable and unrun** |
+| an authored settings row that paints **pid / digest / the log ring** without the preload | **`FR-26` PARTIAL** — the STATE arm landed | `services.md:109-113`; `main.mjs:41483`. The **TOKEN** arm is unchanged, so `D-103`'s answer stands |
+
+**WHAT `0.6.0` DOES *NOT* CLOSE.** **`FR-30`'s sixth deliverable is PARTIAL**: the rotation trigger was implemented, but published on
+`services.md:195-197` rather than on the contract page — `capability-bridge.md` is **byte-identical to `0.5.1`** (352 lines, §6.3 still
+names no actor, zero hits for `trigger`/`cadence`/`interval`). **`FR-25` is PARTIAL, and the shipped guide over-claimed it**: `modules.md:669-670`
+names `D-629, FR-25` for the `render-target-unknown` refusal, and the **post-publish README corrects it** (*"FR-25's target-resolution half
+remains open"*, tree `README.md:155`) — **corrected one commit later, never to be read as a close.**
+
+**THE ONE FACT THE ADOPTION MUST NOT GET WRONG.** The five cited `main.mjs` addresses moved by **five different amounts** — `+476`
+(`capture.mode` `:39426/:39427` → `:39902/:39903`), `+528` (`IPC_SERVICE_STATUS` `:57068` → `:57596`), `+533` (`stopServicesThenExit`
+`:57403/:57408` → `:57936/:57941`), `+493` (`createStopThenExit` `:41571` → `:42064`), `+481` (`stopAllServices` `:40926` → `:41407`).
+**Re-read every address; add no constant.** `app/FOUNDATION-UPDATE.md` (HUNDRED-AND-SIXTY-SECOND) carries the table and `app/DEFECTS.md`
+carries the re-takes beside the old values.
+
+**LAYER (`RCA-12`).** `[PACK-READ]` — a published tarball's text and byte counts, compared against the installed `0.5.1` by `grep`/`read`.
+**No boot, no CDP, no battery, no renderer, no gate.** Every FR verdict here is a **publication** verdict; the acceptance rows they name
+(FR-29 A1/A2/A4/A5, FR-31 B1–B3) are **readings, not runs**, and are owed to the units this row queues.
+
+**⟨STALENESS RECORDED, NOT FIXED — `docs/specs/unit-service-bridge-capability.md`.** That spec's Status still reads
+**`UNBLOCKED: the contract is published (0.5.1)`** with *"the ROTATION half is BLOCKED ON `D-132`"* (`:3`, `:6`, `:13`, and the annotations at
+`:635`/`:715`). **As of `0.6.0` that clause is stale** (`D-132` is FIXED UPSTREAM, FR-31 §8), but this pass is a **docs-only** pass with a
+named write list and **does not edit the spec** — **the next pass that touches the bridge unit repoints those five lines in the same
+commit** as its Status change.⟩
+
+**TRACKERS THIS PASS WROTE (docs only):** `app/foundation-requests/FR-29…md` §8 · `FR-31…md` §8 · `FR-30…md` §9 ·
+`app/foundation-requests/README.md` · `app/DEFECTS.md` (`D-126`/`D-132` → FIXED UPSTREAM with rows unrun; `D-116`/`D-113`/`D-104`
+re-taken) · `app/FOUNDATION-UPDATE.md` · `app/FEATURE-MATRIX.md` §2a(x) · `docs/pending.md` · this row · `docs/HANDOFF.md`. **No module, test
+or script was edited.**
+
 ### ⟶ DONE `2026-12-23` — `provident-electron@0.5.0` ADOPTED (FR-FOUNDATION-01 lands; this app consumes **NONE** of it): the tree delta is ONE README (published-vs-tree-HEAD `dist/` byte-identical) while the RELEASE delta `0.4.3 → 0.5.0` is eight files / 2,662 lines, the DOUBLE GATE ran twice and is **FAILED on BOTH**, `rich`/`template` are GREEN, and the two reds are filed (`D-130`, `D-131`)
 
 **⟨ADDED BY THE ADOPTION'S DOCUMENTATION PASS (`RCA-6`/`RCA-8(c)`): it quotes the pass's own readings and the two gate summaries, takes no measurement of its own, and **authors no module, test or script** — the only writes this pass made to the tree are the dependency line (`app/package.json:44`), the lock file and Unit 0's leg entry in this file (`R-6`).⟩**
@@ -43,9 +92,9 @@
 
 **TRACKERS THIS PASS CLOSED:** `app/FOUNDATION-UPDATE.md` (HUNDRED-AND-SIXTY-FIRST), `app/FEATURE-MATRIX.md` (the `0.5.1` release note + §2a(ix)'s row-by-row documented/unexercised block), `app/DEFECTS.md` (**`D-132`** the upstream rotation gap, **`D-133`** the `rich` red this gate found — our side), `app/README.md` (the deployed-release line + the `0.5.1` gate paragraph), `app/foundation-requests/FR-30-capability-control-contract.md` (§8, the closing), `app/foundation-requests/README.md` (FR-30's row status), `docs/specs/unit-service-bridge-capability.md` (Status → `UNBLOCKED`), this row, `docs/HANDOFF.md` (the top section).
 
-### ⟶ READY TO DESIGN `2026-12-23` — **PRODUCTION BRIDGE** on the capability model: the CONTRACT IS PUBLISHED (`0.5.1`, `docs/guides/capability-bridge.md`) — **`UNBLOCKED`**, with the **ROTATION HALF BLOCKED ON `D-132`**; no code, no test, not started
+### ⟶ READY TO DESIGN `2026-12-23` — **PRODUCTION BRIDGE** on the capability model: the CONTRACT IS PUBLISHED (`0.5.1`, `docs/guides/capability-bridge.md`) — **`UNBLOCKED`**, with the **ROTATION HALF BLOCKED ON `D-132`** (filed as **`FR-31`**); no code, no test, not started
 
-**STATUS `2026-12-23` — `READY TO DESIGN (contract published) — ROTATION HALF BLOCKED ON D-132`.** ⟨**SUPERSEDED `2026-12-23` (kept as filed): `BLOCKED-ON-UPSTREAM (FR-30)` — *"no code, no test, not started"*, with the spec (`docs/specs/unit-service-bridge-capability.md`, committed `ab53d7f`) settling what reading could settle and FR-30 carrying the residue. **FR-30 is now ADDRESSED in `0.5.1`**: `OQ-1`..`OQ-6` are answered by `docs/guides/capability-bridge.md` (`OQ-7`/`OQ-8` remain local), `mode:'remote'` is **admissible** so `D-2`'s fd3/fd4 arm is the **chosen** arm rather than the only one (the ruling stands pending the architect), and the spec's Status is `UNBLOCKED`.**⟩
+**STATUS `2026-12-23` — `READY TO DESIGN (contract published) — ROTATION HALF BLOCKED ON D-132`** (the rotation half is now blocked on **`FR-31`**, the filed ask; `D-132` keeps its `OPEN / UPSTREAM` status until the foundation answers). ⟨**SUPERSEDED `2026-12-23` (kept as filed): `BLOCKED-ON-UPSTREAM (FR-30)` — *"no code, no test, not started"*, with the spec (`docs/specs/unit-service-bridge-capability.md`, committed `ab53d7f`) settling what reading could settle and FR-30 carrying the residue. **FR-30 is now ADDRESSED in `0.5.1`**: `OQ-1`..`OQ-6` are answered by `docs/guides/capability-bridge.md` (`OQ-7`/`OQ-8` remain local), `mode:'remote'` is **admissible** so `D-2`'s fd3/fd4 arm is the **chosen** arm rather than the only one (the ruling stands pending the architect), and the spec's Status is `UNBLOCKED`.**⟩
 
 **What changed and what did not.** **Changed:** every contract question the unit was waiting on has a published answer — the encoding with a worked vector and recipe (`capability-bridge.md:108-182`), the control grammar (`:184-278`), the key/rotation contract (`:280-317`), the **layered refusal set** — eleven approval/start names, thirteen door names, §5.4's control vocabulary, the `401` (`:319-337`), script-not-module (`:341-345`) and `mode:'remote'` (`:347-352`) — so **the design may now proceed against a published contract**, and `PAD-2` ("may we implement against an unpublished bundle detail?") is **moot for (a)–(f)**: there is no bundle detail left to authorise. **Did not change:** this app still declares nothing (`FEATURE-MATRIX` §2a(ix) stays **available-and-unconsumed**), the **direct spawn stays** until the bridge lands, `D-116` stays open on our path, and **`PAD-1`/`PAD-3`/`PAD-4`/`PAD-5` are still the architect's** — the publication answers questions about *the host*, not about where our bridge lives or how an unattended leg approves a policy.
 

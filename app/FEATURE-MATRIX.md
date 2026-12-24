@@ -1,3 +1,12 @@
+> **⟶ RELEASE NOTE `2026-12-24`: `provident-electron@0.6.0` is PUBLISHED and NOT YET ADOPTED — the DEPLOYED release stays `0.5.1`.**
+> `0.6.0` is a **feature minor** in its own words — *"additive"*, no wire/API break — and its new surface is read from the **tarball's
+> extraction** (`/tmp/opencode/pack060/package/`, sha256 `92f65a68…d2b57933`, 27 entries, `gitHead` `e13be2f0`): an authenticated
+> **`GET /mcp/stream`** SSE arm beside the unchanged stateless POST path plus the **`provident.stream`** tool, and the adjacent-FR batch
+> (**the frozen authored DOM event view**, **Rotate capability key**, **`service-status`**, the trusted invocation-context fields).
+> **§2a(x) rules each addition `available`**, with this app's consumption stated per row. **No `file:line` outside `main.mjs` moved for this
+> matrix's rows, and `main.mjs`'s moved by five different amounts** (`+476`/`+528`/`+533`/`+493`/`+481` — the table is in
+> `FOUNDATION-UPDATE.md`, HUNDRED-AND-SIXTY-SECOND): **re-read, never arithmetic.** The `0.5.1` note beneath is kept as filed.
+
 > **⟶ RELEASE NOTE `2026-12-23` (SECOND OF THE DAY): the DEPLOYED release is `provident-electron@0.5.1` (FOUNDATION-UPDATE HUNDRED-AND-SIXTY-FIRST).**
 > `0.5.1` is a **documentation-only patch** — *"no wire byte, default or API changes"*, `dist/` differing from `0.5.0` in **three files
 > one line each** (the inlined version string) — and its new page **`docs/guides/capability-bridge.md`** (352 lines) publishes the
@@ -1582,7 +1591,27 @@ follows; **every row stays `available-and-unconsumed`** (a grep of `app/modules/
 
 **The unexercised residue is a SHORT list, and it is exactly what a bridge unit would have to run:** the nine additions above are
 **declarable and documented**, and **no row of this app's exercises one** — this section's ruling is unchanged. The bridge unit is
-**`READY TO DESIGN (contract published)`** with its **rotation half blocked on `D-132`** (`docs/next-steps.md`, the ACTIVE row).
+**`READY TO DESIGN (contract published)`** with its **rotation half blocked on `D-132`** (`docs/next-steps.md`, the ACTIVE row)
+⟨**UNBLOCKED `2026-12-24`**: `D-132` is **FIXED UPSTREAM in `0.6.0`** (FR-31, branch (a) — see §2a(x)); the rotation half is drivable, its
+rows B1–B3 are unrun⟩.
+
+### 2a(x). `0.6.0`'s FOUR ADDITIONS (`2026-12-24`, read from the tarball — the deployed release stays `0.5.1`) — every one **available**
+
+`provident-electron@0.6.0` adds a stream transport and three module-facing surfaces. §2a's rule applies to each: what this app **sees**,
+and whether it **consumes** it. **None of the four is authored or consumed here**; the rows exist so a later pass cannot add one without a
+ruling, exactly as §2a(ix)'s do.
+
+| surface | ruling | where it is published (and shipped) |
+| --- | --- | --- |
+| **the authored DOM event view** — a frozen `{type, key, code, isComposing, modifiers, preventDefault()}` appended as the handler's **last** argument, value still `args[0]` | **AVAILABLE-AND-UNCONSUMED** — **the single most consequential addition in the release for this app**, because it is the missing seam `FR-29`/`D-126` filed and the reason the live-markdown arm's two rules were parked. No authored def in `app/modules/` reads `args[args.length-1]` today; the editor's raw listener (`provident-editor-markdown/index.ts:826-851`) is still the mechanism | `modules.md:667-670`; `renderer.js:8648-8667` (`domEventView`), value-first/view-last `:8942-8944`, a throwing body contained `:8945-8947` |
+| **Rotate capability key** — the operator's third capability write, which provisions a ring kid, overlaps the old, and lets the host schedule the retire | **AVAILABLE, AND NON-UI FOR THIS APP** — the panel's act, **admin-gated in main, with no MCP tool** (the same `0.4.1` shape §2a(vi)/`D-105` ruled renderer-only), so no module — and therefore nothing in this app — can drive it. It unblocks the **bridge's** rotation half, which is a unit, not a row | `services.md:195-197`; `renderer.js:22472` (member) / `:22323` (the write); `main.mjs:57625-57627` (gate), `:57650-57654` (dispatch), `:41328-41357` (`rotateRuntime`), `:40285-40286` (`ring.issue` mints the newest active kid); `types.d.ts:857` |
+| **`service-status`** — the operator's full bounded row (*state*, endpoint, pid/exit, digest, approval, the token-redacted log ring) on a module's own bus, on every transition and once at activation | **AVAILABLE-AND-UNCONSUMED** — an authored settings row could now paint pid/digest/logs **without the preload**, which is `FR-26`'s STATE ask (`D-105`'s park). This app still reads `ctx.service(name).state()` and the four `service-*` events and nothing more; **no authored row subscribes to `service-status` today** | `services.md:109-113` (`D-627`); emitted at `main.mjs:41483` |
+| **`GET /mcp/stream` (authenticated SSE) + the `provident.stream` tool** — `status`/`subscribe`/`unsubscribe` over `module:<module>.<event>`, hints pushed as `notifications/provident/event` | **AVAILABLE-AND-UNCONSUMED, and not a surface this app's own MCP tool set gains** — the host's stream is a **hint** transport (*"Cursor polling remains the authoritative delivery path"*), bounded at **8** subscriptions / **256** pending hints / **512 KiB** queued / **64 KiB** payload, **8** live streams (`429`/`stream-capacity`), `: keepalive` every 15 s, and `stream-unavailable` + `use:"poll"` wherever push cannot land — the same *"no silent downgrade"* shape §2a(i)/(iv) ruled for refusals. **This app's parity pin (§2b) is unchanged**: `provident.stream` is the host's tool, not one of this app's aliases, and no client of ours subscribes | `docs/guides/mcp-streams.md` (new page, **122 lines**: discovery `:10-34`, channels `:36-51`, HTTP `:53-86`, stdio `:88-92`, bounds `:94-100`, refusals `:102-116`, parity `:118-122`); `main.mjs:35360` (`provident.stream` in `ALL_TOOLS`), `:33966` (its `read` group), `:35867-35868` (registration) |
+
+**The consumer's answer stays a UNIT.** Two of the four rows (the event view, the rotation trigger) are the **inputs** that unit needed:
+the live-markdown arm's two authored rules and the bridge's rotation half are now writable — **owed work, not blocked work**. **The other
+two move no consumption ruling at all.** `docs/next-steps.md` carries the adoption row; `D-126` and `D-132` are **FIXED UPSTREAM** and their
+acceptance rows (**FR-29** A1/A2/A4/A5, **FR-31** B1–B3) are **ours and unrun**.
 
 ### 2a(iv). The SERVICE LIFECYCLE's fields and words (`provident-electron@0.4.0` adoption, `2026-12-20`) — every new one has a ruling
 

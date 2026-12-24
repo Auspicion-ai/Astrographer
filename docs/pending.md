@@ -20,7 +20,7 @@ two independent design passes). So every component's vectors are **local** ids (
 `UNMAPPED — GAP`. **Owner:** the L1 coordinator (this roster's own layer) — a registry is a corpus artifact, not a component's. **Trigger:** the second
 component that needs to ask "which global vector does this belong to", which is now.
 
-### BLOCKED-ON-UPSTREAM `2026-12-22` — `LIVE-SYNTAX-COMPOSITION-GATE-BLOCKED-ON-FR-29`: the live syntax's **Backspace-at-marker** and **composition gate** wait for `FR-29` (D-126), and the composition one is an ACCEPTED HAZARD until then
+### BLOCKED-ON-UPSTREAM `2026-12-22` — `LIVE-SYNTAX-COMPOSITION-GATE-BLOCKED-ON-FR-29`: the live syntax's **Backspace-at-marker** and **composition gate** wait for `FR-29` (D-126), and the composition one is an ACCEPTED HAZARD until then ⟨**TRIGGER MET `2026-12-24` — `FR-29` is ADDRESSED in `provident-electron@0.6.0`; the row becomes WORK OWED, not a pass**⟩
 
 **The ruling:** `app/SPEC-markdown-live-syntax.md` §11.3 — the two rules are *not* implemented in v1, and the editor gains **no** new
 key/composition listener. Reason: an authored handler def receives `(ctx)` only (no key, no `isComposing`, no `preventDefault`, no
@@ -32,6 +32,28 @@ predicate slot), and the alternative — hand-binding listeners at paint — is 
 - **The composition gate is an ACCEPTED HAZARD.** `input` fires during an IME composition, so a transform **may run mid-composition** and
   disturb it. No mitigation is available without a key/composition channel. **Recheck trigger:** `FR-29` lands. **This must never be
   recorded as a pass, and the live battery's composition row stays a parked row, not a green one.**
+
+**⟨RE-STATUS `2026-12-24` — THE TRIGGER IS MET, AND NOTHING ELSE HAS CHANGED. This entry is now *trigger met, work owed*, and it is NOT a pass.⟩**
+`FR-29` is **ADDRESSED in `provident-electron@0.6.0`** (`app/foundation-requests/FR-29-authored-handler-event-visibility.md` §8), in the
+**R1 append form**: `docs/guides/modules.md:667-670` publishes *"a value-bearing control still receives its value as `args[0]`; the
+renderer appends a frozen event view (`type`, `key`, `code`, `isComposing`, modifiers, `preventDefault()`, …) as the **last**
+argument"*, and `dist/renderer/renderer.js:8648-8667` implements it (value first `:8943`, view last `:8944`, `isComposing` `:8655`,
+`preventDefault` `:8665`).
+
+- **So the two rules are now AUTHORABLE**: a `keydown` def can read `key` (`:8653`) and cancel the default (`:8665`) — the Backspace rule's
+  two halves; and a def can read `isComposing` (`:8655`) — the composition gate's half. **The predicate slot (`when`, R2) did NOT land**, so
+  a def still cannot inspect the **caret's offset within the block**, which is what the Backspace rule ultimately wants: the authored def
+  can cancel the key, and the *model* rule decides whether a marker run stands at the caret.
+- **What is OWED, and by whom:** (a) the authored def pair in `provident-editor-markdown` (replacing, not adding to, the raw listener at
+  `app/modules/provident-editor-markdown/index.ts:826-851`); (b) the **live** rows behind them — the composition one stays **parked on its
+  own separate trigger** (no OS IME is drivable from a page session; see the PARKED-WITH-TRIGGER entry below) and **must never be recorded
+  as a pass**; (c) the `0.6.0` adoption itself, which has **not happened** — the deployed package is still `0.5.1`, so **no code in this
+  tree can use the view today even if it were written**: the seam exists in a release that is published and uninstalled.
+- **The ACCEPTED HAZARD stands, unchanged.** `FR-29` landing does not by itself mitigate a mid-composition transform; it makes a
+  mitigation **writable**. Until the def pair ships and a live row reads it, `input`-during-composition still reaches a transform, and this
+  entry's rule (*"this must never be recorded as a pass"*) governs.
+- **`app/SPEC-markdown-live-syntax.md` §11.3 is the ruling that must be amended** before the rules are authored — that amendment is a spec
+  edit, owed with the work, and is **not** made by this docs-only pass.
 
 ### PARKED-WITH-TRIGGER `2026-12-22` — two live rows for the live-markdown unit are **structurally non-exercisable from a page session**, and one product inconsistency is deferred to v2
 
