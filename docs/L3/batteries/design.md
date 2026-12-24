@@ -220,6 +220,25 @@ perRunToken())` → `guardChild(spawn(electronBinary(), [ROOT, --provident-user-
 (`BAT-UT-01..12`) → `BAT-IT-06`, `-07` → the manifest (§`unit-tests.md` §2) → `finally { stopped = await stopApp(…) }` →
 **`BAT-EXIT-1`** → `BAT-IT-03` → `BAT-IT-05` → `BAT-IT-08` → the verdict → `exitWithVerdict(failures)`.
 
+> ⟨**RE-READ `2026-12-24` (MD-4 + D-135) — THE PLAN'S NAMES vs THE SHIPPED LEG.** The authority for the reconciliation is
+> `docs/L2/batteries/interface.md` §P1, where every false field now carries its shipped value. Restated here for the four items in
+> this section that name the leg: **item 1** — the shipped script is `app/scripts/verify-live-syntax-gate.mjs` with npm script
+> `"verify:live-syntax-gate": "node scripts/verify-live-syntax-gate.mjs"` (`package.json:43`, **no preflight prefix**); **item 2** —
+> the table row is `BATTERY_CAPABILITIES['verify-live-syntax-gate'] = {transport:'http',dom:'cdp',guard:'child'}` (`lib.mjs:418`);
+> **item 6** — the two verdict spellings carry `[verify-live-syntax-gate]`; **item 8** — the shipped bound is **`600`**, folded into
+> `leg_timeout`'s 600 second group (`gate.sh:49`; override `GATE_TIMEOUT_LIVE_SYNTAX_GATE`, the name the function's own
+> `tr 'a-z-' 'A-Z_'` computes), and the **`gate.sh` line is COMMITTED at `gate.sh:116`**:
+> `want live-syntax-gate && run live-syntax-gate /tmp/opencode/verify-live-syntax-gate yes npm run verify:live-syntax-gate` — the
+> profile argument is the constant the leg boots with, as this row requires. **It landed in the SAME commit as `D-135`'s instrument
+> fix** (the fix is what makes its rows stably green; shipping the line earlier would have redded every full gate run, which is
+> §P1's sequencing rule). **§7's ordering stands as history:** the line was NOT in U-BAT-2 and the interval it protects against never
+> existed. The skeleton's `PROFILE`/ports are the shipped `/tmp/opencode/verify-live-syntax-gate`, `3833`/`9371`
+> (`verify-live-syntax-gate.mjs:59-62`). **`D-135` also adds a plan-level rule this section did not have:** every input site is a
+> READING (`typeIntoSettle`/`pressForEffect` — settle, UNREADABLE answerable, one announced re-dispatch on an affirmative cause,
+> `exact`-length limb), and its seven INSTRUMENT rows print in the app run too (fake clock, no boot), so the leg's printed set is
+> **21 rows = 7 INSTRUMENT + 13 APP/assembled + the teardown**, `passes=22` through `battery-run`. The leg's clock with the instrument is
+> **178.3 / 188.4 s** (the two proofs), inside the `600` bound.⟩
+
 ## 4. The row manifest: how a manifest row becomes a printed row
 
 The manifest itself (ids, preconditions, oracles, limbs, classes, parks) is **`docs/L3/batteries/unit-tests.md` §2** — one table, one

@@ -458,6 +458,50 @@ export function capabilityViolation(label, exercised) {
   return null
 }
 
+/**
+ * **THE TRANSPORT DECLARATION'S DETECTOR** (`MD-5`; `DECIDED: LEG-TRANSPORT-NONE`).
+ *
+ * `CAPABILITY_VOCABULARY.transport` admits `none` so that *"a leg with no transport declares `none`, never `stdio` to mean
+ * nothing"* can be SAID. Saying it is not enforcing it: `declareCapabilities` checks that the word is in the vocabulary and agrees
+ * with the committed table (both about the WRITING), and `capabilityViolation` counts CDP `evaluate`s against `dom`. Until this
+ * function there was nothing that compared a transport declaration with what the leg actually DID — a `transport:'none'` leg that
+ * spawned a child, opened a CDP session or ran an `evaluate` validated clean, and an app-booting leg could declare `none` and pass.
+ *
+ * `facts` is `{ child?: boolean, cdp?: boolean, evaluates?: number }` — the three things a transport buys: a spawned process, a
+ * page session reached over a socket, and an `evaluate` that ran in it. The two directions are both lies:
+ *   · `none` + ANY of them → the leg booted a host and said it booted nothing;
+ *   · `stdio`/`http` + no child → the leg declared a host it never booted (`stdio` is a claim that a host's pipes carried the
+ *     measurement; `http` that an endpoint answered).
+ * `decl` is the caller's own declaration (what `declareCapabilities` returned, which it already pinned against the table), and it
+ * is re-pinned here so a caller cannot pass a decl the table disagrees with and get a verdict on the wrong claim.
+ *
+ * Returns a failure string naming the label when the declaration lies, `null` when it holds — `capabilityViolation`'s shape, so a
+ * battery can `if (violated !== null) fail(...)` before its verdict. Driven by `scripts/verify-battery-exit-unit.mjs`'s
+ * `BATTERY-TRANSPORT-*` rows with FABRICATED facts (red-first), and called from the legs that declare `none`.
+ */
+export function transportViolation(label, decl, facts) {
+  const transport = decl?.transport
+  if (!CAPABILITY_VOCABULARY.transport.has(transport)) {
+    return `[capabilities] ${label}.transport = ${String(transport)} is not one of ${[...CAPABILITY_VOCABULARY.transport].join('|')}`
+  }
+  const expected = BATTERY_CAPABILITIES[label]
+  if (expected === undefined) return `[capabilities] '${label}' has no row in BATTERY_CAPABILITIES`
+  if (expected.transport !== transport) {
+    return `[capabilities] ${label} declares transport='${transport}' but the table says '${expected.transport}' — update BATTERY_CAPABILITIES deliberately, not incidentally`
+  }
+  const child = facts?.child === true
+  const cdp = facts?.cdp === true
+  const evaluates = Number(facts?.evaluates ?? 0)
+  if (transport === 'none') {
+    if (child) return `[capabilities] ${label} declared transport=none but reported a SPAWNED CHILD — a leg with no transport boots nothing; declare the transport it grew`
+    if (cdp) return `[capabilities] ${label} declared transport=none but reported a LIVE CDP SESSION — a page session only exists behind a host that was booted`
+    if (evaluates > 0) return `[capabilities] ${label} declared transport=none but performed ${evaluates} CDP evaluate(s) — one evaluate is already a transport that ran`
+    return null
+  }
+  if (!child) return `[capabilities] ${label} declared transport=${transport} but reported NO child process — it declared a host it never booted (a node-only leg declares transport='none')`
+  return null
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 // **THE BATTERY LIFECYCLE: A VERDICT IS NOT AN EXIT** (D-111, measured `2026-12-21`).
 //

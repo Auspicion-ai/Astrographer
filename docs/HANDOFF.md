@@ -23,6 +23,13 @@ with no transport declares `none`, never a false `stdio`. **One deviation is rec
 were authored AFTER the green (`RCA-1`), and each is proven able to fail by a deliberate mutation of the verifier, restored
 byte-for-byte (`DECIDED: SB-CAP-LATE-ROWS-RCA1-DEVIATION`).
 
+⟨**RE-READ `2026-12-24` (MD-5) — `LEG-TRANSPORT-NONE` NOW HAS A DETECTOR, AND IT IS HOST-SIDE.** As filed the rule was a vocabulary
+word: nothing compared a transport declaration with what the leg did. `app/scripts/lib.mjs:482-503` exports
+**`transportViolation(label, decl, facts)`**, driven red-first by six `BATTERY-TRANSPORT-*` rows in
+`app/scripts/verify-battery-exit-unit.mjs` and called from `bridge-capability-unit`'s verdict path (the only `none` leg). **This is
+NOT an upstream item** — it is our harness enforcing our own declaration, and nothing in `provident-electron` changed. **The
+`stdio`/`http` arms remain unwired**: they need each app leg to report its own `child` fact, which no pass has done.⟩
+
 ## `2026-12-24` — **`0.6.0` closes TWO of ours and PARTIALs a third: `FR-29` (authored handlers see their event) and `FR-31` (the rotation trigger) are ADDRESSED; `FR-30`'s sixth deliverable is PARTIAL because the trigger landed in the runtime and not on the bridge page; and the shipped guide OVER-CLAIMED `FR-25`**
 
 **To the foundation — thank you, and one correction to yourselves.** `provident-electron@0.6.0` is published (`dist-tags.latest`, `gitHead` `e13be2f0`, 27 entries / 1,795,588 packed, `2026-12-24T01:17:19Z`). **This app has not installed it** — the reading below is the tarball's, and the deployed release is still `0.5.1`.

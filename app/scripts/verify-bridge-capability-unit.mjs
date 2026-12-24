@@ -57,9 +57,9 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { declareCapabilities, exitWithVerdict } from './lib.mjs'
+import { declareCapabilities, transportViolation, exitWithVerdict } from './lib.mjs'
 
-declareCapabilities('bridge-capability-unit', { transport: 'none', dom: 'none', guard: 'none' })
+const CAPS = declareCapabilities('bridge-capability-unit', { transport: 'none', dom: 'none', guard: 'none' })
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const MODULE = join(HERE, 'bridge-capability.mjs')
@@ -462,6 +462,14 @@ row('SB-CAP-18f: a non-finite `now` fails closed at the expiry arm', 'refusal=ex
     held.value?.claims === undefined ? observedOf(held) : JSON.stringify(held.value.claims),
     'the acceptance adds no second meaning to a token, it only declines to reject one spelling')
 }
+
+// **THE TRANSPORT DECLARATION IS CHECKED AGAINST WHAT THE LEG DID** (`MD-5`, `transportViolation`): `transport:'none'` is a claim
+// that NOTHING was booted, and the three facts that would falsify it are read here rather than assumed — this leg spawns no
+// process, opens no socket (the guide's vector is a constant in this file, never fetched), and its page-side arm count is **0** by
+// construction: it has no CDP session to evaluate in. A leg that later grows one of those three must change the declaration first,
+// and this line is what says so.
+const transportHeld = transportViolation('bridge-capability-unit', CAPS, { child: false, cdp: false, evaluates: 0 })
+if (transportHeld !== null) { failures.push('the transport declaration holds'); console.log(`  FAIL  the transport declaration holds (transport=none: no child, no CDP session, 0 evaluates) — ${transportHeld}`) }
 
 console.log(failures.length === 0
   ? '\n[verify-bridge-capability] all rows pass'

@@ -14,6 +14,10 @@
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+// **A NAMESPACE IMPORT, NOT A NAMED ONE** (`MD-5`): a static named import of a function that does not exist is a LINK error — the
+// script would die at load with a stack trace and NO row, which reads as "the self-check crashed", not "six rows are red". The
+// namespace form lets the loader below degrade to a named failure, exactly the idiom `verify-bridge-capability-unit.mjs` uses.
+import * as lib from './lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
@@ -86,6 +90,69 @@ function runLeg(label, fixture, { requireVerdict = true, timeout = 20, grace = 3
   check('BATTERY-EXIT-TIMEOUT-1: a battery wedged BEFORE any verdict is killed at its wall-clock bound (exit 124, `outcome=timeout`) — a night cannot be spent waiting for a summary that is never coming',
     held.status === 124 && held.outcome === 'timeout',
     short({ status: held.status, outcome: held.outcome, elapsedMs: held.elapsed }))
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+// **THE TRANSPORT DECLARATION'S DETECTOR — `transportViolation`, DRIVEN WITH FABRICATED FACTS** (`MD-5`).
+//
+// THE GAP. `CAPABILITY_VOCABULARY.transport` admits `none` (`lib.mjs`, `DECIDED: LEG-TRANSPORT-NONE`), so the sentence *"a leg
+// with no transport declares `none`, never `stdio` to mean nothing"* is now a RULE with no guard behind it: `declareCapabilities`
+// only checks that the word is in the vocabulary and agrees with the committed table, and `capabilityViolation` only counts CDP
+// `evaluate`s against `dom`. A `transport:'none'` leg that spawns a child — or opens a CDP session — validated clean, and an
+// app-booting leg could declare `none` and pass. **The declaration is a claim about a process; the detector compares it with what
+// the leg REPORTED.**
+//
+// THE SHAPE is `capabilityViolation`'s: a named failure string when the declaration lies, `null` when it holds. `facts` is
+// `{ child?: boolean, cdp?: boolean, evaluates?: number }` — the three things a transport buys. Driven here with FABRICATED
+// facts, because that is the only way to assert the arm that must REFUSE without building a leg that lies.
+//
+// LAYER (RCA-12): the PROCESS layer of our TOOLING — no app, no engine, no renderer, no socket. Nothing here boots anything; the
+// facts are values.
+//
+// RED FIRST (RCA-1). These six rows were written and RUN before `transportViolation` existed: the loader below degrades a missing
+// export to a NAMED failure (the bridge leg's own idiom) rather than a stack trace, so an absent detector is **6 red ROWS with an
+// observed value**, which is the red set the coordinator reviews.
+const transportViolation = typeof lib.transportViolation === 'function'
+  ? lib.transportViolation
+  : () => '[capabilities] scripts/lib.mjs exports no transportViolation — the detector this row drives does not exist'
+
+/** One row: `expected` is `'violation'` (and it must NAME the label) or `'clean'` (the answer must be exactly `null`). */
+function transportRow(id, label, decl, facts, expected, claim) {
+  const held = transportViolation(label, decl, facts)
+  const observed = held === null ? 'clean' : 'violation'
+  const namesLabel = held !== null && String(held).includes(label)
+  const ok = expected === 'clean' ? held === null : (observed === 'violation' && namesLabel)
+  check(`${id} (MD-5): ${claim}`, ok,
+    short({ expected, observed, namesLabel, answer: held }))
+}
+
+// ---- REFUSED: `none` is a claim that NOTHING was booted, read three ways
+transportRow('BATTERY-TRANSPORT-NONE-CHILD-1', 'bridge-capability-unit', { transport: 'none' }, { child: true }, 'violation',
+  'a leg declaring `transport:none` that reports a SPAWNED CHILD is a violation, named by its label — `none` is not a word for "a host I would rather not mention"')
+transportRow('BATTERY-TRANSPORT-NONE-CDP-1', 'bridge-capability-unit', { transport: 'none' }, { cdp: true }, 'violation',
+  'a leg declaring `transport:none` that reports a LIVE CDP SESSION is a violation — a page session exists only behind a booted host')
+transportRow('BATTERY-TRANSPORT-NONE-EVALUATES-1', 'bridge-capability-unit', { transport: 'none' }, { evaluates: 1 }, 'violation',
+  'a leg declaring `transport:none` with any `evaluate` count above zero is a violation — one evaluate is already a transport that ran')
+
+// ---- REFUSED: the other direction — a declared host that was never booted
+transportRow('BATTERY-TRANSPORT-HTTP-NO-CHILD-1', 'verify-auth', { transport: 'http' }, { child: false }, 'violation',
+  'a leg declaring `transport:http` that reports NO child process is a violation — it declared a host it never booted (a node-only leg declares `none`)')
+transportRow('BATTERY-TRANSPORT-STDIO-NO-CHILD-1', 'verify', { transport: 'stdio' }, { child: false }, 'violation',
+  'a leg declaring `transport:stdio` that reports NO child process is the same lie on the other word — `stdio` is a claim its pipes carried the measurement')
+
+// ---- ACCEPTED: the honest triples, one per transport word
+{
+  const honest = [
+    ['none', 'bridge-capability-unit', { transport: 'none' }, { child: false, cdp: false, evaluates: 0 }],
+    ['http', 'verify-auth', { transport: 'http' }, { child: true }],
+    ['stdio', 'verify', { transport: 'stdio' }, { child: true }],
+  ]
+  const observed = honest.map(([, label, decl, facts]) => {
+    const held = transportViolation(label, decl, facts)
+    return `${decl.transport}=${held === null ? 'clean' : 'violation'}`
+  })
+  check('BATTERY-TRANSPORT-HONEST-1 (MD-5): the honest triples stay CLEAN — `none` with nothing booted, `http`/`stdio` with the child they booted — so the detector refuses a lie and never the truth',
+    observed.every((entry) => entry.endsWith('=clean')), short(observed))
 }
 
 console.log(failures.length === 0

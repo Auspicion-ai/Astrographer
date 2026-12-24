@@ -7,6 +7,101 @@ file and symbol/line) and a proposed fix shape. **Nothing in the foundation was 
 
 > **⟶ ADOPTION `2026-12-24` — `provident-electron@0.6.0` IS ADOPTED AND GATED** (installed + deployed from the **published package**, pack sha256 `92f65a68099c8a5ded71fa2c937f6fbead06859cadd98b2d96a09c40d2b57933`, 27 entries, 1,795,588 B, `gitHead` `e13be2f0`; tree at that commit = **9 entries because `dist/` is gitignored** — structural — with one text delta, post-publish **CH-362 `cd0a4177`**, README only; composed `0.6.0` at `app/runtime/main/main.mjs:34272`; typecheck clean; profile reset; **double gate twice — `1923 s` / `1650 s`, 18 legs, 17 green both**; `rich` **226/226 twice** after the one-field settle fix, `777 s` / `511 s`). **So every clause in this file that says "the installed tree is still `0.5.1`" / "read from the TARBALL, not the installed tree" is a PRE-ADOPTION reading kept as filed (`RCA-8(c)`); the addresses are now the installed tree's own and were re-read here (unchanged). The five `main.mjs` shifts stay NON-UNIFORM (`+476`/`+528`/`+533`/`+493`/`+481`) — no constant.** The full readings are `app/FOUNDATION-UPDATE.md` (HUNDRED-AND-SIXTY-SECOND, RE-HEADLINE) and `docs/next-steps.md` (the `2026-12-24` DONE row); the acceptance rows are in `D-126` / `D-132` below. **LINE-NUMBER DRIFT, stated once:** this entry inserts lines above `D-126`/`D-132`, exactly as `D-133`'s insertion in `2548c8d` did — so **every** `app/DEFECTS.md:<n>` citation elsewhere is a HISTORICAL POINTER and **the row id is the authority**; re-read the line, never arithmetic.
 
+## D-135 — **MEDIUM** (OUR INSTRUMENT, `verify-live-syntax-gate.mjs`): the leg's own INPUT DELIVERY is unsettled, so two consecutive runs of the SAME bytes RED on DIFFERENT rows — `A5` (`reached:0`) once, then `R1a precondition` + its two consequences — and neither red is attributable to the rule it names. **CLOSED `2026-12-24`** (found while landing `MD-4`'s `gate.sh` line; the fix is the `F-2` discipline ported from `verify-rich-caret.mjs`)
+
+> **STATUS `2026-12-24` — FILED, and the block below is the as-filed reading (`RCA-8(c)`: nothing is rewritten).** **The closure is at
+> the END of this entry** — the two runs' red sets, the two FURTHER red sets the port itself surfaced (`HB-2a`, then `R1b`/`A1.2`), the
+> instrument's unit-grain red→green, and the four proof runs.
+
+**STATUS `2026-12-24` — FILED, NOTHING FIXED, and the `gate.sh` line it was found under is left UNCOMMITTED because of it.** The
+`MD-4` pass wrote the leg's line into the gate and then took the proofs; both readings are red, with **different red sets**:
+
+| reading | how | rows | evidence |
+|---|---|---|---|
+| 1 | `bash scripts/gate.sh live-syntax-gate` (the new line, bound 600 s) | **`14 PASS · 1 FAIL`**, `172.3 s` | `A5` → `{"reached":0, …}`: the injected `window.getSelection` throw was **never reached**, the model stayed `# Title`, and the SECOND press fired the rule (`second:"Title"`) — i.e. the first press either never reached the def or reached it and returned before `blockAtCaret`; `A5` does not read the leg's own key recorder (`__keys`), so the red cannot tell those apart |
+| 2 | `node scripts/verify-live-syntax-gate.mjs` (direct, same bytes) | **`10 PASS · 3 FAIL`** | `R1a precondition` → `{"model":"Title","html":"<p>Title</p>", …}`: the setup's `Input.insertText '# '` **never landed**, so the run's `A1.1` and `R1a` fail as its consequences. **`A5` is GREEN here with `reached:1`** — the row that red in reading 1 |
+
+**The two runs agree on everything else**: the open row, `R1b`, `A1.2`, `HB-1 precondition`/`HB-1a`/`HB-1b`, `HB-2a`/`HB-2b`, `R2`,
+the real-OS-IME park (printed, never counted) and the teardown (`{"quit":"sent","closed":true,"browserGone":true,"exited":true}`).
+**Nothing in the module or the leg changed between the readings** (`git status --porcelain` at the time: `scripts/gate.sh`,
+`scripts/lib.mjs`, two harness scripts and the docs — the leg's own file untouched, and the only `lib.mjs` change is an ADDED export
+the leg does not call).
+
+**Suspected cause — the leg has the `F-2` instrument class that `d984fbc` fixed in `verify-rich-caret.mjs` and never ported here.**
+Three of its input sites take a fixed sleep and believe it: the `R1a` setup types the marker run with `Input.insertText` +
+`await sleep(600)` and then reads the model ONCE (`:369-372`), with **no affirmative-zero read-back and no re-dispatch**; `A5` presses
+once and reads its own counter, **never `keyCount()`/`__keys`**, so "the press was dropped" and "the body swallowed it" are the same
+observation; and `placeCaretAtBlockStart` is taken **before** the arming `evaluate`, so a paint that re-mints the surface between the
+placement and the press can leave the keydown landing outside the def. Both readings ran on a box whose boot was `12,749 ms` and
+`5,900 ms` (the leg's own green runs were `65.6–151.8 s` total) — the same wall-clock correlation `D-133` records at `:41`.
+
+**Proposed fix shape (NOT applied).** (1) the run's `Input.insertText` sites get `richSettle`'s shape: read to a settle, answer
+**unreadable** rather than "0 characters", and re-dispatch **once** only on an affirmative zero (never on a missing read); (2) `A5`
+asserts the press was DELIVERED (`keyCount() > 0` for that press) as a **precondition** beside `reached > 0`, so a dropped press reds
+as a harness fact, not as the rule; (3) the caret placement is re-taken **after** the fault is armed (or the placement is verified by
+`document.activeElement === surface && getSelection().isCollapsed` immediately before the press). Each is a **precondition
+strengthening** — no row's claim weakens.
+
+**No foundation row moves, and this is not a `provident-electron` item:** the defect is in our battery's delivery and read.
+
+### STATUS `2026-12-24` — **CLOSED: the `F-2` discipline PORTED (instrument only; no row's claim changed)**
+
+**THE RED SETS, IN ORDER, ARE THE WHOLE ARGUMENT.** The two as-filed readings disagreed on WHICH row; the port surfaced two more,
+on rows the pass never touched, and each one was a DELIVERED press whose effect was never read:
+
+| # | how | red | the reading that explained it |
+|---|---|---|---|
+| 1 | `bash scripts/gate.sh live-syntax-gate` (as filed) | `A5` `reached:0` | the injected fault was never reached — the row could not say whether the press was dropped, the caret was gone, or the body refused |
+| 2 | `node scripts/verify-live-syntax-gate.mjs` (as filed) | `R1a precondition` + `A1.1`/`R1a` | the setup's `Input.insertText '# '` never landed; one unconfirmed read after a fixed `sleep(600)` called that a zero |
+| 3 | the SAME leg after the typing instrument was ported (first of the double run) | `HB-2a (CONTROL)` — DOM and model both still `Title` | a `Backspace` the recorder SAW, at a caret the leg had just placed, refused by Chromium's editor: the row read the surface once and believed it |
+| 4 | the SAME leg through `bash scripts/gate.sh` | `R1b` + `A1.2` — model still `Intro\n\n# Title`, block still `<h1>` | a delivered press the marker rule never acted on: the caret the row placed was not what the press MET, and nothing said so |
+
+**WHAT WAS PORTED (`app/scripts/verify-live-syntax-gate.mjs`, exactly the `d984fbc` shape).** (1) **A read can answer UNREADABLE** —
+`readOnce`/`surfaceTextRead` answer `{readable:false, reason}` for a missing/detached node, a throwing read or a non-text value, never
+`0`. (2) **Settle, then conclude** — `settleRead` accepts a reading only when two consecutive readable reads AGREE across a quiet window
+(`600 ms` floor / `3,000 ms` cap, earned by the leg's own clock through `settleBound` and PRINTED for every row). (3) **The one
+re-dispatch is taken only on an AFFIRMATIVE zero** (the settled text is still the pre-type text), announced, and the page must then have
+gained **exactly `text.length`** — a DOUBLED character FAILS (`exact:false`, `typed:false`). Every `Input.insertText` site (the `# `
+setup, the `# T` bare-text setup, the A5 setup, R2's `X`) goes through `typeIntoSettle`; the model reads of the three typed preconditions go
+through a bounded `settleModel`. (4) **`A5` reads its own recorder** — `faultReading({keysSeen, reached, thrown, uncaught})` separates a
+MISSING recorder, a DROPPED press, a press the body NEVER REACHED, and a throw that ESCAPED the listener; the fault now counts its own
+calls AND throws and the page counts uncaught errors while it is armed, and the caret is placed LAST through the saved original so the
+probe is never spent by the instrument. (5) **Every row prints its reading** — `keys seen / reached surface / cancelled / caret at
+dispatch / quiet window / bound / waited / reads / firstSaw / saw / exact / re-pressed`.
+
+**AND THE KEY INSTRUMENT, for the two reds the text instrument could not explain** (`__keys` now also records the dispatch-time target
+and CARET, plus a bubble-phase `defaultPrevented` count; `pressForEffect` reads every press's effect to a settle and re-presses ONCE,
+announced, only on a cause the page names — a press that never arrived, a press that did not meet the caret the row placed, or a
+browser default that moved nothing; a press a handler CANCELLED, or one that met its precondition and moved nothing, is the APP's own
+answer and is **not** re-pressed). **No row's claim was weakened:** the fixed sleep stays the FLOOR of the window, every added limb is a
+precondition, and each row's exact string (`Titl`, `TitleX`, `Title`, `Intro\n\nTitle`, `T`) is untouched.
+
+**RED FIRST at the instrument grain (`RCA-1`).** `node scripts/verify-live-syntax-gate.mjs --units-only` — a new flag that drives THESE
+functions with an injected clock and read sequence, no boot — against a faithful transcription of the SHIPPED instrument:
+```
+  FAIL  …a read that lands on NO NODE answers UNREADABLE… — {"dispatched":2,"redispatched":true,"unreadable":false,"saw":0,"after":"","typed":false}
+  FAIL  …a read taken MID-REPAINT… is exactly +1 — {"dispatched":2,"reads":3,"redispatched":true,"firstSaw":0,"saw":0,"exact":true,"typed":false}
+  FAIL  …when the ONE re-dispatch types the character TWICE the row FAILS — {"dispatched":2,"redispatched":true,"saw":2,"exact":true,"typed":true}
+  FAIL  …the quiet window keeps 600 ms as its FLOOR and stops at the 3,000 ms CAP — {"at0":600,"at5s":600,"at65s":600,"at600s":600}
+  FAIL  …A5's reading separates MISSING recorder / DROPPED PRESS / NEVER REACHED / HELD / ESCAPED — […,"THE THROW ESCAPED","ok":true]
+  (5 FAIL · 2 PASS, exit 1 — the last one is the measured class: a throw that ESCAPED the listener read as a PASS)
+```
+**GREEN, same grain: `7 PASS · 0 FAIL`, exit 0** (`saw null`/`unreadable` for the blind read; `firstSaw 0 → saw 1, exact` for the
+mid-repaint sample; `saw 2, exact false, typed false` for the doubled character; `at65s 3000`; the five fabricated A5 arms).
+
+**THE FOUR PROOF RUNS (the sequencing rule's condition, met).**
+| run | reading |
+|---|---|
+| `node scripts/verify-live-syntax-gate.mjs` (1 of 2) | **`21 PASS · 0 FAIL`**, exit 0, `ALL CHECKS PASSED`, 1 PARK |
+| the same bytes again (2 of 2) | **`21 PASS · 0 FAIL`**, exit 0, **the row set byte-identical** (21/21 lines diff clean) |
+| `bash scripts/gate.sh live-syntax-gate` | **`exit=0 passes=22 verdict=pass total=178.3 s`**, `GATE: EVERY SELECTED LEG PASSED` |
+| `bash scripts/gate.sh corpus-unit live-syntax-gate` | `corpus-unit exit=0 passes=155 total=28.4 s` then `live-syntax-gate exit=0 passes=22 total=188.4 s`, `GATE: EVERY SELECTED LEG PASSED` |
+
+(`passes=22` = the 21 `PASS` rows + `battery-run`'s own `BATTERY-EXIT` row.) The leg's rows read `21` now: **7 INSTRUMENT** (the unit
+grain, printed in the app run too, fake clock, no boot) + **13 APP/assembled claims** + the teardown row. **LAYER (`RCA-12`): the seven
+instrument rows are INSTRUMENT (no app, no socket); every driven row stays APP/assembled.** `npm run typecheck` clean;
+`verify-bridge-capability-unit` **68/68** and `verify-battery-exit-unit` **13/13** unchanged.
+
 ## D-134 — **HIGH** (HOST-SIDE, `provident-editor-markdown`): the Backspace-at-marker rule CANCELS the key and deletes **NOTHING** on the NEW-DOCUMENT path, and DISCARDS the deletion's own answer — **FIXED `2026-12-24`** (independent review `HB-1`)
 
 **STATUS `2026-12-24` — FIXED (host side), rows red-first then green.** **Symptom.** On a document the operator has just opened

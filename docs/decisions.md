@@ -1,5 +1,23 @@
 # Astrographer — Active Decisions Summary
 
+**DECIDED `2026-12-24` (`D-135`, the `live-syntax-gate` leg) — `DECIDED: LEG-SETTLE-INSTRUMENT` (ACTIVE).** Source:
+`app/scripts/verify-live-syntax-gate.mjs` (`settleBound` / `readOnce` / `settleRead` / `typeIntoSettle` / `pressForEffect` /
+`faultReading`), `app/DEFECTS.md` `D-135`, and the precedent `d984fbc` (`app/scripts/verify-rich-caret.mjs`). **A battery may not deliver
+an input and believe a sleep.** The rule, in five limbs: **(1)** a read may answer **UNREADABLE** (`{readable:false, reason}`) for a
+missing/detached node, a throwing read or a non-text value, and **never** a `0` — *"the surface says zero"* and *"I could not see the
+surface"* are different answers; **(2)** a reading is accepted only when two CONSECUTIVE readable reads **AGREE** across a quiet window
+(a small floor and a cap, earned by the leg's own clock and PRINTED); **(3)** the ONE announced re-dispatch is taken **only on an
+AFFIRMATIVE zero** (the settled text is still the pre-type text) and the page must then have gained **exactly `text.length`** — a DOUBLED
+character is an instrument fault and FAILS; **(4)** a press whose claim is an EFFECT is read to a settle and re-pressed once only on a
+cause the page names (`__keys`: dropped press / key not on the surface / the caret the row placed was not what the press met / an
+un-cancelled browser default that moved nothing), while **a press a handler CANCELLED or one that met its precondition and moved nothing
+is the APP's answer and stays RED**; **(5)** a row's evidence is a PRINTED reading (bound, waited, reads, quiet window, `firstSaw`, `saw`,
+`exact`, keys, caret-at-dispatch) — never a sleep. **Why it is a decision, not a tweak:** two runs of identical bytes produced two
+different red sets — the leg could not certify the DR-8 rules it is the only automated witness for — and the four reds that motivated it
+(`A5 reached:0`, `R1a precondition`, `HB-2a`, `R1b`/`A1.2`) were all in the INSTRUMENT, none in the app. **It changes no row's claim:**
+the old fixed sleep is the FLOOR of the window and every added limb is a precondition. **LAYER:** the instrument is host tooling and its
+seven unit rows are INSTRUMENT (fake clock, no boot); the rows it gates are APP/assembled.
+
 **DECIDED `2026-12-24` (SB Unit 1) — `DECIDED: PAD-BITS-ACCEPTED` (ACTIVE).** Source:
 `docs/specs/unit-service-bridge-capability.md` §4.6 + row `SB-CAP-20` + `app/scripts/bridge-capability.mjs`'s header.
 **The verifier ACCEPTS a base64url segment whose final character carries non-canonical trailing PAD BITS** — a different spelling
@@ -23,6 +41,21 @@ pure function against the published vector) declares `none`; `none` is a member 
 exists, and a leg that quietly grew a transport would have to change its declaration first (the declaration is validated against
 `CAPABILITY_VOCABULARY.transport`, not merely tolerated). `dom`/`guard` already had `none` for the same fact; the transport axis was
 the one that lacked it until this row. **LAYER:** the declaration itself; the leg it describes is BRIDGE-PURE.
+
+⟨**RE-READ `2026-12-24` (MD-5) — THE RULE NOW HAS A DETECTOR; AS FILED IT HAD ONLY A VOCABULARY WORD.** `declareCapabilities`
+checks the WORD (in the vocabulary, agrees with the committed table) and `capabilityViolation` checks `dom`; **neither compares a
+transport declaration with what the leg actually did**, so a `transport:'none'` leg that spawned a child, opened a CDP session or
+ran an `evaluate` validated clean — and an app-booting leg could declare `none` and pass. `app/scripts/lib.mjs:482-503` now exports
+**`transportViolation(label, decl, facts)`** (facts `{child, cdp, evaluates}`), `capabilityViolation`'s shape: `none` + any of the
+three is a violation naming the label, and `stdio`/`http` + **no child** is the same lie from the other side (*"declared a host it
+never booted"*). **Driven with FABRICATED facts, red first:** six rows (`BATTERY-TRANSPORT-NONE-CHILD-1`, `…-NONE-CDP-1`,
+`…-NONE-EVALUATES-1`, `…-HTTP-NO-CHILD-1`, `…-STDIO-NO-CHILD-1`, `…-HONEST-1`) in
+`app/scripts/verify-battery-exit-unit.mjs` — **`6 FAIL · 7 PASS`, exit 1** against an absent export (each red naming the missing
+`transportViolation` through a namespace import, so a missing detector is six named rows and never a load-time stack trace), then
+**`13 PASS · 0 FAIL`, exit 0**. **Wired into `bridge-capability-unit`'s verdict path** (the only `none` leg: `{child:false,
+cdp:false, evaluates:0}`, a failing row before the verdict and no new PASS row, so 68/68 is unchanged). The `stdio`/`http` arms stay
+**unwired** until a leg reports its own `child` fact. **LAYER:** the detector is host tooling (PROCESS layer, no app); the leg it
+guards is BRIDGE-PURE.⟩
 
 **DECIDED `2026-12-24` (SB Unit 1) — `DECIDED: SB-CAP-LATE-ROWS-RCA1-DEVIATION` (ACTIVE, recorded as a DEVIATION).** Source:
 `app/scripts/verify-bridge-capability-unit.mjs`'s header + `AGENTS.md` `RCA-1`. **Three rows — `SB-CAP-15k` / `15l` / `15m`, step

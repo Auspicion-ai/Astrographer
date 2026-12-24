@@ -58,6 +58,12 @@ argument"*, and `dist/renderer/renderer.js:8648-8667` implements it (value first
   `A1.2`, `A5`, `R1a`, `R1b`, `R2`, exit 0 in all three). (c) was already discharged by the adoption. **STILL PARKED, UNCHANGED: the REAL-OS-IME
   limb** (the PARKED-WITH-TRIGGER entry below) — `R2` drives a **synthetic `CompositionEvent` pair**, which is a PROXY and never a pass for
   the IME hazard; and the **faded marker span** it does not touch is the marker-renderer unit's, not this entry's.⟩
+  ⟨**RE-READ `2026-12-24` (D-135, the leg's own instrument) — the rows' GREENNESS WAS INSTRUMENT-GATED AND IS NOW STABLE; the park is
+  untouched.** `D-135` (closed `2026-12-24`, `app/DEFECTS.md`) found the leg's INPUT DELIVERY unsettled — fixed sleeps with no read-back —
+  so two runs of identical bytes could red different rows (`A5 reached:0`, `R1a precondition`, then `HB-2a`, then `R1b`/`A1.2`). The
+  affirmative-zero/unreadable/settle discipline from `d984fbc` is now ported, the leg prints **21 rows** (**7 INSTRUMENT** + **13
+  APP/assembled** + teardown), and it reads `21 PASS · 0 FAIL` twice on identical bytes with the `gate.sh` line committed. **This changes
+  nothing about the IME limb: it stays PARKED on its own trigger and `R2` is still a proxy, never a pass.**⟩
   ⟨**RE-READ `2026-12-24` — (c) IS DISCHARGED, AND THE SEAM IS NOW INSIDE THE INSTALLED RELEASE THIS TREE DEPLOYS.** `0.6.0` is **ADOPTED** (installed
   `0.6.0`, deployed from the published package — pack sha256 `92f65a68…d2b57933`, 27 entries, 1,795,588 B, `gitHead` `e13be2f0` —
   composed `0.6.0` at **`app/runtime/main/main.mjs:34272`**; `typecheck` clean; profile reset; double

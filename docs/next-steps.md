@@ -3,6 +3,88 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ DONE `2026-12-24` — **`transportViolation`: the `none` transport now has a DETECTOR, red-first** (`MD-5`): **`6 FAIL · 7 PASS` against an absent export, then `13 PASS · 0 FAIL`**, wired into `bridge-capability-unit`'s verdict path
+
+**STATUS `2026-12-24` — `DONE · 13/13 HARNESS ROWS GREEN · ONE LEG CALLS IT`.** `DECIDED: LEG-TRANSPORT-NONE` gave the harness the WORD
+`none`; nothing compared it with what a leg did. `CAPABILITY_VOCABULARY.transport` admitted `none`, so *"a leg with no transport
+declares `none`, never `stdio` to mean nothing"* was a sentence with **no guard**: a `transport:'none'` leg that spawned a child or
+opened a CDP session validated clean, and an app-booting leg could declare `none` and pass.
+
+| what | where |
+| --- | --- |
+| the detector | `app/scripts/lib.mjs:482-503` — **`transportViolation(label, decl, facts)`**, `capabilityViolation`'s shape (`null` = holds, a failure string NAMING THE LABEL = the declaration lies). `facts = {child, cdp, evaluates}`, the three things a transport buys |
+| the four arms | `none` + a spawned child → violation; `none` + a live CDP session → violation; `none` + any `evaluate` > 0 → violation; `stdio`/`http` + **no** child → violation (*"declared a host it never booted"*). A `decl` the committed table disagrees with is refused too, so a caller cannot get a verdict on the wrong claim |
+| the rows | `app/scripts/verify-battery-exit-unit.mjs` — `BATTERY-TRANSPORT-NONE-CHILD-1`, `…-NONE-CDP-1`, `…-NONE-EVALUATES-1`, `…-HTTP-NO-CHILD-1`, `…-STDIO-NO-CHILD-1`, `…-HONEST-1` (the three honest triples: `none`/`http`/`stdio` each CLEAN) |
+| the legs that call it | **`bridge-capability-unit` only** — the one `none` leg: `transportViolation('bridge-capability-unit', CAPS, {child:false, cdp:false, evaluates:0})` before its verdict, **pushed as a failing row and never printed as a PASS**, so its row set stays **68** and its green count does not move. The `stdio`/`http` arms are **unwired**: each app leg has to report its own `child` fact, which is a per-leg row change no pass has made |
+
+**RED FIRST (`RCA-1`), pasted from the run: `6 FAIL · 7 PASS`, exit 1** — `node scripts/verify-battery-exit-unit.mjs`, against a
+`lib.mjs` with no such export. Every red is a NAMED row whose OBSERVED value is the missing detector, never a load-time crash: the
+file takes a **namespace import** (`import * as lib from './lib.mjs'`) and degrades a missing function to
+`'[capabilities] scripts/lib.mjs exports no transportViolation — the detector this row drives does not exist'`, the idiom
+`verify-bridge-capability-unit.mjs` already uses. The six: `BATTERY-TRANSPORT-NONE-CHILD-1` (`namesLabel:false` — a message naming no
+label cannot be a violation), `…-NONE-CDP-1`, `…-NONE-EVALUATES-1`, `…-HTTP-NO-CHILD-1`, `…-STDIO-NO-CHILD-1`, and
+`…-HONEST-1` (`["none=violation","http=violation","stdio=violation"]` — the degenerate detector that refuses everything is caught by
+the honest triples, which is what they are for).
+
+**GREEN: `13 PASS · 0 FAIL`, exit 0.** The readings: `…-NONE-CHILD-1` → *"bridge-capability-unit declared transport=none but reported
+a SPAWNED CHILD"* (`namesLabel:true`), `…-NONE-CDP-1` → *"…reported a LIVE CDP SESSION"*, `…-NONE-EVALUATES-1` → *"…performed 1 CDP
+evaluate(s)"*, `…-HTTP-NO-CHILD-1` → *"verify-auth declared transport=http but reported NO child process"*, `…-STDIO-NO-CHILD-1` →
+the same for `verify`, `…-HONEST-1` → `["none=clean","http=clean","stdio=clean"]`. `bridge-capability-unit` stays **68 PASS · 0 FAIL**
+(its only new line is a FAIL path), and `npm run typecheck` is `[typecheck] modules/**/*.ts clean`.
+
+**LAYER (`RCA-12`), per reading:** the detector and its six rows are **PROCESS / pure** — fabricated fact records, no boot, no app, no
+renderer, no socket. The one call site is **BRIDGE-PURE** (`bridge-capability-unit`). **Nothing here is APP-green and no APP claim is
+made.**
+
+### ⟶ DONE `2026-12-24` — **`MD-4`: the `live-syntax-gate` line IS IN THE GATE, and it lands in the SAME commit as `D-135`'s instrument fix** — three proofs green, the leg twice on identical bytes
+
+**STATUS `2026-12-24` — `DONE · THE LINE IS COMMITTED WITH ITS PROOFS · D-135 CLOSED IN THE SAME COMMIT`.** `3756a52` greened the leg's
+rows and `docs/L2/batteries/interface.md` §P1 pins the sequencing rule (*"lands with the unit that turns its rows green — never earlier"*),
+so the line was eligible in principle — and it was **held out of every commit** while `D-135` (the leg's own input delivery) redded
+different rows run to run, because a line shipped on a red leg reds every full gate run. The fix and the line are therefore **one unit**:
+
+| what | reading |
+| --- | --- |
+| the line | `want live-syntax-gate && run live-syntax-gate /tmp/opencode/verify-live-syntax-gate yes npm run verify:live-syntax-gate` at **`gate.sh:116`**, in the ASSEMBLED-APP block after `rich`; `leg_timeout`'s `600` group (`:49`) and the TIMEOUTS table (`:14-20`), override `GATE_TIMEOUT_LIVE_SYNTAX_GATE`; **a real profile path**, because `battery-run.mjs` kills by `--profile` |
+| the leg, twice by hand | **`21 PASS · 0 FAIL`** and **`21 PASS · 0 FAIL`**, exit 0, `ALL CHECKS PASSED`, 1 PARK — **the row set byte-identical** across the two runs (21/21 diff clean) |
+| `bash scripts/gate.sh live-syntax-gate` | **`exit=0 passes=22 verdict=pass total=178.3 s`** · `GATE: EVERY SELECTED LEG PASSED` |
+| `bash scripts/gate.sh corpus-unit live-syntax-gate` (the sequence proof) | `corpus-unit exit=0 passes=155 total=28.4 s` then `live-syntax-gate exit=0 passes=22 total=188.4 s` · `GATE: EVERY SELECTED LEG PASSED` |
+| the reconciled docs | §P1's five false fields + `leg_timeout`/override (annotate-beside, `RCA-8(c)`), §P1's five-item reconciliation block (with the instrument as §P1 item 5), §P3's instrument-line row, and `docs/L3/batteries/design.md` §3's four plan items |
+
+**LAYER (`RCA-12`), per reading:** the leg's 21 rows are **7 INSTRUMENT** (the `--units-only` grain, printed in the app run too: fake
+clock, no boot, no socket) + **13 APP/assembled claims** (every one measured on the app this script spawns) + the teardown row;
+`battery-run` reports `passes=22` (its own `BATTERY-EXIT` line). **Nothing here is a node-green.**
+
+### ⟶ DONE `2026-12-24` — **`D-135` CLOSED: the `live-syntax-gate` leg's input delivery is the `F-2` discipline, PORTED** — the instrument's red set at the unit grain (`5 FAIL · 2 PASS`) and green (`7 PASS`), and two MORE reds on rows nobody had touched
+
+**STATUS `2026-12-24` — `CLOSED · INSTRUMENT ONLY · NO ROW'S CLAIM MOVED`.** Full record in `app/DEFECTS.md` `D-135`. The short form:
+**two runs of identical bytes had produced two different red sets** (`A5 reached:0`; then `R1a precondition` + `A1.1`/`R1a`), because every
+`Input.insertText` site delivered text and then BELIEVED a fixed `sleep(600)`, and `A5` reported `reached:0` without consulting the leg's
+own key recorder. Ported from `d984fbc` (`verify-rich-caret.mjs`), exactly: **(1)** a read answers `{readable:false, reason}` — never `0`;
+**(2)** a reading is two consecutive readable reads that AGREE across a quiet window (`600 ms` floor / `3,000 ms` cap, earned by the leg's
+clock, printed); **(3)** ONE announced re-dispatch, only on an AFFIRMATIVE zero, and the page must then have gained **exactly
+`text.length`** (a doubled character FAILS); **(4)** `A5` reads its own recorder and its fault's own throw/escape counts; **(5)** every
+row prints its reading.
+
+**TWO FURTHER REDS CAME OUT OF THE PORT, both on rows the pass never touched** — `HB-2a (CONTROL)` (a delivered `Backspace` the browser
+refused to edit: the control row read the surface once) and `R1b`/`A1.2` (a delivered press the marker rule never acted on). Both are the
+same class, so the KEY instrument got the same discipline: `__keys` now also records the dispatch-time target and **caret**, and a
+bubble-phase `defaultPrevented` count; `pressForEffect` reads every effect to a settle and re-presses ONCE, announced, only on a cause the
+page names (a press that never arrived; a press that did not meet the caret the row placed; an un-cancelled browser default that moved
+nothing) — while **a press a handler CANCELLED, or one that met its precondition and still moved nothing, is the APP's answer and is
+never re-pressed**. Every row's exact string is untouched (`Titl` / `TitleX` / `Title` / `Intro\n\nTitle` / `T`).
+
+| proof | reading |
+| --- | --- |
+| instrument red (`--units-only`, against a transcription of the shipped instrument) | **`5 FAIL · 2 PASS`**, exit 1 — including the measured class: a throw that **ESCAPED** the listener read as a PASS |
+| instrument green (same grain) | **`7 PASS · 0 FAIL`**, exit 0 |
+| the leg twice on identical bytes | **`21 PASS · 0 FAIL`** each, identical row sets, exit 0 |
+| `gate.sh` + the sequence proof | `live-syntax-gate` `22`/`178.3 s`; `corpus-unit` `155`/`28.4 s` then the leg `22`/`188.4 s` — both `GATE: EVERY SELECTED LEG PASSED` |
+| the trio | `npm run typecheck` clean · `verify-bridge-capability-unit` **68/68** · `verify-battery-exit-unit` **13/13** |
+
+**LAYER (`RCA-12`):** the seven `--units-only` rows are **INSTRUMENT** (no app, no boot, no socket); the 13 claims are **APP/assembled**
+on the spawned app. **Nothing here is a node-green.**
+
 ### ⟶ DONE `2026-12-24` — **THE MARKER RULE'S BARE-TEXT LIMB** (independent review `HB-1`): a Backspace on a NEW document — the operator's first characters are a **BARE TEXT CHILD** of the surface — was **SWALLOWED** (cancel the key, delete nothing); and the **TWO POSITIVE CONTROLS** the six DR-8 rows lacked (`HB-2`) **red-first, then green**
 
 **STATUS `2026-12-24` — `FIXED · THE LEG READS 14 PASS · 0 FAIL (APP/assembled)`.** Two High findings from the independent review of the DR-8 unit, both about the

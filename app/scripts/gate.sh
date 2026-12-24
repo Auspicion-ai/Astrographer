@@ -13,8 +13,10 @@
 #
 # TIMEOUTS — WHERE THEY LIVE (this table is the contract, and the DEFAULT is 900 s):
 #   default 900 · check 1800 (five suites + two Electron halves) · rich 1500 · display/gnosis 1200 · panes/auth/event/
-#   cascade-persist/template/engine-lifecycle/release 600 · typecheck/paths/corpus-unit 300 · gnosis-unit 900 ·
-#   battery-exit/bridge-capability-unit 120.
+#   cascade-persist/template/engine-lifecycle/release/live-syntax-gate 600 · typecheck/paths/corpus-unit 300 ·
+#   gnosis-unit 900 · battery-exit/bridge-capability-unit 120.
+#   `live-syntax-gate` is 600 rather than the 900 default because its measured wall clock is ~65–215 s (an app boot plus two
+#   real CDP presses and two key sequences), so 600 is a bound with room for a slow box and no room for a wedged one.
 #   Override one leg with `GATE_TIMEOUT_<LEG>=…` (e.g. `GATE_TIMEOUT_CHECK=2400`).
 #
 # USAGE
@@ -44,7 +46,7 @@ leg_timeout() {
     display-1|display-2|display) printf '1200' ;;
     gnosis) printf '1200' ;;
     typecheck|paths|corpus-unit) printf '300' ;;
-    panes|auth|event|cascade-persist|template|engine-lifecycle|release) printf '600' ;;
+    panes|auth|event|cascade-persist|template|engine-lifecycle|release|live-syntax-gate) printf '600' ;;
     *) printf '900' ;;
   esac
 }
@@ -108,6 +110,10 @@ if want display; then
   run display-2 /tmp/opencode/verify-display-state yes npm run verify:display
 fi
 want rich && run rich /tmp/opencode/verify-rich-caret yes npm run verify:rich
+# THE DR-8 RULE-PAIR LEG (14 APP/assembled rows, `3756a52`): its rows are green, so its line lands here — `docs/L2/batteries/
+# interface.md` §P1's sequencing rule (`F-08`). The profile argument is the leg's REAL boot path (`scripts/verify-live-syntax-gate.mjs`
+# wipes and boots `/tmp/opencode/verify-live-syntax-gate`), because `battery-run.mjs` kills by `--profile` and a wrong string kills nothing.
+want live-syntax-gate && run live-syntax-gate /tmp/opencode/verify-live-syntax-gate yes npm run verify:live-syntax-gate
 want gnosis && run gnosis - yes npm run verify:gnosis
 want template && run template - yes npm run verify:template
 want engine-lifecycle && run engine-lifecycle profile-engine yes npm run verify:engine-lifecycle
