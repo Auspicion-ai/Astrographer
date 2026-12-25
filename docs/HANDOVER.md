@@ -1,4 +1,381 @@
+## HANDOVER 2026-12-25 — foundation 0.5.0 → 0.7.0, the live-markdown rules shipped, and the bridge's first unit
+
+**This section sits at the TOP of this file, above its `# Handover — Astrographer UI Overhaul (Wave 2)` title line.
+Everything beneath it is the filed record, KEPT VERBATIM (`RCA-8(c)`, annotate-beside): no earlier section has been rewritten
+by this pass, and every reading in them stays the reading its own pass took.**
+
+**THE SESSION:** `2026-12-22` → `2026-12-25` (the sixteen commits below are dated `2026-12-23`/`2026-12-24`; this
+handover is written `2026-12-25`). **HEAD `aa4d631`**, **tree CLEAN** (`git status --porcelain` empty at the time of writing),
+**16 commits over `3d50e38..HEAD`**.
+
+---
+
+### 1. THE LAYER LEDGER, FIRST (`RCA-12`), so nothing below is over-read
+
+Three layers appear in this session and they are NOT interchangeable. A green in one is never a green in another:
+
+| layer | what it actually is | this session's readings |
+| --- | --- | --- |
+| **ENVELOPE-CLASS** | one half of a **built artifact** driven as a function source through `new Function`, against a fake `ctx`/`document`/`window`/`NodeFilter` — no layout, no CSS, no real selection, no browser `execCommand`, no undo stack | Unit 0: `app/scripts/verify-editor-defects-unit.mjs` → **42 checks, 42 PASS**, 40 distinct row ids (`a3`/`a4` each emit a second) |
+| **BRIDGE-PURE** | a **pure function** in node against the guide's published worked vector — no boot, no host, no renderer, no engine, no socket (`transport:'none'`, `dom:'none'`, `guard:'none'`) | the **68** `SB-CAP-*` rows (69 under `battery-run`, which counts its own `BATTERY-EXIT` line) |
+| **APP / ASSEMBLED** | the deployed Electron app this repo builds, real CDP presses, the model read back over HTTP | every `gate.sh` leg; the `live-syntax-gate` rows; FR-29's `A4`/`A1`/`A5`; FR-31's trigger |
+
+**AND THE ONE SENTENCE THAT MATTERS MOST:** **the `0.7.0` double gate FAILED BOTH RUNS** (`GATE: FAILED — display-1 display-2 rich`
+on run 1, `GATE: FAILED — display-1 display-2` on run 2). No part of this session is a "the assembled app works" claim. The two
+verdict lines and the finding behind them are §8.
+
+---
+
+### 2. THE DESIGN CORPUS WAS FROZEN (`3d50e38`) — before any implementation
+
+**What landed in that one commit** (29 paths, `4,495` insertions), and what each part is:
+
+| artifact | what it froze |
+| --- | --- |
+| `app/SPEC-markdown-live-syntax.md` (+481) | **§9** the first ruling set (`DR-1`…`DR-8`; `DR-9`'s marker-sheet owner is stated in `§10.5`), **§10** the FOUR research returns (`§10.1`–`§10.7`, incl. `§10.2` DR-8 SUSPENDED, `§10.3` DR-2's site, `§10.4` DR-5's two addenda, `§10.6` the accepted exceptions with their recheck triggers), and **§11.1`–`§11.12`** — the second and third ruling sets (`DR-2`'s site → the paint path; `DR-5`'s addendum → `'#'` alone is BLANK; `DR-8` → blocked on the foundation; `DR-12` the harness-placed selection; `DR-13` the new bounded leg; `DR-11` the reporting home; `DR-14` the `live` edge; `DR-15`/`DR-16` the two blank guards) **plus `§11.11` — THE REVIEWS' CORRECTIONS TO THE RULINGS' *BASES*** (the outcomes stand; three premises do not) |
+| `docs/L1/component-roster-markdown-live-syntax.md` (+180) | the four-component roster, the dependency waves, the ID prefixes (`MDL-`/`STG-`/`HED-`/`BAT-`), the cross-component facts the coordinator pinned |
+| the L2/L3 corpus | **19 pages, four components** — `markdown-editor`, `stage-surface`, `html-editor`, `batteries` — **8 L2** (`interface.md` + `integration-cases.md` each) and **11 L3** (`design.md`/`unit-tests.md`/`attack-surface.md`, with `html-editor` carrying two: no unit ⇒ no unit-test file) ⟨**CORRECTED HERE:** the landing commit's own headline says *"eleven design pages"*, and the session brief inherited it; **eleven is the L3 count** — the tree carries **19** pages in total, counted by `ls docs/L2/{batteries,html-editor,markdown-editor,stage-surface}/*.md docs/L3/{…}/*.md` at this head⟩ |
+| filed with the freeze | `FR-29` (`app/foundation-requests/FR-29-authored-handler-event-visibility.md`), `D-120`…`D-128` in `app/DEFECTS.md`, and the tracker rows |
+
+**Two independent adversarial reviews ran before the freeze, returned 53 findings, and ALL 53 are dispositioned.** The four
+fix passes landed component by component and are tabulated in the roster's *"Review fix passes `2026-12-22`"* section — the
+markdown component's **Blocker** (`MDL-INV-5` rewritten as **save → surgery → restore**, the "caret is free" premise withdrawn,
+`§11.11(a)`), the stage's **`reportReceipt()`** (its row *could not fail* before: it gained mutant `m8`), the html arm's `E-6'`
+grant (the allow-list does not move; the **guard** narrows), and the batteries component's row 8/row 9 re-aims plus its 37-row
+manifest. **No case id was renamed**; the only new ids are `MDL-UT-31`, `HED-IT-8`, `HED-IT-9`, `MDL-N21`.
+
+---
+
+### 3. THE FOUR FOUNDATION ADOPTIONS, IN ORDER — and the FR ledger each one moved
+
+Each adoption ran the **double gate twice** (run 1 on a wiped profile, run 2 `GATE_KEEP_PROFILE=1`), deployed from the
+**published package**, and recorded provenance. The figures below are the passes' own.
+
+| release | commit | what it actually bought this app | gate verdict |
+| --- | --- | --- | --- |
+| **`0.5.0`** | `a591520` | **FR-FOUNDATION-01's authenticated service handle** lands. **This app consumes NONE of it** — the tree delta is the README alone (published-vs-tree-HEAD `dist/` byte-identical), while the RELEASE delta `0.4.3 → 0.5.0` is **8 files / 2,662 lines** and was **NOT characterisable in that pass**. **`FR-30` filed** (`app/foundation-requests/FR-30-capability-control-contract.md`) — the capability/control contract a consumer needs is unpublished, so the production bridge is `BLOCKED-ON-UPSTREAM` | **FAILED on BOTH runs**: the two legs `0.4.3` last lost (`rich`, `template`) went GREEN, and the **two readings it could not explain were filed** — `D-130` (`P30-C2c` on both display legs) and `D-131` (the `auth` leg's fresh-profile red) |
+| **`0.5.1`** | `075bd06` | a **DOCUMENTATION-ONLY patch** — its tarball packs to the **same sha256** as the publish commit `0cb1bbf0` (tag `v0.5.1`), **zero differing files**, and `dist/` differs from `0.5.0` in **three files, one line each** (the inlined version string), `main.mjs` **57,512 lines in both, no line moved**. It closes **`FR-30` 5 of 6**: the new `docs/guides/capability-bridge.md` publishes the encoding, the control grammar, the key/rotation contract, the layered refusal set, script-not-module and `mode:'remote'`. **The sixth — ROTATION — is a RUNTIME gap, filed as `D-132`** | run 1 `FAILED — rich` (3,141 s), run 2 `FAILED — verify rich template` (3,043 s). **Both display legs 30/30 on BOTH runs** (`P30-C2c` did not appear — `D-130`'s clean-boot reading). `rich`'s five reds → `D-133` (**ours**); `template`'s 6 reds on run 2 → `D-94` reproducing |
+| **`0.6.0`** | `2548c8d` | a feature minor whose tarball **CLOSES `FR-29`** (authored handlers see their DOM event — **form R1**, event pass-through, so **`D-126` is FIXED UPSTREAM**; **R2's `when` slot did NOT land**, so `FR-29`'s row `A3` is N/A by contract) and **`FR-31`** (the rotation trigger — **branch (a), the OPERATOR path**, so **`D-132` is FIXED UPSTREAM**). **`FR-30`'s sixth is PARTIAL** (rotation implemented but published on `services.md:195-197`, **not** on `capability-bridge.md` §6.3, which is byte-identical to `0.5.1`). **`FR-25` was OVER-CLAIMED by the shipped artifact and corrected one commit later upstream** (`CH-362`'s README: *"FR-25's target-resolution half remains open"*) — the correction is a README, not a code change | **18 legs, 17 GREEN IN BOTH** (`1923 s` / `1650 s`), `verify` **893/893**. The one red in both runs was **our own instrument** — fixed in that same commit (`D-133`'s settle predicate) |
+| **`0.7.0`** | `b4d6860` (pin) + `aa4d631` (adoption) | the **Astral–Firmament parity set** (Stages A–G, two new `.d.ts`, one new guide `astral-parity.md`), tarball **byte-identical** to the foundation tree at HEAD `dfb74898` (zero differing files, 30 entries, 1,843,818 B). **`FR-30`'s sixth deliverable is STILL ABSENT and `FR-31`'s two stale strings SURVIVE — three releases old** (§11). **ADOPTED WITH A FINDING — `D-136`, HIGH, upstream** (§8) | **20 legs** (the `0.6.0` run's 18 **plus** `bridge-capability-unit` and `live-syntax-gate`), run 1 `2,681 s`, run 2 `1,762 s`; **BOTH FAILED**, on `D-136` |
+
+**The acceptances this session actually DROVE** (never a pass bought by a park): `FR-29`'s **`A4` GREEN** on the assembled app
+(the value at `args[0]`, the frozen view LAST with `type:"input"`, read at the call frame); **`A1` and `A5` were PARKED and are
+now RUN — GREEN** — the moment the DR-8 authored defs landed (`A1.1`/`A1.2` of the live-syntax leg: the def reads
+`event.key` and its `preventDefault()` cancels Chromium's block merge; `A5`: `window.getSelection` injected to throw for exactly
+one press, `reached:1`, the renderer alive, a second press still firing the rule); `FR-31`'s trigger **DRIVEN and REFUSED** on
+the assembled app — it answers `{"status":"refused","reason":"capability-control-unavailable"}` because no service here declares
+`auth:'host-capability'`, so **`B1`–`B3` are PARKED with that trigger, never passed**.
+
+---
+
+### 4. UNIT 0 — the three host defects, red-first, ENVELOPE-CLASS (`a591520`, `98508ca`)
+
+The corpus owed these before the live arm, and they are **defects, not design changes**:
+
+- **`D-117`** — the markdown blank guard **refused and then painted nothing**, leaving a blank surface over a live model. Fixed
+  as: **refuse AND repaint AND log**, with the guard **named** (`blank-over-content`), **marker-blind**
+  (`isBlankDocument`: trim → strip `MARKER_RUN` → trim), and scoped to the **rendered-DOM door only** (DR-15, `§11.8`): the
+  source arm and the tool door may still empty a document.
+- **`D-127`** — the `ctrl+b`/`ctrl+i` chord **discarded `execCommand`'s return** (a `false` **or a throw** is now the same named
+  no-op, `chord-noop key=<b|i>`, never the body) and **re-used the pre-command caret offset after the re-render**. Fixed by
+  reading collapsed-ness *before* the command and re-basing the caret **in model space** through the new
+  **`modelCaretOf`**.
+- **`D-128`'s MARKDOWN HALF** — the surface map was a bare `{}`, so `documentId:'__proto__'` poisoned it. Fixed with
+  **`Object.create(null)`** in **both** markdown halves (`index.ts:699`, `:769`). **The HTML HALF IS STILL OPEN and is the
+  `html-editor` component's `HED-U2`** (`provident-editor-html/index.ts:319`, `:389`) — see §10(e).
+
+**Leg:** `node app/scripts/verify-editor-defects-unit.mjs` → **42 checks, 42 PASS, `ALL CHECKS PASSED`, exit 0**. **The red set is
+recorded as two runs** (`RCA-1`): **`14 failing of 22`** authored **before any byte changed**, then **`12 failing of 42`** — the
+twenty new checks being the adversarial review's findings made falsifiable *against round 1's implementation*, which the review
+had found wrong in two ways. **Provenance caveat, stated as the row states it:** neither red log survives in `/tmp/opencode`, so
+both red figures are the dispatch's recorded readings, quoted and not re-taken; the **green** was re-read at this head.
+
+**One defect was FILED, not fixed, by this unit's own adversarial pass:** **`D-129`** (MEDIUM, host-side) — the serializer
+**never decodes entities**, so a blank rendered read carrying `&nbsp;` is applied over a live model and any `&`/`<`/`>` in
+ordinary text is corrupted on its first round trip. **STILL OPEN.**
+
+---
+
+### 5. DR-8's TWO RULES SHIPPED (`3756a52`, then `d12d9c8`) — as AUTHORED DEFS, not a listener
+
+`FR-29` in `0.6.0` unblocked `SPEC §11.3`, and the unit that landed is exactly the ruled scope: **no** marker
+renderer/serializer, **no** `live` member, **no** bridge, **no raw listener**.
+
+| what | where |
+| --- | --- |
+| the authored defs | `provident-stage`'s `editor-md-surface`: `editor-md-set`/`input`, **`editor-md-marker-backspace`/`keydown`**, and **`editor-md-composition` bound TWICE** (`compositionstart` + `compositionend`) — **three defs for two rules**, because a def binds exactly ONE event name and the DOM delivers a composition as a PAIR |
+| the bodies | `provident-editor-markdown`'s two new actions plus the `input` gate and the paint-path guard; manifests **additive** — module `1.1.1` → **`1.2.0`**, stage `1.4.0` → **`1.5.0`** (no tool, no event, no payload member) |
+| the leg | `app/scripts/verify-live-syntax-gate.mjs` (`npm run verify:live-syntax-gate`), capability row `{transport:'http', dom:'cdp', guard:'child'}`, `stopApp` in `finally`, `exitWithVerdict` |
+
+**RED FIRST — 6 rows red, `FAILED: 6 check(s)`, exit 1, `67.0 s`** (`A1.1`, `R1a`, `R1b`, `A1.2`, `A5`, `R2`), **then GREEN three
+times** (`67.1 s` / `81.4 s` / `65.6 s`). Two corrections the cycle forced, both real: the **serializer joins blocks with TWO
+newlines** (the row's expectation was corrected against the measured model), and **the paint path needed the gate too** — a
+deferred `input` alone let the host's re-delivery write the pre-composition model over the IME's text.
+
+**THEN THE INDEPENDENT REVIEW'S TWO HIGHS (`d12d9c8`), red-first:**
+
+- **`HB-1` — the BARE-TEXT-NODE SWALLOW.** On a **new** document the operator's first characters are a **bare text child** of the
+  surface, not inside a block. Backspace there **cancelled the key and deleted nothing**. Filed as **`D-134`** (HIGH, host-side)
+  and fixed **mutate-then-cancel** (mutate first, cancel second) — the inverse of the rule's original order.
+- **`HB-2` — the MISSING POSITIVE CONTROLS.** The six DR-8 rows could all pass on a rule that never fired. Two positive controls
+  added (`HB-1a`/`HB-1b`, `HB-2a`/`HB-2b`), taking the leg's claim set to **14 checks**.
+
+**The real-OS-IME limb stays PARKED with its trigger** (`docs/pending.md`): the synthetic `CompositionEvent` pair is a **proxy**
+and is never a pass for it.
+
+**THE LEG IS IN THE GATE** (`a936601`): `gate.sh:116`, `want live-syntax-gate && run live-syntax-gate
+/tmp/opencode/verify-live-syntax-gate yes npm run verify:live-syntax-gate`, in the ASSEMBLED-APP block after `rich`, inside
+`leg_timeout`'s **`600`** group with the override **`GATE_TIMEOUT_LIVE_SYNTAX_GATE`** (the function's `tr 'a-z-' 'A-Z_'` rule, so
+`GATE_TIMEOUT_LIVE_SYNTAX` would set nothing). **The proofs:** the leg **twice by hand, `21 PASS · 0 FAIL` each, with a
+byte-identical row set**; `gate.sh live-syntax-gate` → `exit=0 passes=22 verdict=pass 178.3 s`; the sequence proof
+`gate.sh corpus-unit live-syntax-gate` → `155` then `22`, `GATE: EVERY SELECTED LEG PASSED`.
+
+⟨**CORRECTED HERE:** the session brief says *"21 rows + 7 instrument rows"*. The leg has **21 rows TOTAL**, of which **7 are
+INSTRUMENT** (the `--units-only` grain: fake clock, no boot, no socket), **13 are APP/assembled** claim rows, and **1 is the
+teardown row**; `battery-run` prints `passes=22` because it counts its own `BATTERY-EXIT` line.⟩
+
+---
+
+### 6. THE INSTRUMENTS — four of them, all OUR side, and what each one turned out to be
+
+| id | what it was | disposition at this head |
+| --- | --- | --- |
+| **`D-130`** | `P30-C2c` red on both display legs and both boots of `0.5.0`, its payload showing the paint receipt STANDING STILL (`22 → 22 → 22 → 22`). Two hypotheses filed, neither taken | **NOT REPRODUCED** (H1 refuted by a whole-bundle A/B and by three `innerWidth` samples; H2's strong form refuted with it). **The FIX is the row's own PRECONDITION:** it now samples `window.innerWidth` **before** its override and requires the window's own **`980`** — and a pre-applied override now FAILS the row naming `before:<reading>` instead of silently measuring no-op triggers. **That fix is what makes `D-136` a DEFECT rather than another instrument.** Stays OPEN / NOT REPRODUCED |
+| **`D-133`** | five record-save rows red on both `0.5.1` gate runs, starting from a settle timeout | **CAUSE WAS OURS** — the settle predicate. Fixed at **`d984fbc`**: **`rich` 235 PASS · 0 FAIL in BOTH runs** (`422.4 s` / `801.4 s`), `did not settle` **0** in both. **And the entry is RE-OPENED as `OPEN / TRIAGE — FLAKE, WALL-CLOCK-BOUND`** for the *durable-record* band: `0.7.0`'s run 1 red three `POL1` rows with `after:null`/`after:{}` — a **second signature** of the same band, kept open with its trigger |
+| **`D-135`** | the live-syntax leg's own **INPUT DELIVERY** was unsettled, so two consecutive runs of identical bytes red on **different** rows | **CLOSED `2026-12-24`** (`a936601`) by **porting the `F-2` discipline** from `verify-rich-caret.mjs`. Its own instrument grain: red **`5 FAIL · 2 PASS`**, green **`7 PASS`**. The rules are now the decision **`DECIDED: LEG-SETTLE-INSTRUMENT`** (`docs/decisions.md`, ACTIVE) |
+| **`D-131`** / **`D-94`** | `auth`'s fresh-profile red; `verify:template`'s `realm-timeout` **crash** (a transient refusal must be a graded FAIL, never a `TypeError`) | **`D-131` NOT REPRODUCED** (`21` checks green in **both** runs, exit 0; the filed `22` counts `battery-run`'s own row, so the gap is **7 = one boot half's block**) and it **stays OPEN**. ⟨**CORRECTED HERE:** the brief pairs these as *"not reproduced / upstream"*. **`D-94` is HOST-SIDE, not upstream** — our harness must grade a named FAIL where it now crashes — and it **REPRODUCED** on `0.5.1` run 2 (`template`, 6 red). It stays OPEN, owner = the `verify`-hygiene pass⟩ |
+
+**The `F-2` discipline, stated once because it is the session's most reusable rule:** a read may answer **UNREADABLE**
+(`{readable:false, reason}`) and **never** a `0`; a reading is accepted only when two **consecutive readable** reads **AGREE**
+across a quiet window whose bound is **earned by the leg's own clock and PRINTED**; the one announced re-dispatch is taken **only
+on an AFFIRMATIVE zero**, and the page must then have gained **exactly `text.length`** — a **doubled character FAILS**.
+
+---
+
+### 7. THE BRIDGE — its spec, its five rulings, and its FIRST unit (`ab53d7f`, `f98f209`, `006a953`)
+
+`docs/specs/unit-service-bridge-capability.md` is the contract, and it opens with **the architect's five rulings**, dated
+`2026-12-23`, which it applies and does not re-derive:
+
+1. **`D-1` — the HOST SPAWNS THE BRIDGE** (`mode:'local'`); the bridge spawns/attaches the engine and holds the captured
+   credential **INSIDE ITSELF**. `capture` therefore leaves this app's service declaration entirely — which also removes the
+   `D-116` trap, by read rather than by hope.
+2. **`D-2` — the fd3/fd4 CONTROL CHANNEL the host owns on a spawned service** (local spawn ⇒ fd3/fd4; the loopback-socket arm is
+   `mode:'remote'` and is out by ruling — though `0.5.1` later **documented** that arm as admissible, so this is the **chosen**
+   arm, not the only one).
+3. **`D-3` — the DIRECT SPAWN is RETIRED when the bridge lands**; one form, one path to test, with §10.1's four preconditions.
+4. **`D-4` — the IDENTITY TRIPLE** (`audience`, `scope`, `keyIdRef` — placeholder until the panel is exercised): identity strings
+   compared for equality only, and changing any one changes the policy digest and forces operator re-approval.
+5. **`D-5` — the allowlist is EXACTLY the modules that call the engine today** — `astrographer-gnosis` and
+   `astrographer-retrieval` — **and nothing else** (re-taken this pass: nine `request(` sites + one `state()` in gnosis, one
+   `request(` in retrieval, **zero** in the other seven; the two names are already in the host's required ascending order).
+
+**UNIT 1 SHIPPED — `app/scripts/bridge-capability.mjs`, ONE TOTAL PURE FUNCTION** (`verifyCapability`, plus `canonicalJson`
+and `CAPABILITY_BOUNDS`), driven by `app/scripts/verify-bridge-capability-unit.mjs` against the guide's **published worked
+vector**.
+
+| reading | value |
+| --- | --- |
+| the vector | a **541-byte** token; the page's own figures **`541 / 51 / 402 / 86`**; policy digest `sha256 = 26e4f6b2fe14ead412790b5554ca152490b457adae6f835e686b80ab0475229e` |
+| red-first, twice | **57 failing rows against an absent module** on the pass's 65-row set (`f98f209`), then — re-measured on the FINAL row set by pointing the loader at a nonexistent file — **`62 FAIL · 6 PASS`**, the six greens being the pure literals that need no module |
+| green | **68/68, exit 0**; **69** under `battery-run` (its own `BATTERY-EXIT` line, `BAT-N5`) |
+| the three late rows, MUTATION-PROVEN not asserted | `SB-CAP-15k/15l/15m` (§4.2's **step 10**: the two lifetime arms) were authored **after** the first green, so the verifier was mutated three times — **A** accept a TTL over the maximum → `15k` FAILS; **B** accept `exp <= iat` → `15l` FAILS; **C** treat exactly `300 000 ms` as over → `15m` FAILS and **16 rows collapse with it**. Restored **byte-for-byte** (sha256 `3b6a4a86…ece3e`, identical before and after; the restored run is 68/68) |
+| the ONE deliberate non-strictness, PINNED | **`PAD-BITS-ACCEPTED`** (§4.6): `SB-CAP-20` builds a **different 541-byte token** with only its **pad nibble** moved — an 86-character segment decoding to the **same 64 signature bytes** — and asserts it **verifies**. The rule: a verifier **stricter than the issuer** would refuse a capability the host can legitimately mint |
+| the detector this unit added | **`transportViolation`** (`lib.mjs:482-503`, `MD-5`): a leg's declaration is compared with what the leg **REPORTED**, so `transport:'none'` with a spawned child / a live CDP session / any `evaluate` > 0 is a violation — and `stdio`/`http` with **no** child is the same lie from the other side. Its own arms are driven with fabricated facts (`verify-battery-exit-unit`, red **`6 FAIL · 7 PASS`** against an absent export → green **`13 PASS`**). `bridge-capability-unit` is the only caller; the `stdio`/`http` arms are **unwired** |
+| in the gate | **YES** — `bridge-capability-unit` is a gate leg (`006a953`), with the proofs quoted (`passes=69`, and `gate.sh paths corpus-unit bridge-capability-unit gnosis-unit` in sequence) |
+
+**WHAT 68/68 DOES NOT PROVE, stated per row (`RCA-12`):** that a **host spawns a bridge**; that the **control channel delivers a
+ring**; that a **policy is approved**; that two modules **share one runtime**; that the window's session **reaches the revocation
+path**; or that the **engine leg works**. `SB-A-*` (@host/ASSEMBLED-HOST), `SB-L-*` (APP/LIVE) and **`SB-U-*` (the bridge's own
+answers) are unbuilt/unrun** — and per `RCA-11` the live leg is this unit's **pre-DONE gate, not a parked row**.
+
+---
+
+### 8. `D-136` — THE OPEN FINDING: `0.7.0`'s device-metrics CLEAR no longer restores the window's own `980`
+
+**The reading, from the row's own payload:**
+
+```
+{ own: 980, before: 980, during: 1000, after: 1000, widened: 1000 }   turns { 22, 22, 22, 22 }
+```
+
+**The PRECONDITION PASSES (`before:980` — a clean boot the row can test on), the override lands (`during:1000`), and the CLEAR
+DOES NOT RESTORE THE WIDTH (`after:1000`)** — so the paint receipt never advances and `P30-C2c` is RED on **4 boots of 4**
+across **both** gate runs. **The precondition limb is what makes this a DEFECT and not an instrument** (`D-130`'s fix is what
+bought it), and **`0.6.0` and `0.5.1` were 30/30 on the same leg**. The in-leg control `P30-C2` (the operator's own zone write)
+is **GREEN on all four boots** with `18 → 19 → 20 → 21`, and the finding reproduced **fast** (`77.5 s`), so it is **not** the
+slow-leg band.
+
+**TWO SEPARATING READINGS ARE NAMED AND NOT TAKEN** (the ACTIVE row in `docs/next-steps.md` carries both, with their costs and
+their rules):
+
+| arm | what it decides | cost |
+| --- | --- | --- |
+| **(a) the whole-`dist` A/B** | `0.6.0`'s `dist/{main,renderer}` over **this app's own unmodified** `runtime/{modules,bin,types}`, then boot **the same** `npm run verify:display` and read `P30-C2c`. **Green → the release half owns the clear** (`D-136` stands as filed); **red → the failure is a function of the composed tree** and the entry needs a second owner | one boot, ~90–130 s |
+| **(b) the clear path, DIFFED** | the `file:line` in `0.7.0`'s `dist/main/main.mjs` that restores the window's own width after `Emulation.clearDeviceMetricsOverride`, read in **both** bundles and the two hunks compared | no boot at all — a diff read |
+
+**Rules for whoever takes it** (recorded, not paraphrase): both halves move in (a) — `D-130`'s arm-(I) shape — and the module set
+is proven untouched by sha256 before, during and after; **`P30-C2c` is not edited in either arm**; **nothing here is a package
+patch** — a result implicating the release is handed off, never fixed in `node_modules/`; and **the A/B alone does not close the
+entry** — a green arm (a) is what lets it be handed off as *the release's*, a red one re-homes it to this repo.
+
+---
+
+### 9. THE CITATION SHIFT IS A **STEP FUNCTION**, NEVER A CONSTANT — read every address again
+
+`0.7.0` moved **every `main.mjs` citation** in this repo, and it moved them by **two amounts**:
+
+| citation | `0.6.0` | `0.7.0` | shift |
+| --- | --- | --- | --- |
+| `D-116`'s `capture.mode` guard / refusal | `:39902` / `:39903` | **`:40356` / `:40357`** | **+454** |
+| `D-104`'s `createStopThenExit` / `stopAllServices` | `:42064` / `:41407` | **`:42518`** / **`:41861`** | **+454 / +454** |
+| `D-113`'s `IPC_SERVICE_STATUS` handler | `:57596` | **`:59293`** | **+1697** |
+| `D-104`'s `stopServicesThenExit(0)` `end`/`error` | `:57936` / `:57941` | **`:59633` / `:59638`** | **+1697** |
+
+**`+454` covers everything BEFORE the release's insertion point; `+1697` covers everything AFTER it.** That is the whole structure
+and the reason the shift cannot be extrapolated: **an insertion shifts one address by the size of the block below it and another
+by the size of the block above it**, so **a `+454` may never be added to a `:59293`**, and **the row id, never the line, is the
+authority**. Every address quoted in the `0.7.0` record was **read against the installed tree**; none was derived.
+
+**The renderer moved ONCE:** a single **`+299`-line insertion at `renderer.js:19673`** (the shared astral contract block), the
+release's **only** renderer change. `main.mjs` is the release: **`+2,005 / −308`** (58,045 → **59,742** lines).
+
+⟨**CORRECTED HERE:** the session brief describes the release as inserting *"one `+403` block in `main.mjs`"*. **No `+403` figure
+exists in the record**, and the arithmetic does not support a single block that size: the two shifts differ by **1,243** lines
+(`1697 − 454`), and the record says only that `+454` is *"everything before the parity block's insertion point"* and `+1697`
+*"everything after it"* — i.e. **at least two insertion points**, with the `+454` **not decomposed** by the release pass. Use the
+two shift amounts; do not mint a block size.⟩
+
+---
+
+### 10. WHAT IS OWED, EXPLICITLY — six items, in the order a fresh session should weigh them
+
+**(a) NO INDEPENDENT REVIEW ON THE LAST SEVERAL COMMITS.** `RCA-3` (the adversarial pass) and item-10d (the documentation review)
+are owed. **Exactly which commits SAY SO, verified against `git log` at this head** — the brief's list is corrected here:
+
+| commit | what the record says |
+| --- | --- |
+| `f98f209` (bridge Unit 1, code) | **"NO INDEPENDENT REVIEW RAN FOR THIS PASS"** — the adversarial pass and the doc review are still owed |
+| `d984fbc` (`D-133`'s instrument fix) | **"NO INDEPENDENT REVIEW RAN on this pass"** — one implementer's own red→green→double-gate, *"recorded as the gap it is"* (`app/DEFECTS.md` `D-133`) |
+| `aa4d631` (`D-136` / `0.7.0` adoption) | **"NO INDEPENDENT REVIEW RAN on this pass"** — the same three missing roles, named |
+| `3756a52` (DR-8 ships) | **HAS an independent review** — *"an independent pass, not the author"*, which re-took the readings and fixed eight doc/row defects, including `R1a` passing on an observation the review never produced |
+| `d12d9c8` (the three Highs) | **IS that review's output** — `HB-1`/`HB-2`/bridge-corpus, fixed red-first |
+| `006a953`, `a936601` | silent either way — the bridge gate line and the `D-135` close; they inherit `f98f209`'s gap |
+
+So the review debt is **three commits** (`f98f209`, `d984fbc`, `aa4d631`) plus the two that say nothing — **not** the six the brief
+names. ⟨**CORRECTED HERE**, and corrected rather than dropped: the point the brief was making — no review has run on the tail of
+this session — **stands**; its citation list does not.⟩
+
+**(b) `D-136`'s A/B** — §8's two arms, untaken. It is also the only thing that can turn a HIGH upstream finding into a handoff
+item or into ours.
+
+**(c) TWO HOST FINDINGS NAMED BUT NOT YET FIXED** — both read out of the SHIPPED bytes of the DR-8 unit, both filed here as
+**`D-137`/`D-138`** in `app/DEFECTS.md` by this pass, both still owed a red-first fix:
+
+- **`D-137` (`MD-1`) — an agent write inside a composition answers `applied` and is DISCARDED.** The agent-edit mirror
+  (`modules/provident-editor-markdown/index.ts:1111-1123`, `ctx.events.on(OWN_CHANGED, …)`) adopts the crossing write into
+  `surfaces[id]` **unconditionally — no `composing` gate** — while `editor-md-set` (`:1133`) and the paint path (`:1058`) *are*
+  gated, so the operator's DOM is left to the IME and the tool still answered `applied`. At `compositionend` (`:1226-1238`) the
+  action applies **the DOM text wholesale**, overwriting the agent's text. **The answer over-claims; the write is lost.**
+- **`D-138` (`MD-2`) — the 8 s composition bound lapses on ELAPSED TIME, not on SILENCE.**
+  `COMPOSING_BOUND_MS = 8000` (`:923`) is a single `setTimeout` armed by `setComposing(true)` (`:931-937`); it is **not** re-armed
+  by further `compositionstart`-window activity, so a genuinely slow composition — an operator typing a long IME run — has its
+  gate **re-opened mid-flight** and the transform starts firing inside the ruled window.
+
+**(d) BRIDGE UNIT 2** — the **fd3/fd4 control channel** (`D-2`, the bridge side of the documented protocol: read fd3, write fd4,
+handshake, ack in `seq` order, accept a fresh snapshot on every restart) and the **engine leg** (§5: the captured credential held
+and never surfaced, readiness on both ends, bounded waits, the engine's `401` and the down arms). Those are the **`SB-U-*` rows**,
+unbuilt; the frame grammar is only partly documented (§7 OQ-2), which is part of the unit's cost.
+
+**(e) `D-128`'s HTML HALF — `HED-U2` — and its door row `HED-IT-8`.** The html arm's map is still a bare `{}` at
+`provident-editor-html/index.ts:319`/`:389`, and it is reachable from that arm's **highest-reach door** (the agent's
+`editor_html_set`). `HED-IT-8`'s three door-observable clauses (a poisoned write then a read of an unset id answers the **empty
+record**; `__proto__` answers only what that arm stored; `constructor`/`toString` do not answer as documents) are written and
+**not implemented**. `HED-U1` (the DR-16 blank-guard narrowing) sits beside it, same state.
+
+**(f) A minor, recorded because it is invisible otherwise:** the repo's `npm test` (vitest, **144** `tests/*.test.ts` files at this
+head) is **not** a gate leg, and **no test in `tests/` references `provident-editor-markdown`** — so this session's module edits
+are graded **only** by their own legs (Unit 0's envelope-class leg, the live-syntax leg, `verify:rich`). The trio's first leg is
+therefore neither quoted nor applicable to those bytes; **`typecheck` and the `check` chain (1,158 passes, exit 0) ran inside
+every gate and are green.**
+
+---
+
+### 11. THE TWO STALE UPSTREAM STRINGS — now THREE RELEASES OLD, and neither is ours to fix
+
+Both survive in the **installed `0.7.0`** and are recorded, not adjudicated (`FR-31` §8):
+
+1. **`docs/guides/services.md:196` — *"Both writes are admin-gated in main and there is no MCP tool for them."*** The panel section
+   three lines above it names **three** actions — *Approve capability*, *Provision control key*, **and `Rotate capability key`,
+   which `0.6.0` added**. *"Both writes"* is stale on its face.
+2. **`dist/main/main.mjs:59370` — `"the action is approve or provision-control-key"`.** The same handler now accepts
+   `rotate-capability-key`. **A refusal message that names the action set is a contract statement**, and this one is off by one
+   member.
+
+**Why this matters beyond tidiness:** `FR-30`'s sixth deliverable is *"a rotation effective on the next request"*, and the one page
+that publishes the rotation **contract** (`capability-bridge.md` §6.3) is **byte-identical to `0.5.1`** — zero hits for
+`trigger`/`cadence`/`interval`. So the runtime half landed in `0.6.0` and the **documentation** half never did, which is exactly
+the shape `FR-30` was filed to close.
+
+---
+
+### 12. THE CONCURRENT-WRITER FACT, recorded because it touches the measured artifact
+
+**Another session committed `b4d6860`** (*"Pin provident-electron 0.7.0 for the Provident-Node 0.7.0 oracle capture"*,
+`2026-12-24 18:24:24 -0500`) — the **same one-line pin** (`app/package.json`) — **during this session's load wait and before
+either gate run**. **So BOTH gates measured the intended pin**, and no reading in this session straddles two dependency lines. The
+tree was clean at commit time, and this pass neither amended nor reverted that commit.
+
+**And two absences this session recorded were TRUE WHEN MEASURED and closed within eight minutes, mid-pass:** the **`v0.7.0`
+tag** (cut `18:19:10 -0500`, pointing at `dfb74898`) and — in **the foundation's own repo**, not this one — the publication
+record **`strata/records/082-070-publication.md`**
+(`798f1597`, `CH-381`, `18:26:43 -0500`) — whose figures agree with this side's (30 files, 1,843,818 B, `gitHead` `dfb74898`).
+**Neither is a defect and neither is a contradiction: they are a reading with a timestamp, and the timestamp is what makes it
+honest.**
+
+---
+
+### 13. DOCUMENTATION-STALENESS REVIEW (`AGENTS.md` items 2/3/6, done in THIS pass, against the tree at `aa4d631`)
+
+**What this pass reconciled, in the same commit as this section:**
+
+| tracker | what was reconciled |
+| --- | --- |
+| `docs/HANDOVER.md` | this section — the session's only handoff for a session that had none (`docs/HANDOFF.md` is the *upstream* handoff, not this one) |
+| `docs/next-steps.md` | re-read against the tree: the `0.7.0` DONE row and its failure table, the `D-136` ACTIVE separation row, the `MD-3`/`MD-4`/`MD-5` DONE rows, the DR-8 unit and its `HB-1`/`HB-2` follow-up, the bridge Unit 1 row, Unit 0, and the three earlier adoptions. **No status was rewritten** — every row already read `DONE`/`SHIPPED`/`ACTIVE` as the tree has it; the only edit is a **one-line pointer** at the file's head to this section |
+| `docs/pending.md` | the `0.7.0` adoption entry (`"this file gains no park"` — the pass's reds are a defect and a known band, not parks); the **real-OS-IME** park with its trigger; the `LIVE-SYNTAX-COMPOSITION-GATE` entry now `SHIPPED` with **one park left**; `DR-15`'s *"a document cannot be emptied from the rendered arm"* named limitation, whose trigger is **still unfired** |
+| `app/DEFECTS.md` | every status checked against the code: `D-117`/`D-127` FIXED; **`D-128` PART FIXED with the html half named `HED-U2`**; `D-129`/`D-123`/`D-125` OPEN (the last two now record that the live-syntax leg **sends no pointer event**, so limb (a) is out of that unit's scope); `D-130` NOT REPRODUCED **with its precondition fix landing**; `D-131` OPEN / not reproduced; `D-132`/`D-126` FIXED UPSTREAM **and** ADOPTED; `D-133` CLOSED for the record-save rows **and re-opened for the durable band**; `D-134` FIXED (`HB-1`); `D-135` CLOSED; `D-136` filed HIGH; **`D-137`/`D-138` filed by this pass** (§10c). **One stale CURRENT-state claim was corrected annotate-beside, not rewritten:** `D-126`'s adoption cell still read *"A1/A2/A5 remain UNRUN; A1/A5 are PARKED"* — true on the day it was written, **false at this head**, where `A1` and `A5` are **RUN — GREEN** on the assembled app (`next-steps.md`'s `MD-3` rows, `FR-29` §8.3's `2026-12-24` discharge). A dated note now sits beside it, and the as-filed sentence is kept |
+| `docs/L1/component-roster-markdown-live-syntax.md` | the **fix-pass table** gained the missing implementation row for the **DR-8 unit** (`3756a52` + `d12d9c8`), with its rows and its APP/assembled layer, **and Unit 0's cell was corrected**: it read *"LANDED, ENVELOPE-CLASS, UNCOMMITTED"*, which was true when the item-10d review wrote it and is false at this head (Unit 0 landed in `a591520`/`98508ca`). The **bridge** is deliberately **not** added to that table: it is not one of the roster's four components, its contract is `docs/specs/unit-service-bridge-capability.md`, and its progress lives in `docs/next-steps.md` |
+| `app/README.md` | the deployed-release line reads **`0.7.0`** with the pack's sha256, 30 entries, 1,843,818 B, `runtime/main/main.mjs:34274` — **and says the adoption is NOT clean** and that both gate runs FAILED. No change needed; verified, not assumed |
+| `docs/decisions.md` / `docs/HANDOFF.md` | `DECIDED: LEG-SETTLE-INSTRUMENT` (ACTIVE) is the session's one new decision row; the `0.7.0` block adds **no** decision (a HIGH upstream finding is not a ruling). `docs/HANDOFF.md` carries the package-defect entries; **`D-136` is the one open upstream item** and is already in it |
+
+**What remains stale BY DESIGN, and is not a finding (`RCA-8(c)`, annotate-beside):** every superseded figure in this file and in the
+trackers is **kept beside** its correction rather than deleted — the `0.4.3`-era `P30-C2c` message text, the as-filed `D-126` and
+`D-130` sentences, the `639.1 s` `rich` reading that was superseded by `235 PASS · 0 FAIL`, the `221 PASS · 5 FAIL` third reading,
+the `0.5.0` *"consumes NONE of it"* framing, and the `6 rows` count the live-syntax leg had before `HB-1`/`HB-2` took it to 14.
+**Two standing traps still hold: RE-MEASURE HEAD BEFORE REPORTING, and NEVER "fix" a `measuredAt` to match a filing date.**
+
+---
+
+### 14. THE PICKUPS, IN ORDER
+
+1. **`D-136`'s A/B** — arm (b), the diff, costs no boot; then arm (a) if it is inconclusive. It decides whether `D-136` is the
+   release's or ours.
+2. **`D-137`/`D-138`** (the two composition findings) — red-first, in `provident-editor-markdown`, with the leg's unit grain as
+   their home (the `--units-only` rows already exist and are fake-clock, so they can red today).
+3. **Bridge unit 2** — the fd3/fd4 channel and the engine leg (`SB-U-*`).
+4. **`HED-U2` + `HED-U1`** — the html half of `D-128` and the DR-16 narrowing, with `HED-IT-8`/`HED-IT-9` as their rows.
+5. **The review debt** — `RCA-3` adversarial + item-10d on `f98f209`, `d984fbc`, `aa4d631`.
+6. **The two stale upstream strings** — `FR-31` §8 owns the record; **a handoff item, never a patch**.
+
+---
+
 # Handover — Astrographer UI Overhaul (Wave 2)
+
+**⟨EVERYTHING BELOW THIS LINE IS THE FILED RECORD, KEPT VERBATIM (`RCA-8(c)`, annotate-beside). It is the Wave-2/3 UI-overhaul
+handover chain and the `2026-10-04`/`2026-10-05` F2 store-adoption chain; **none of it describes the `2026-12-22 → 2026-12-25`
+session** — that session's handover is the section ABOVE this line, and its live trackers are `docs/next-steps.md`,
+`docs/pending.md`, `app/DEFECTS.md`, `docs/decisions.md` and `docs/HANDOFF.md`.⟩**
 
 
 **⟶ VOCABULARY NOTE `2026-11-15` (POINTER — the full note is at this file's foot):** unit `U-1a` moved the zone vocabulary to the foundation's (`top|bottom|left|right`, `[zone=]`, the pane `order` member becoming `index`). Every `header`/`footer` zone spelling and every `data-zone` carrier below is a PRE-RENAME reading; the accepted cost is `ZONE-RENAME-SILENTLY-RELOCATES-PERSISTED-PLACEMENTS` in `docs/defects.md`.
