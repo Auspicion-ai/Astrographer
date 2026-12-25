@@ -1,3 +1,100 @@
+## HUNDRED-AND-SIXTY-THIRD UPDATE — **`provident-electron@0.7.0` ADOPTED — AND THIS ADOPTION IS *NOT CLEAN*: the release is the Astral–Firmament parity set (Stages A–G, two new `.d.ts`, one new guide) whose tarball is **byte-identical** to the foundation tree at HEAD `dfb74898` (zero differing files, 30 entries, 1,843,818 B) and whose **double gate FAILED TWICE** — `display-1`/`display-2` on a **HIGH upstream regression, `D-136`** (`P30-C2c` red on **4/4 boots**: the device-metrics clear no longer restores the window's own `980`, so the paint receipt never advances, while the row's own precondition **PASSES** and the same leg was **30/30** on `0.6.0` and `0.5.1`), and `rich` on run 1 alone on the **slow-leg band's second shape** (`D-133` annotation: a durable-record read returning `null`/`{}`); every `main.mjs` citation moved by **+454** or **+1697** and none by a constant; and **`FR-30`'s sixth deliverable is still ABSENT while `FR-31`'s two stale strings SURVIVE — three releases old** (2026-12-24)
+
+**THE PASS, IN ONE BREATH.** `provident-electron` **0.6.0 → 0.7.0**: `app/package.json:47` → **`^0.7.0`**, **installed `0.7.0`**, `npm run deploy` **from the published package**, the composed bundle reports **`0.7.0` at `app/runtime/main/main.mjs:34274`** (byte-identical to the installed `dist/main/main.mjs`), `npm run typecheck` **clean**, profile **reset**. **No module, test or script was authored by this pass** — the writes are the dependency line, the lock file and the documents this entry belongs to; nothing in `node_modules/provident-electron/` and nothing in `../Provident-Electron/` was touched (`AGENTS.md` item 7).
+
+| cheap leg | reading |
+| --- | --- |
+| Unit 0 (**ENVELOPE-CLASS** — fake hosts over the artifact halves, never the assembled app) | **42/42**, `[verify-editor-defects-unit] ALL CHECKS PASSED` |
+| `bridge-capability-unit` (**BRIDGE-PURE**) | **68/68** (`69` rows under `battery-run`, which adds its own `BATTERY-EXIT`) |
+| the harness's own rows | **13/13** |
+
+**THE PROVENANCE — BOTH SIDES, AND THE ONE THING THAT WAS NOT THERE YET.**
+
+| reading | value |
+| --- | --- |
+| the pack | **sha256 `7a66bc2c2036be84ffba561f40d1ea3f64779105fc0f7aa30393ec57d01070d4`**, **30 entries**, **1,843,818 B** |
+| published | **`2026-12-24T23:00:13.344Z`** |
+| the tree at HEAD **`dfb74898`**, packed | **the same sha256 — ZERO differing files.** Unlike `0.6.0` (where the post-publish README commit `CH-362` made the tree one commit ahead of the pack) and unlike `0.5.1` (zero deltas), this is **the clean case with no caveat and no delta to name** |
+| `dist/` | `dist/` **is** in this pack (30 entries against `0.6.0`'s 27); only a *tree* pack would miss it (gitignored), and this comparison was pack-to-pack |
+| the tag | **absent when this pass measured it, and PRESENT now** — `v0.7.0` was cut at **`18:19:10 -0500`** (23:19:10Z), i.e. **after** the publication and **during** this pass's load wait; it points at **`dfb74898`**, the same tree |
+| the record | **no `foundation-070-*` record exists and none was expected:** this release's records are numbered `070-…`–`082-…`, and `strata/records/082-070-publication.md` (commit **`798f1597`, `CH-381`, `18:26:43 -0500`**) is the publication record, landing **after** this pass measured. Its figures agree with this side's: **30 files, 1,843,818 B**, `gitHead` `dfb74898`, `time['0.7.0']` `2026-12-24T23:00:13.344Z` |
+
+**So two absences recorded by this pass were TRUE WHEN MEASURED AND ARE NOW CLOSED** — the tag was cut and the record written within eight minutes of the publication, mid-gate. **Neither is a defect and neither is a contradiction:** they are a reading with a timestamp, and the timestamp is what makes it honest.
+
+**THE `0.6.0 → 0.7.0` DIST DELTA — `main.mjs` is the release, and the renderer moved ONCE.**
+
+| file | delta | size |
+| --- | --- | --- |
+| `dist/main/main.mjs` | **+2,005 / −308** | 58,045 → **59,742** lines |
+| `dist/renderer/renderer.js` | **ONE insertion of +299 lines at `:19673`** (relocation after it) | 30,525 → **30,824** lines |
+| `dist/main/preload.cjs` | **+10** | 543 → 553 |
+| `dist/types/types.d.ts` | **+5** | 916 → 921 |
+| `dist/types/astral-contracts.d.ts` | **new** | **750** lines |
+| `dist/types/refusal.d.ts` | **new** | **91** lines |
+| `docs/guides/astral-parity.md` | **new** | **256** lines |
+| the other six guides | **BYTE-IDENTICAL** (`cmp`, this pass) | — |
+
+The renderer's single insertion is the **shared astral contract block** mirrored into the renderer bundle (`ASTRAL_PUBLIC_COOKIES`, `ASTRAL_SCOPED_SERVICE_SCOPES`, `ASTRAL_PROFILE_ENTRIES`, the bounds table) at **`renderer.js:19673`** — recorded here because it is the **only** renderer change in the release, and because `D-136`'s changed area is described by exactly this row and no more.
+
+**THE CITATIONS MOVED AGAIN, NON-UNIFORMLY — THREE ADDRESSES, TWO AMOUNTS, NO CONSTANT.**
+
+| citation | `0.6.0` | `0.7.0` | shift |
+| --- | --- | --- | --- |
+| `D-116`'s `capture.mode` guard / refusal | `:39902` / `:39903` | **`:40356` / `:40357`** | **+454** |
+| `D-113`'s `IPC_SERVICE_STATUS` handler | `:57596` | **`:59293`** | **+1697** |
+| `D-104`'s `stopServicesThenExit(0)` `end`/`error` | `:57936` / `:57941` | **`:59633` / `:59638`** | **+1697** |
+| `D-104`'s `createStopThenExit` / `stopAllServices` | `:42064` / `:41407` | **`:42518`** / **`:41861`** | **+454 / +454** |
+
+**TWO AMOUNTS FOR FIVE ADDRESSES, AND THAT IS STILL NO CONSTANT.** `+454` covers everything before the parity block's insertion point (`capture.mode`, `createStopThenExit`, `stopAllServices`); `+1697` covers everything after it (`IPC_SERVICE_STATUS`, `stopServicesThenExit`). **A release that inserts one block therefore shifts one address by the size of the block below it and another by the size of the block above it** — which is exactly why **a `+454` may not be added to a `:59293`**, and why the row id, never the line, is the authority. Every `file:line` quoted in this entry was read against the installed `0.7.0` tree; none was derived.
+
+**WHAT `0.7.0` IS — the Astral–Firmament parity union, published as CONTRACTS plus seven subsystems.** The new page (`docs/guides/astral-parity.md`) is the census, and its own §4 table is the state: **Stage A landed** (records, ports, bounds, cookie descriptors, refusal names, the eleventh `MainHalfCtx` door — `D-633`), **B** (the binary `content/` store with digest/CAS, the path jail, the atomic write, the file-access journal, reconstruction, the visibility gate, and the **sanitized public projection** — `D-634`/`D-635`), **C** (the scoped suite credential and the non-public **`pushGraph`** ingestion route — `D-636`/`D-637`), **D** (guest and public-viewer sessions, OIDC claim mapping, the two public cookies — `D-638`), **E** (signed bundles: Ed25519, the public-key trust store, quarantine — `D-639`), **F** (`BridgePort` landed, its mcp-surface injection is G's — `D-640`), **G** (exposure metadata and filtering, the admin registry over IPC dispatch, the public-host config and `tls-required` — `D-641`/`D-643`/`D-644`); **H is pending** (the parity rows and the guide's final reading). **One accepted parity break is written into the release, not discovered by us:** desktop Electron serves **no public HTTP origin** (`D-632`), so the public listener, `GET /<slug>`, TLS/ACME and the app/operator cookies are **exceptions with three rows in `ASTRAL_PARITY_MATRIX`** (`astral-parity.md:17-32`).
+
+**THE THREE THINGS THAT DID *NOT* MOVE, stated because each is a tracker row and a reader will look for it.**
+
+- **`FR-30`'s sixth deliverable is still ABSENT.** `capability-bridge.md` is **byte-identical** to `0.6.0`'s (352 lines, `cmp` clean), and it still names **no actor** for the rotation: zero hits for `Rotate capability key`, `trigger`, `cadence`. The trigger exists only on `services.md:195-197`, which is the operator's page.
+- **`FR-31`'s two stale strings SURVIVE — three releases old now** (`0.5.1`, `0.6.0`, `0.7.0`): the refusal text at **`main.mjs:59370`** still reads *"the action is approve or provision-control-key"* while three actions are accepted, and **`services.md:196`** still says *"Both writes"* of three.
+- **No downstream FR is named anywhere on the new page.** The only FR string in `astral-parity.md` is **`FR-PROVIDENT-ELECTRON-01`** (`:4`); `FR-25`…`FR-31` are not mentioned. **So no row in `app/foundation-requests/` closes on this release**, and §2a(xi) rules the additions `available` on their own merits.
+
+**One documentation staleness inside the frozen tarball, and it is the recurring shape:** `astral-parity.md:8` still reads *"**`0.7.0` is not released**"*, and `:254` still lists `0.7.0` as **pending** under Stage H. This is `0.5.1`'s README class exactly — **the guide is written for the tree and the tarball freezes it** — recorded as an observation, not a defect, and not ours to patch.
+
+**THE DOUBLE GATE — run 1 on a wiped profile, run 2 `GATE_KEEP_PROFILE=1` (verbatim summaries `/tmp/opencode/gate-070-summary{1,2}.txt`; per-leg logs `/tmp/opencode/gate-070-logs{1,2}/`). Both runs ENDED FAILED.**
+
+| leg | run 1 (**`2681 s`**) | run 2 (**`1762 s`**) |
+| --- | --- | --- |
+| battery-exit | **14** pass, exit 0 | **14**, exit 0 |
+| typecheck | 1, exit 0 (no verdict by design) | 1, exit 0 |
+| paths | **25** | **25** |
+| corpus-unit | **155** | **155** |
+| bridge-capability-unit | **69** | **69** |
+| gnosis-unit | **73** | **73** |
+| **verify** | **893 pass, exit 0 — GREEN** | **893 pass, exit 0 — GREEN** |
+| auth | **22** | **22** |
+| release | **45** | **45** |
+| cascade-persist | **11** | **11** |
+| event | **16** | **16** |
+| panes | **9** | **9** |
+| **display-1** | **28 pass, exit 1 — `P30-C2c` RED on both boots (`D-136`)**, 90.9 s | **28 pass, exit 1 — `P30-C2c` RED on both boots**, **77.5 s** |
+| **display-2** | **28 pass, exit 1 — `P30-C2c` RED on both boots**, 125.4 s | **28 pass, exit 1 — `P30-C2c` RED on both boots**, **77.5 s** |
+| **rich** | **232 pass, exit 1 — THREE `POL1` rows, all `after:null`/`after:{}`** (`D-133`'s second shape), **1167.4 s** | **235 pass, exit 0 — GREEN**, 414.6 s |
+| live-syntax-gate | **22** | **22** |
+| gnosis | **146** | **146** |
+| template | **15** | **15** |
+| engine-lifecycle | **16** | **16** |
+| check | **1158**, exit 0 (profile wiped) | **1158**, exit 0 (profile KEPT) |
+| **VERDICT** | **`GATE: FAILED — display-1 display-2 rich`** | **`GATE: FAILED — display-1 display-2`** |
+
+**Both verdict lines are failures, and that is this pass's headline, not a footnote.** *(The gate runs **20** legs at this head — the `0.6.0` run's 18 plus `bridge-capability-unit` and `live-syntax-gate`; the dispatch's "19" is the count before one of those two lines. The table is what the gate ran, and it is the authority.)*
+
+**`D-136` — THE REGRESSION (HIGH, upstream, and the pass's real finding).** `P30-C2c` fails **4 boots of 4** with `{own:980, before:980, during:1000, after:1000, widened:1000}` and turns `{settled:22, metrics:22, clear:22, synthetic:22}`. **The precondition PASSES** — `before:980` is the window's own width, read before the row applied its override — so the red is **the row working**, and what it reports is a real fact: **the device-metrics CLEAR no longer restores the viewport, and the paint receipt never advances.** On `0.6.0` the same leg was **30/30 in both runs** and on `0.5.1` likewise; it reproduced at **77.5 s** in run 2, so it is **not** the slow-leg correlate. The in-leg control is what makes it the release and not the box: `P30-C2` (the operator's own `view.commitZones`) is GREEN on all four boots and its payload shows the receipt moving **`18 → 19 → 20 → 21`**. **Two separating readings are named and NOT taken:** (a) `0.6.0`'s whole `dist/` over this app's own modules on the same box; (b) the `deviceMetrics` clear path's `file:line` in both bundles, diffed. Full entry: `app/DEFECTS.md` `D-136`; handoff: `docs/HANDOFF.md`.
+
+**THE `rich` BAND — a SECOND manifestation, recorded beside the settle-timeout shape.** Run 1 red three `POL1` rows **on the durable record read**, with `after:null` on two (`before:"required"` → `after:null`; `before:"propose"` → `after:null`) and `after:{}` on the third (`before` the whole six-member record); run 2 was **235/0**. Between the two reds the **pane-repaint** row is GREEN (`value: "session: required · agent: deny"`), so the press landed and the app's writer moved — what came back empty is the **read** (`provident.data.read`, `tier:'file'`). **No `did not settle` line exists in either run** (`grep -c` = 0/0), which is what makes this a different shape from the one `D-133` has chased since `2026-12-23`. **`D-133` stays CLOSED for the record-save rows; the band stays OPEN, now with two signatures.**
+
+**A CONCURRENT WRITER, NAMED BECAUSE IT TOUCHES THE MEASURED ARTIFACT.** **`b4d6860`** (*"Pin provident-electron 0.7.0 for the Provident-Node 0.7.0 oracle capture"*, **`18:24:24`**) landed **the same one-line pin** (`app/package.json`) **during this pass's load wait and before either gate run** — so **both runs measured the intended pin**, and no reading here straddles two dependency lines. The tree was clean at commit time (`git status --porcelain` empty), and this pass neither amended nor reverted that commit.
+
+**LAYER (`RCA-12`).** The bump / install / deploy / typecheck / reset rows are **harness-and-artifact** readings; Unit 0 is **ENVELOPE-CLASS** by its own line; `bridge-capability-unit` and the harness rows are **PROCESS / pure**; every gate leg is an **APP/ASSEMBLED** reading of the deployed Electron app. **No leg that read `fail` is called green anywhere in this entry**, and **nothing here says the assembled app "works"** — the two display legs say the opposite about one viewport trigger, and `D-136` is what that means.
+
+**NO INDEPENDENT REVIEW RAN on this pass** — no adversarial sub-agent, no blind-greens writer, no documentation reviewer. It is one implementer's own bump → double gate → docs, and that is recorded as the gap it is.
+
 ## HUNDRED-AND-SIXTY-SECOND UPDATE ⟨**kept as filed — the release was ADOPTED later the same day; the RE-HEADLINE below carries the readings**⟩ — **`provident-electron@0.6.0` is PUBLISHED and NOT YET ADOPTED: a feature minor (`GET /mcp/stream` + `provident.stream` + the adjacent-FR batch) whose tarball CLOSES FR-29 (authored handlers see their DOM event, form R1) and FR-31 (the rotation trigger, operator path), leaves FR-30 at 5 of 6 + PARTIAL, FR-26 at PARTIAL and FR-25 at PARTIAL — over-claimed by the shipped guide and corrected one commit later; every `main.mjs` citation moved by a DIFFERENT amount (+476 / +528 / +533 / +493 / +481), so no constant; and `D-130`/`D-133` are untouched, so the instrument unit still stands** (2026-12-24)
 
 > **⟨RE-HEADLINE `2026-12-24` — THE ADOPTION LANDED; THE TITLE ABOVE IS THIS ENTRY'S, AND IT IS KEPT AS FILED (`RCA-8(c)`).⟩**

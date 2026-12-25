@@ -1,5 +1,7 @@
 # Astrographer — Pending / Parked / Speculative
 
+> **⟶ ADOPTION `2026-12-24` — `provident-electron@0.7.0`, AND THIS FILE GAINS NO PARK.** The pass's reds are a **defect** (`app/DEFECTS.md` **`D-136`**, HIGH, upstream — the device-metrics **clear** no longer restores the window's own `980`, so `P30-C2c`'s paint receipt never advances on **4 boots of 4**) and a **known band's second shape** (`D-133`'s annotation — a durable-record read returning `null`/`{}` in `rich` run 1), not parks: each has an owner, a trigger and an owed reading, so **nothing is parked by default** (`RCA-11`). **The display row is NOT parked and must not be read as one** — its guard stands unchanged and `docs/next-steps.md` carries the ACTIVE `D-136` separation row (the two arms: the whole-`dist` A/B, and the clear path diffed). Everything below is kept as filed.
+
 ### NAMED LIMITATION `2026-12-22` — a document **cannot be emptied from the rendered arm**, by the same guard that stops a late paint (DR-15), and there is **no global attack-vector registry** for the components to map to
 
 **The limitation.** DR-15 (`app/SPEC-markdown-live-syntax.md` §11.8) rules that the blank guard is a **DOM-read artefact defence**, so it now sits on the

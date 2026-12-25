@@ -2,13 +2,23 @@
 
 This project is an **attempt to replicate the Astrographer app as modules** loaded onto
 the adjacent `../Provident-Electron` foundation **unchanged**. The deployed artifact source is the **published
-`provident-electron@0.5.1`** (`node_modules/provident-electron`; `[deploy] artifact source: the published package`, and
-`runtime/main/main.mjs` carries `version: "0.5.1"` — FOUNDATION-UPDATE HUNDRED-AND-SIXTY-FIRST, adopted `2026-12-23`: published
+`provident-electron@0.7.0`** (`node_modules/provident-electron`; `[deploy] artifact source: the published package`, and
+`runtime/main/main.mjs` carries `version: "0.7.0"` at `:34274` — FOUNDATION-UPDATE HUNDRED-AND-SIXTY-THIRD, adopted `2026-12-24`:
+pack sha256 `7a66bc2c…d01070d4`, **30 entries**, **1,843,818 B**, published `2026-12-24T23:00:13.344Z`; the foundation tree at HEAD
+`dfb74898` packs to **the same bytes — zero differing files**; it is the **Astral–Firmament parity set**, Stages A–G plus the two new
+`dist/types/{astral-contracts,refusal}.d.ts` (750/91 lines) and one new guide, `docs/guides/astral-parity.md` (256 lines) — the other six
+guides byte-identical; **and the adoption is NOT clean: the double gate ran twice and BOTH runs FAILED** (`GATE: FAILED — display-1
+display-2 rich` / `GATE: FAILED — display-1 display-2`), because `P30-C2c` reds on **4 boots of 4** — the device-metrics clear no longer
+restores the window's own `980` (`D-136`, HIGH, upstream) — while `rich` red once on the slow-leg band's second shape (`D-133`
+annotation)). ⟨**The `0.6.0` deployment this replaces is HUNDRED-AND-SIXTY-SECOND, kept as filed below in this paragraph: pack sha256
+`92f65a68…d2b57933`, **27 entries**, **1,795,588 B**, `gitHead` `e13be2f0`, published `2026-12-24T01:17:19Z`, `^0.6.0` installed and
+deployed from the published package, composed `0.6.0` at `app/runtime/main/main.mjs:34272`, double gate `1923 s`/`1650 s` with **18 legs,
+17 green both**.⟩** The `0.5.1` deployment it replaced is the reading kept as filed in this paragraph: published
 tarball sha256 `d5edb0f8…6f5a24c29`, **26 entries**, its `package.json` `0.5.1`; the **publish commit** `0cb1bbf0` (tag `v0.5.1`)
 (`CH-356 — FR-30: the host-capability bridge contract is published (0.5.1 prepared)`) packs to **the same sha256** — **zero
 differing files** — and **`dist/` differs from `0.5.0` in three files, one line each** (the inlined version string: `main.mjs`
 57,512 lines in both, **no line number moved**); it is a **documentation-only patch** whose new page is
-`docs/guides/capability-bridge.md`, `files` still carrying `docs/guides`). ⟨**The `0.5.0` deployment this replaces is
+`docs/guides/capability-bridge.md`, `files` still carrying `docs/guides`). ⟨**The `0.5.0` deployment it replaces is
 HUNDRED-AND-SIXTIETH, kept as filed below in this paragraph: published tarball sha256 `b92978dc…c4931461`, **25 entries**, its
 `package.json` `0.5.0`, published `2026-12-23T07:49:19Z`; the foundation tree at HEAD `ee07301d` packed to
 `065eea25…328a2be6`, also **25 entries**, and `diff -rq` of the two extracted trees differed in **exactly ONE file — `README.md`**

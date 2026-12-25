@@ -3,6 +3,72 @@
 > **⟶ CITATION REPOINT `2026-10-04` (the ARCHIVE-MOVE pass of `DECIDED: BRANCH-TESTING-SCOPE-AMENDMENT`'s EXEMPT-ENGINE class; `RCA-8(c)` — every reading, row and count below is KEPT AS FILED and nothing is rewritten; only the PATHS are repointed, and the as-filed `tests/<name>.test.ts` form remains readable as the file's name).** **The `8` MOVABLE `EXEMPT-ENGINE` suites were moved byte-identically by `git mv` to `archive/tests/2026-10-04-<name>.test.ts`** (`blind-unit-a2-document-crud-wiring-greens` · `blind-unit-gn-engine-integration-greens` · `blind-unit-gn-mcp-ui-wiring-greens` · `engine-crud-real-transport` · `props-a1-crud-routing-proxy` · `unit-a1-crud-routing-proxy` · `unit-gn-engine-integration` · `unit-shell-integration`; no byte edited, `md5` identical per file, nothing deleted). **Every citation of those paths in this file now names the archive address.** **PER `archive/README.md` THE ARCHIVE IS NOT A CITABLE SOURCE OF AUTHORITY** — the archive path is a HISTORICAL POINTER; the authority for each subject remains its owning unit spec / tracker row. **(The task's "repoint every citation in `tests/**`" arm is DISCHARGED-EXCEPT-ONE and recorded: `tests/unit-gn-mcp-ui-wiring.test.ts:25` carries a stale `tests/**` comment citation left BYTE-UNTOUCHED, because the same task forbids editing any test file's content — recorded as an unresolved conflict, never repaired by guessing.)**
 
 
+### ⟶ DONE `2026-12-24` — **`provident-electron@0.7.0` ADOPTED WITH A FINDING (`D-136`)**: the parity set lands byte-identical to the tree at `dfb74898`, and the double gate **fails twice** — `display-1`/`display-2` on the receipt's viewport trigger (**4 boots of 4**, precondition PASSING) and `rich` once on the slow-leg band
+
+**STATUS `2026-12-24` — `DONE · ADOPTED WITH A FINDING (`D-136`, HIGH, upstream) · BOTH GATE VERDICT LINES ARE FAILURES`.** Nothing was
+patched, no module/test/script was authored, and no row's claim was weakened.
+
+**THE PROVENANCE.** Pack sha256 **`7a66bc2c2036be84ffba561f40d1ea3f64779105fc0f7aa30393ec57d01070d4`**, **30 entries**, **1,843,818 B**,
+published **`2026-12-24T23:00:13.344Z`**; **the foundation tree at HEAD `dfb74898` packs to the same bytes — zero differing files** (the
+clean case, with no post-publish delta to name). `app/package.json:47` → **`^0.7.0`**, **installed `0.7.0`**, **deployed from the published
+package**, composed **`0.7.0` at `app/runtime/main/main.mjs:34274`** (byte-identical to the installed bundle), **`typecheck` clean**, profile
+**reset**. Two absences the pass recorded were **true when measured and closed within eight minutes**: the **`v0.7.0` tag** (cut
+`18:19:10 -0500`, pointing at `dfb74898`) and the publication record (`strata/records/082-070-publication.md`, `798f1597`/`CH-381`).
+
+| leg | run 1 (`2681 s`) | run 2 `GATE_KEEP_PROFILE=1` (`1762 s`) |
+| --- | --- | --- |
+| battery-exit · typecheck · paths · corpus-unit · bridge-capability-unit · gnosis-unit | **14 · 1 · 25 · 155 · 69 · 73**, all exit 0 | **14 · 1 · 25 · 155 · 69 · 73**, all exit 0 |
+| verify | **893**, exit 0 | **893**, exit 0 |
+| auth · release · cascade-persist · event · panes | **22 · 45 · 11 · 16 · 9** | **22 · 45 · 11 · 16 · 9** |
+| **display-1** | **28 pass, exit 1 — `P30-C2c` RED on both boots (`D-136`)**, 90.9 s | **28 pass, exit 1 — `P30-C2c` RED on both boots**, **77.5 s** |
+| **display-2** | **28 pass, exit 1 — `P30-C2c` RED on both boots**, 125.4 s | **28 pass, exit 1 — `P30-C2c` RED on both boots**, **77.5 s** |
+| **rich** | **232 pass, exit 1 — three `POL1` rows, `after:null`/`after:{}`** (`D-133`'s second shape), 1167.4 s | **235 pass, exit 0 — GREEN**, 414.6 s |
+| live-syntax-gate · gnosis · template · engine-lifecycle · check | **22 · 146 · 15 · 16 · 1158 (exit 0)** | **22 · 146 · 15 · 16 · 1158 (exit 0)** |
+| **VERDICT** | **`GATE: FAILED — display-1 display-2 rich`** | **`GATE: FAILED — display-1 display-2`** |
+
+*(The gate runs **20** legs at this head — the `0.6.0` run's 18 plus `bridge-capability-unit` and `live-syntax-gate`; per-leg logs
+`/tmp/opencode/gate-070-logs{1,2}/`, summaries `gate-070-summary{1,2}.txt`. The table is what the gate ran.)*
+
+**THE FINDING (`D-136`) — the row's own payload, and why it is the release's.** `{own:980, before:980, during:1000, after:1000,
+widened:1000}`, turns `{22,22,22,22}`. **The precondition PASSES (`before:980`)** — a clean boot the row can test on — the override lands
+(`during:1000`), and **the clear does not restore the width** (`after:1000`), so the receipt never advances. **`0.6.0` and `0.5.1` were
+30/30 on the same leg**; the in-leg control `P30-C2` (the operator's own zone write) is GREEN on all four boots with `18 → 19 → 20 → 21`;
+and it reproduced **fast** (`77.5 s`), so it is **not** the slow-leg band. **Two separating readings are named and NOT taken:** (a) a
+whole-`dist` A/B with `0.6.0`'s bundle over this app's modules on the same box; (b) the device-metrics clear path's `file:line` in both
+bundles, diffed. Record: `app/DEFECTS.md` `D-136`; readings `app/FOUNDATION-UPDATE.md` HUNDRED-AND-SIXTY-THIRD; handoff `docs/HANDOFF.md`.
+
+**THE OTHER RED, and it is a DIFFERENT SHAPE of a known band.** `rich` run 1 red three `POL1` rows with `after:null`/`after:{}` — a
+**durable-record read returning nothing**, where `D-133` has chased expired settles since `2026-12-23`; **`grep -c 'did not settle'` is
+`0` in both runs**, and the pane-repaint row between the reds is GREEN (`agent: deny`), so the press landed and the read came back empty.
+Annotated in `D-133`; the band stays OPEN with two signatures.
+
+**THE CHEAP LEGS AND THE CONCURRENT WRITER.** Unit 0 **42/42** (ENVELOPE-CLASS), `bridge-capability-unit` **68/68** (BRIDGE-PURE; 69 under
+`battery-run`), the harness's own rows **13/13**. **`b4d6860`** ("Pin provident-electron 0.7.0 for the Provident-Node 0.7.0 oracle
+capture", `18:24:24`) landed **the same one-line pin during the load wait and before either run** — both runs measured the intended pin.
+**NO INDEPENDENT REVIEW RAN on this pass** (no adversarial sub-agent, no blind-greens writer, no documentation reviewer): it is one
+implementer's own bump → double gate → docs, recorded as the gap it is.
+
+**LAYER (`RCA-12`).** Provenance/bump/deploy/typecheck/reset = **harness-and-artifact**; Unit 0 = **ENVELOPE-CLASS**; the harness rows and
+`bridge-capability-unit` = **PROCESS/PURE**; every gate leg = **APP/ASSEMBLED**. **No leg that read `fail` is called green**, and nothing
+here says the assembled app works — the two display legs say the opposite about one viewport trigger.
+
+### ⟶ ACTIVE `2026-12-24` — **`D-136` SEPARATION: the two readings that decide whether `0.7.0`'s clear or this app's composed tree owns the `P30-C2c` red** — NOT STARTED, and neither is a boot this pass may take
+
+**Why it is a row and not a note.** A HIGH upstream finding is only actionable once it is separated from our own artifact, and both arms are
+cheap. **The two, in the order they should be taken:**
+
+| arm | what it is | what it decides | cost |
+| --- | --- | --- | --- |
+| **(a) the whole-`dist` A/B** | `0.6.0`'s `dist/{main,renderer}` (`/tmp/opencode/pack060/package/dist/`) over **this app's own unmodified** `runtime/modules`, `runtime/bin`, `runtime/types`; boot **the same** `npm run verify:display`; read `P30-C2c` | green → **the release half owns the clear** (`D-136` stands as filed); red → the clear's failure is a function of the **composed tree** and the entry needs a second owner | one boot, `~90-130 s` at `0.7.0`'s own leg totals |
+| **(b) the clear path, diffed** | the `file:line` in `0.7.0`'s `dist/main/main.mjs` that restores the window's own width after `Emulation.clearDeviceMetricsOverride` (`app/scripts/verify-display-state.mjs:526`), read in **both** bundles and the two hunks compared | **no boot at all**; says whether the viewport-restore path moved in `0.6.0 → 0.7.0` (`main.mjs` **+2,005 / −308**) | a diff read |
+
+**Rules for whoever takes it.** (1) Both halves move in (a) — `D-130`'s arm-(I) shape — and the module set is proven untouched by sha256
+before, during and after (`runtime/modules/*.json`, then `diff -r` against a `cp -a` backup), because a composed tree that changed under the
+swap is not an A/B. (2) **`P30-C2c` is not edited in either arm:** if the clear does not restore the width, the row must say so. (3)
+**Nothing here is a package patch** — a result that implicates the release is handed off (`docs/HANDOFF.md` §1), never fixed in
+`node_modules/` (`AGENTS.md` item 7). (4) **The finding is not closed by the A/B alone:** a green arm (a) is what lets `D-136` be handed off
+as *the release's*, which is where it stands today; a red arm (a) re-homes it to this repo and makes it ours to fix.
+
 ### ⟶ DONE `2026-12-24` — **`transportViolation`: the `none` transport now has a DETECTOR, red-first** (`MD-5`): **`6 FAIL · 7 PASS` against an absent export, then `13 PASS · 0 FAIL`**, wired into `bridge-capability-unit`'s verdict path
 
 **STATUS `2026-12-24` — `DONE · 13/13 HARNESS ROWS GREEN · ONE LEG CALLS IT`.** `DECIDED: LEG-TRANSPORT-NONE` gave the harness the WORD

@@ -1,5 +1,85 @@
 # Astrographer → Provident Development Agent — Feature-Request Handoff
 
+## `2026-12-24` — **`0.7.0` IS ADOPTED WITH A HIGH REGRESSION: the device-metrics CLEAR no longer restores the window's own `980`, so the paint receipt never advances and `P30-C2c` reds on 4 boots of 4 — while the row's own precondition PASSES. Plus: two stale strings now three releases old, two absences that closed mid-pass, and a concurrent writer**
+
+**To the foundation — this one is yours, and the payload is unambiguous.** `provident-electron@0.7.0` is installed here and gated
+(pack sha256 `7a66bc2c2036be84ffba561f40d1ea3f64779105fc0f7aa30393ec57d01070d4`, **30 entries**, **1,843,818 B**, published
+`2026-12-24T23:00:13.344Z`; **your tree at `dfb74898` packs to the same bytes — zero differing files**; composed `0.7.0` at
+`app/runtime/main/main.mjs:34274`; `typecheck` clean; profile reset; **the double gate ran twice and BOTH runs FAILED** —
+`GATE: FAILED — display-1 display-2 rich`, then `GATE: FAILED — display-1 display-2`). **Every leg is green except the three reds named
+below** — both display legs on `D-136`, and `rich` in run 1 alone. Filed as **`D-136`** (HIGH) in `app/DEFECTS.md`; the readings are
+`app/FOUNDATION-UPDATE.md` HUNDRED-AND-SIXTY-THIRD.
+
+### 1. `D-136` — the receipt's viewport trigger: **the clear stopped restoring the width**
+
+**What the row reports, verbatim** (`/tmp/opencode/gate-070-logs1/display-1.log:22`; identical in all four boots of both runs):
+
+```
+{"reading":{"own":980,"before":980,"during":1000,"after":1000,"widened":1000,
+           "turns":{"settled":22,"metrics":22,"clear":22,"synthetic":22}},
+ "reasons":["after:1000 — the clear did not put the viewport back at the window's own 980",
+            "turns:{…22,22,22,22} — expected n → n+1 → n+2 → n+3 from the settled baseline 22"]}
+```
+
+**What changed, stated as the reading it is and no further.** The window is **980 inner** (`main.mjs:59668-59670` in `0.7.0`; the same literal
+was `:57437-57439` when the row was written). The row now samples `window.innerWidth` **before** its own
+`Emulation.setDeviceMetricsOverride` and requires 980 — and it
+**reads `before:980`, so the precondition PASSES**: this is a clean boot, it is a boot the row can test on, and it is not `D-130`'s
+pre-armed-override state. The override lands (`during:1000`). The **clear does not put it back** (`after:1000`, still `1000` 1.5 s later as
+`widened:1000`) — and the paint receipt stands still across all three triggers, so the row's `n+1, n+2, n+3` never begins. **On `0.6.0`
+the same leg was 30/30 in both runs, and on `0.5.1` likewise** (`metrics:23, clear:24, synthetic:25, widened:980`). **The in-leg control
+says the receipt itself is fine:** in the SAME four boots `P30-C2` (the operator's own `view.commitZones` write) is GREEN and shows the
+receipt moving `18 → 19 → 20 → 21`. **It reproduced at `77.5 s` in run 2 — this is not the slow-leg band.**
+
+**What to look at — two separating readings, named and NOT taken here (this repo has no business guessing):**
+
+- **(a) An A/B with `0.6.0`'s `dist` and this app's own modules on the same box.** Compose `0.6.0`'s `dist/{main,renderer}` over an unmodified
+  `runtime/modules|bin|types` and run the same `verify:display`. **Green → the release half owns the clear. Red → the clear's failure is a
+  function of the composed tree and the entry needs a second owner.** This is `D-130`'s arm (I), which is sound precisely because it moves
+  both halves.
+- **(b) The `deviceMetrics` clear path's `file:line` in both bundles, diffed.** The row calls `Emulation.clearDeviceMetricsOverride`
+  (`app/scripts/verify-display-state.mjs:526`); whatever restores the window's own width after it is a `main.mjs` path in **both** bundles,
+  and the two hunks can be read without a boot. The `0.6.0 → 0.7.0` delta is **+2,005 / −308** lines in `main.mjs`, so it is a real read;
+  `D-130`'s arm (II) is the precedent for a diff answering this class decisively.
+
+**The only renderer change in the release is one `+299`-line insertion** at `dist/renderer/renderer.js:19673` (the shared astral-contract
+block — cookie descriptors, scope registry, profile entries, bounds), with relocation after it. **Recorded because it is the changed area;
+not asserted as the cause.**
+
+### 2. `FR-31`'s two stale strings have now survived **three** releases
+
+Still present in `0.7.0`, unchanged: the refusal text at **`main.mjs:59370`** reads *"the action is approve or provision-control-key"* while
+**three** actions are accepted, and **`services.md:196`** still says *"Both writes"* of three. Filed at `0.5.1` (`FR-31` §8.5) as
+observations, carried through `0.6.0`, still true at `0.7.0`. **`FR-30`'s sixth deliverable remains ABSENT as well** —
+`capability-bridge.md` is **byte-identical** to `0.6.0`'s (352 lines, `cmp` clean) and still names **no actor** for the rotation: zero hits
+for `Rotate capability key`, `trigger`, `cadence`. The trigger lives on `services.md:195-197`, which is the operator's page, not the
+contract page a bridge author is sent to.
+
+### 3. Two absences that were TRUE WHEN MEASURED, and both closed mid-pass — observations, not defects
+
+- **The `v0.7.0` tag did not exist when this pass measured the pack; it does now.** It was cut at **`18:19:10 -0500`** (23:19:10Z) — after the
+  publication, **during** this pass's load wait — and it points at **`dfb74898`**, the same tree this side found byte-identical.
+- **There is no `foundation-070-*` record and none was expected:** this release's records are numbered `070-…`–`082-…`, and
+  `strata/records/082-070-publication.md` (**`798f1597`, `CH-381`, `18:26:43 -0500`**) is the publication record. It agrees with this side's
+  reading: **30 files, 1,843,818 B**, `gitHead` `dfb74898`, `time['0.7.0']` `2026-12-24T23:00:13.344Z`.
+
+**One documentation staleness inside the frozen tarball, recorded as an observation:** `astral-parity.md:8` still reads *"**`0.7.0` is not
+released**"* and `:254` still lists `0.7.0` as **pending** under Stage H — `0.5.1`'s README class exactly (the guide is written for the tree,
+the tarball freezes it).
+
+### 4. A concurrent writer, named because it touches the measured artifact
+
+**`b4d6860`** (*"Pin provident-electron 0.7.0 for the Provident-Node 0.7.0 oracle capture"*, `18:24:24`) landed **the same one-line pin**
+(`app/package.json` → `^0.7.0`) **during this pass's load wait and before either gate run**. **Both runs therefore measured the intended
+pin**, no reading here straddles two dependency lines, and this pass neither amended nor reverted that commit.
+
+### What this note does NOT do
+
+**No foundation file was patched** (`AGENTS.md` item 7), **no row's claim was weakened** — the `P30-C2c` guard is untouched and no
+expectation was made absent-tolerant — and **no leg that read `fail` is called green**: `display-1`/`display-2` are FAILED in both runs and
+`rich` is FAILED in run 1 (`D-133`'s slow-leg band, second shape: a durable-record read returning `null`/`{}`, annotated there).
+**NO INDEPENDENT REVIEW RAN on this pass** — no adversarial sub-agent, no blind-greens writer, no documentation reviewer.
+
 ## `2026-12-24` — **BRIDGE UNIT 1 EXISTS IN CODE AND IS GATED: the capability verifier ships as one total pure function (`68/68`), and this note is the tracker entry the unit was missing**
 
 **Not a new ask — a reading of OUR side, recorded so the `FR-30`/`FR-31` sections below are not read as “nothing exists”.** Unit 1 of
